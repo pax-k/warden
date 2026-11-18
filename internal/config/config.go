@@ -1,0 +1,214 @@
+// Package config loads and validates warden.yaml.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/pax-k/warden/internal/policy"
+	"github.com/pax-k/warden/pkg/model"
+	"github.com/pax-k/warden/pkg/module"
+)
+
+// ModuleSpec is one module instance.
+type ModuleSpec struct {
+	Name   string    `yaml:"name"`
+	Module string    `yaml:"module"`
+	Tag    string    `yaml:"tag"`    // sources: parser routing hint
+	Config yaml.Node `yaml:"config"` // module-specific
+}
+
+// Cfg returns the module's config block (or an empty one).
+func (s *ModuleSpec) Cfg() module.Config {
+	if s.Config.Kind == 0 {
+		return module.EmptyConfig{}
+	}
+	return &s.Config
+}
+
+// DisplayName is Name, falling back to Module.
+func (s *ModuleSpec) DisplayName() string {
+	if s.Name != "" {
+		return s.Name
+	}
+	return s.Module
+}
+
+type Enforcer struct {
+	Socket      string       `yaml:"socket"`
+	SocketGroup string       `yaml:"socket_group"`
+	AllowedUIDs []uint32     `yaml:"allowed_uids"`
+	Actuators   []ModuleSpec `yaml:"actuators"`
+	// Embedded runs the enforcer inside the daemon process (development only).
+	Embedded bool `yaml:"embedded"`
+}
+
+type Pipeline struct {
+	QueueSize int           `yaml:"queue_size"`
+	Retention time.Duration `yaml:"retention"`
+}
+
+type Correlation struct {
+	Window time.Duration `yaml:"window"`
+}
+
+type Analyst struct {
+	ModuleSpec    `yaml:",inline"`
+	Enabled       bool           `yaml:"enabled"`
+	MinSeverity   model.Severity `yaml:"min_severity"`
+	MaxConcurrent int            `yaml:"max_concurrent"`
+	DailyBudget   int            `yaml:"daily_budget"` // max analyst calls per day
+	Timeout       time.Duration  `yaml:"timeout"`
+}
+
+type Audit struct {
+	Every     time.Duration `yaml:"every"`
+	Summarize bool          `yaml:"summarize"` // use the analyst for a summary
+}
+
+type Reporting struct {
+	AlertMinSeverity model.Severity `yaml:"alert_min_severity"`
+	DigestEvery      time.Duration  `yaml:"digest_every"`
+}
+
+type Metrics struct {
+	Listen string `yaml:"listen"` // e.g. 127.0.0.1:9477; empty disables
+}
+
+// Config is the whole file.
+type Config struct {
+	Host        string        `yaml:"host"`
+	DataDir     string        `yaml:"data_dir"`
+	CtlSocket   string        `yaml:"ctl_socket"`
+	LogLevel    string        `yaml:"log_level"`
+	Pipeline    Pipeline      `yaml:"pipeline"`
+	Sources     []ModuleSpec  `yaml:"sources"`
+	Parsers     []ModuleSpec  `yaml:"parsers"`
+	Detectors   []ModuleSpec  `yaml:"detectors"`
+	Correlation Correlation   `yaml:"correlation"`
+	Policy      policy.Config `yaml:"policy"`
+	Enforcer    Enforcer      `yaml:"enforcer"`
+	Analyst     Analyst       `yaml:"analyst"`
+	Auditors    []ModuleSpec  `yaml:"auditors"`
+	Audit       Audit         `yaml:"audit"`
+	Notifiers   []ModuleSpec  `yaml:"notifiers"`
+	Reporting   Reporting     `yaml:"reporting"`
+	Metrics     Metrics       `yaml:"metrics"`
+}
+
+// Load reads, defaults and validates a config file.
+func Load(path string) (*Config, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return Parse(b)
+}
+
+// Parse decodes, defaults and validates config bytes.
+func Parse(b []byte) (*Config, error) {
+	c := &Config{}
+	if err := yaml.Unmarshal(b, c); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	c.applyDefaults()
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *Config) applyDefaults() {
+	if c.Host == "" {
+		c.Host, _ = os.Hostname()
+	}
+	if c.DataDir == "" {
+		c.DataDir = "/var/lib/warden"
+	}
+	if c.CtlSocket == "" {
+		c.CtlSocket = "/run/warden/ctl.sock"
+	}
+	if c.LogLevel == "" {
+		c.LogLevel = "info"
+	}
+	if c.Pipeline.QueueSize == 0 {
+		c.Pipeline.QueueSize = 10000
+	}
+	if c.Pipeline.Retention == 0 {
+		c.Pipeline.Retention = 7 * 24 * time.Hour
+	}
+	if c.Correlation.Window == 0 {
+		c.Correlation.Window = time.Hour
+	}
+	if c.Enforcer.Socket == "" {
+		c.Enforcer.Socket = "/run/warden/enforcer.sock"
+	}
+	if c.Analyst.MaxConcurrent == 0 {
+		c.Analyst.MaxConcurrent = 2
+	}
+	if c.Analyst.DailyBudget == 0 {
+		c.Analyst.DailyBudget = 100
+	}
+	if c.Analyst.Timeout == 0 {
+		c.Analyst.Timeout = 2 * time.Minute
+	}
+	if c.Analyst.MinSeverity == 0 {
+		c.Analyst.MinSeverity = model.SevHigh
+	}
+	if c.Audit.Every == 0 {
+		c.Audit.Every = 24 * time.Hour
+	}
+	if c.Reporting.AlertMinSeverity == 0 {
+		c.Reporting.AlertMinSeverity = model.SevHigh
+	}
+	if c.Reporting.DigestEvery == 0 {
+		c.Reporting.DigestEvery = 24 * time.Hour
+	}
+	c.Policy.ApplyDefaults()
+}
+
+// Validate checks module IDs exist and policy parses.
+func (c *Config) Validate() error {
+	var errs []error
+	check := func(section string, specs []ModuleSpec) {
+		seen := map[string]bool{}
+		for i := range specs {
+			s := &specs[i]
+			if s.Module == "" {
+				errs = append(errs, fmt.Errorf("%s[%d]: module is required", section, i))
+				continue
+			}
+			if _, err := module.New(s.Module); err != nil {
+				errs = append(errs, fmt.Errorf("%s[%d]: %w", section, i, err))
+			}
+			if seen[s.DisplayName()] {
+				errs = append(errs, fmt.Errorf("%s[%d]: duplicate name %q", section, i, s.DisplayName()))
+			}
+			seen[s.DisplayName()] = true
+		}
+	}
+	check("sources", c.Sources)
+	check("parsers", c.Parsers)
+	check("detectors", c.Detectors)
+	check("enforcer.actuators", c.Enforcer.Actuators)
+	check("auditors", c.Auditors)
+	check("notifiers", c.Notifiers)
+	if c.Analyst.Enabled {
+		check("analyst", []ModuleSpec{c.Analyst.ModuleSpec})
+	}
+	if len(c.Enforcer.Actuators) == 0 {
+		errs = append(errs, errors.New("enforcer.actuators: at least one actuator is required (use actuator.dryrun)"))
+	}
+	if err := c.Policy.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// NeverTouch returns the parsed never-touch prefixes.
+func (c *Config) NeverTouch() []netip.Prefix { return c.Policy.Prefixes() }

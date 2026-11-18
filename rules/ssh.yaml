@@ -1,0 +1,29 @@
+# Default SSH rules for detector.threshold.
+rules:
+  - id: ssh-bruteforce
+    description: Repeated failed SSH authentication from one address
+    match: { kind: auth.fail }
+    group_by: src_ip
+    count: 5
+    window: 10m
+    severity: high
+    propose: { kind: block_ip }
+
+  - id: ssh-invalid-user-spray
+    description: One address trying many different non-existent users
+    match: { kind: auth.invalid_user }
+    group_by: src_ip
+    distinct: user
+    count: 4
+    window: 30m
+    severity: high
+    propose: { kind: block_ip }
+
+  - id: ssh-preauth-churn
+    description: Many connections dropped before authentication (scanners, banner grabbers)
+    match: { kind: auth.preauth_disconnect }
+    group_by: src_ip
+    count: 15
+    window: 10m
+    severity: medium
+    propose: { kind: block_ip }

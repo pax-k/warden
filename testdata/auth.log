@@ -1,0 +1,24 @@
+Nov 18 09:58:01 web1 sshd[901]: Accepted publickey for deploy from 192.0.2.10 port 50122 ssh2: ED25519 SHA256:abc
+Nov 18 10:00:01 web1 sshd[1001]: Failed password for root from 198.51.100.23 port 40001 ssh2
+Nov 18 10:00:04 web1 sshd[1001]: Failed password for root from 198.51.100.23 port 40001 ssh2
+Nov 18 10:00:07 web1 sshd[1001]: Failed password for root from 198.51.100.23 port 40001 ssh2
+Nov 18 10:00:09 web1 sshd[1001]: error: maximum authentication attempts exceeded for root from 198.51.100.23 port 40001 ssh2 [preauth]
+Nov 18 10:00:10 web1 sshd[1002]: Failed password for root from 198.51.100.23 port 40002 ssh2
+Nov 18 10:00:13 web1 sshd[1002]: Failed password for root from 198.51.100.23 port 40002 ssh2
+Nov 18 10:00:15 web1 sshd[1002]: Connection closed by authenticating user root 198.51.100.23 port 40002 [preauth]
+Nov 18 10:01:00 web1 sshd[1100]: Invalid user admin from 203.0.113.50 port 51000
+Nov 18 10:01:01 web1 sshd[1100]: Failed password for invalid user admin from 203.0.113.50 port 51000 ssh2
+Nov 18 10:01:05 web1 sshd[1101]: Invalid user oracle from 203.0.113.50 port 51001
+Nov 18 10:01:09 web1 sshd[1102]: Invalid user test from 203.0.113.50 port 51002
+Nov 18 10:01:12 web1 sshd[1103]: Invalid user ubuntu from 203.0.113.50 port 51003
+Nov 18 10:01:15 web1 sshd[1104]: Invalid user postgres from 203.0.113.50 port 51004
+Nov 18 10:01:20 web1 sshd[1105]: Disconnected from invalid user postgres 203.0.113.50 port 51004 [preauth]
+Nov 18 10:02:00 web1 sshd[1200]: Failed password for pax from 10.0.0.5 port 60000 ssh2
+Nov 18 10:02:02 web1 sshd[1200]: Failed password for pax from 10.0.0.5 port 60000 ssh2
+Nov 18 10:02:04 web1 sshd[1200]: Failed password for pax from 10.0.0.5 port 60000 ssh2
+Nov 18 10:02:06 web1 sshd[1200]: Failed password for pax from 10.0.0.5 port 60000 ssh2
+Nov 18 10:02:08 web1 sshd[1200]: Failed password for pax from 10.0.0.5 port 60000 ssh2
+Nov 18 10:02:10 web1 sshd[1200]: Failed password for pax from 10.0.0.5 port 60000 ssh2
+Nov 18 10:02:12 web1 sshd[1201]: Accepted password for pax from 10.0.0.5 port 60001 ssh2
+Nov 18 10:03:00 web1 CRON[1300]: pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)
+Nov 18 10:04:00 web1 sshd[1400]: banner exchange: Connection from 2001:db8::66 port 41000: invalid format

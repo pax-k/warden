@@ -1,0 +1,245 @@
+// Package policy decides what happens to each proposal. It is pure: given a
+// proposal and a snapshot of state it returns a decision, with no side effects.
+package policy
+
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/pax-k/warden/pkg/model"
+)
+
+const (
+	ModeEnforce = "enforce"
+	ModeDryRun  = "dryrun"
+
+	// HardMaxTTL is an absolute cap no config can raise.
+	HardMaxTTL = 30 * 24 * time.Hour
+)
+
+// Match selects proposals. Empty fields match anything.
+type Match struct {
+	Kind   string        `yaml:"kind"`    // glob, e.g. "block_ip"
+	By     string        `yaml:"by"`      // glob, e.g. "rule:*"
+	MaxTTL time.Duration `yaml:"max_ttl"` // matches only if decided TTL <= MaxTTL
+}
+
+// Rule maps a match to a verdict.
+type Rule struct {
+	Match  Match         `yaml:"match"`
+	Decide model.Verdict `yaml:"decide"`
+}
+
+type RateLimit struct {
+	MaxActions int           `yaml:"max_actions"`
+	Per        time.Duration `yaml:"per"`
+}
+
+// Config is the policy section of warden.yaml.
+type Config struct {
+	Mode       string                               `yaml:"mode"`
+	NeverTouch []string                             `yaml:"never_touch"`
+	RateLimit  RateLimit                            `yaml:"rate_limit"`
+	MaxTTL     time.Duration                        `yaml:"max_ttl"`
+	Escalation map[model.ActionKind][]time.Duration `yaml:"escalation"`
+	Rules      []Rule                               `yaml:"rules"`
+	Default    model.Verdict                        `yaml:"default"`
+
+	prefixes []netip.Prefix
+}
+
+// AlwaysNeverTouch is added to every never-touch list.
+var AlwaysNeverTouch = []string{"127.0.0.0/8", "::1/128", "0.0.0.0/32", "::/128"}
+
+func (c *Config) ApplyDefaults() {
+	if c.Mode == "" {
+		c.Mode = ModeDryRun
+	}
+	if c.RateLimit.MaxActions == 0 {
+		c.RateLimit.MaxActions = 60
+	}
+	if c.RateLimit.Per == 0 {
+		c.RateLimit.Per = time.Hour
+	}
+	if c.MaxTTL == 0 || c.MaxTTL > HardMaxTTL {
+		c.MaxTTL = 7 * 24 * time.Hour
+	}
+	if c.Escalation == nil {
+		c.Escalation = map[model.ActionKind][]time.Duration{
+			model.ActBlockIP: {time.Hour, 24 * time.Hour, 7 * 24 * time.Hour},
+		}
+	}
+	if c.Default == "" {
+		c.Default = model.VerdictAsk
+	}
+}
+
+// Validate parses CIDRs and checks verdicts.
+func (c *Config) Validate() error {
+	var errs []error
+	if c.Mode != ModeEnforce && c.Mode != ModeDryRun {
+		errs = append(errs, fmt.Errorf("policy.mode: must be %q or %q", ModeEnforce, ModeDryRun))
+	}
+	ps, err := ParsePrefixes(append(append([]string{}, AlwaysNeverTouch...), c.NeverTouch...))
+	if err != nil {
+		errs = append(errs, fmt.Errorf("policy.never_touch: %w", err))
+	}
+	c.prefixes = ps
+	okVerdict := func(v model.Verdict) bool {
+		return v == model.VerdictAuto || v == model.VerdictAsk || v == model.VerdictDeny || v == model.VerdictDryRun
+	}
+	for i, r := range c.Rules {
+		if !okVerdict(r.Decide) {
+			errs = append(errs, fmt.Errorf("policy.rules[%d].decide: invalid verdict %q", i, r.Decide))
+		}
+		for _, g := range []string{r.Match.Kind, r.Match.By} {
+			if _, err := path.Match(g, ""); err != nil {
+				errs = append(errs, fmt.Errorf("policy.rules[%d]: bad glob %q", i, g))
+			}
+		}
+	}
+	if !okVerdict(c.Default) {
+		errs = append(errs, fmt.Errorf("policy.default: invalid verdict %q", c.Default))
+	}
+	for k, steps := range c.Escalation {
+		for _, d := range steps {
+			if d <= 0 {
+				errs = append(errs, fmt.Errorf("policy.escalation.%s: durations must be > 0", k))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Prefixes returns the parsed never-touch list (after Validate).
+func (c *Config) Prefixes() []netip.Prefix { return c.prefixes }
+
+// ParsePrefixes accepts CIDRs or bare addresses.
+func ParsePrefixes(in []string) ([]netip.Prefix, error) {
+	out := make([]netip.Prefix, 0, len(in))
+	for _, s := range in {
+		s = strings.TrimSpace(s)
+		if !strings.Contains(s, "/") {
+			a, err := netip.ParseAddr(s)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()))
+			continue
+		}
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p.Masked())
+	}
+	return out, nil
+}
+
+// Protected reports whether addr is inside any prefix.
+func Protected(addr netip.Addr, prefixes []netip.Prefix) bool {
+	addr = addr.Unmap()
+	for _, p := range prefixes {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// State is the snapshot of history the engine provides to Decide.
+type State struct {
+	// Offenses is how many times this kind+target was previously actioned
+	// (applied or dry-run); drives TTL escalation.
+	Offenses int
+	// RecentActions is how many auto actions were applied within RateLimit.Per.
+	RecentActions int
+}
+
+// Decide returns the decision for one proposal.
+func (c *Config) Decide(p model.Proposal, st State) model.Decision {
+	d := model.Decision{Proposal: p}
+	deny := func(reason string) model.Decision {
+		d.Verdict, d.Reason, d.TTL = model.VerdictDeny, reason, 0
+		return d
+	}
+
+	// 1. Validate target.
+	switch p.Kind {
+	case model.ActBlockIP:
+		addr, err := netip.ParseAddr(p.Target)
+		if err != nil {
+			return deny("invalid IP target")
+		}
+		addr = addr.Unmap()
+		if Protected(addr, c.prefixes) {
+			return deny("target is in never_touch")
+		}
+		if !addr.IsGlobalUnicast() && !addr.IsPrivate() {
+			return deny("target is not a unicast address")
+		}
+		d.Proposal.Target = addr.String()
+	case model.ActNotify:
+	default:
+		return deny("unknown action kind")
+	}
+
+	// 2. TTL: escalate by repeat offenses, then cap.
+	d.TTL = p.TTL
+	if steps := c.Escalation[p.Kind]; len(steps) > 0 {
+		i := min(st.Offenses, len(steps)-1)
+		d.TTL = max(d.TTL, steps[i])
+	}
+	if d.TTL > c.MaxTTL {
+		d.TTL = c.MaxTTL
+	}
+	if p.Kind == model.ActBlockIP && d.TTL <= 0 {
+		return deny("block without TTL")
+	}
+
+	// 3. First matching rule, else default.
+	d.Verdict, d.Reason = c.Default, "default"
+	for i, r := range c.Rules {
+		if r.Match.matches(d.Proposal, d.TTL) {
+			d.Verdict, d.Reason = r.Decide, fmt.Sprintf("rule %d", i)
+			break
+		}
+	}
+
+	// 4. Hard limit (ADR 0004): analyst proposals never run automatically in v0.1.
+	if strings.HasPrefix(p.By, "analyst:") && d.Verdict == model.VerdictAuto {
+		d.Verdict, d.Reason = model.VerdictAsk, d.Reason+"; analyst proposals require approval"
+	}
+
+	// 5. Rate limit auto actions.
+	if d.Verdict == model.VerdictAuto && st.RecentActions >= c.RateLimit.MaxActions {
+		d.Verdict, d.Reason = model.VerdictDryRun, d.Reason+"; rate limit exceeded"
+	}
+
+	// 6. Global dry-run mode: nothing executes.
+	if c.Mode == ModeDryRun && d.Verdict != model.VerdictDeny {
+		d.Verdict, d.Reason = model.VerdictDryRun, d.Reason+"; mode=dryrun"
+	}
+	return d
+}
+
+func (m Match) matches(p model.Proposal, ttl time.Duration) bool {
+	if m.Kind != "" {
+		if ok, _ := path.Match(m.Kind, string(p.Kind)); !ok {
+			return false
+		}
+	}
+	if m.By != "" {
+		if ok, _ := path.Match(m.By, p.By); !ok {
+			return false
+		}
+	}
+	if m.MaxTTL > 0 && ttl > m.MaxTTL {
+		return false
+	}
+	return true
+}

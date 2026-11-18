@@ -1,0 +1,74 @@
+package policy
+
+import (
+	"testing"
+	"time"
+
+	"github.com/pax-k/warden/pkg/model"
+)
+
+func cfg(t *testing.T, mode string) *Config {
+	t.Helper()
+	c := &Config{
+		Mode:       mode,
+		NeverTouch: []string{"10.0.0.0/8", "203.0.113.7"},
+		RateLimit:  RateLimit{MaxActions: 3, Per: time.Hour},
+		Rules: []Rule{
+			{Match: Match{Kind: "block_ip", By: "rule:*", MaxTTL: 24 * time.Hour}, Decide: model.VerdictAuto},
+			{Match: Match{Kind: "block_ip", By: "analyst:*"}, Decide: model.VerdictAuto}, // must still become ask
+			{Match: Match{Kind: "block_ip"}, Decide: model.VerdictAsk},
+		},
+		Default: model.VerdictDeny,
+	}
+	c.ApplyDefaults()
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestDecide(t *testing.T) {
+	block := func(target, by string, ttl time.Duration) model.Proposal {
+		return model.Proposal{Kind: model.ActBlockIP, Target: target, By: by, TTL: ttl}
+	}
+	tests := []struct {
+		name    string
+		mode    string
+		p       model.Proposal
+		st      State
+		verdict model.Verdict
+		ttl     time.Duration
+	}{
+		{"rule auto first offense", ModeEnforce, block("198.51.100.1", "rule:ssh", 0), State{}, model.VerdictAuto, time.Hour},
+		{"escalates on repeat", ModeEnforce, block("198.51.100.1", "rule:ssh", 0), State{Offenses: 1}, model.VerdictAuto, 24 * time.Hour},
+		{"third offense exceeds auto max_ttl -> ask", ModeEnforce, block("198.51.100.1", "rule:ssh", 0), State{Offenses: 5}, model.VerdictAsk, 7 * 24 * time.Hour},
+		{"never_touch cidr", ModeEnforce, block("10.1.2.3", "rule:ssh", 0), State{}, model.VerdictDeny, 0},
+		{"never_touch bare addr", ModeEnforce, block("203.0.113.7", "rule:ssh", 0), State{}, model.VerdictDeny, 0},
+		{"loopback always protected", ModeEnforce, block("127.0.0.1", "rule:ssh", 0), State{}, model.VerdictDeny, 0},
+		{"v4-mapped v6 protected", ModeEnforce, block("::ffff:10.0.0.5", "rule:ssh", 0), State{}, model.VerdictDeny, 0},
+		{"invalid ip", ModeEnforce, block("not-an-ip", "rule:ssh", 0), State{}, model.VerdictDeny, 0},
+		{"multicast", ModeEnforce, block("224.0.0.1", "rule:ssh", 0), State{}, model.VerdictDeny, 0},
+		{"analyst forced to ask", ModeEnforce, block("198.51.100.1", "analyst:claude", 0), State{}, model.VerdictAsk, time.Hour},
+		{"rate limited -> dryrun", ModeEnforce, block("198.51.100.1", "rule:ssh", 0), State{RecentActions: 3}, model.VerdictDryRun, time.Hour},
+		{"dryrun mode", ModeDryRun, block("198.51.100.1", "rule:ssh", 0), State{}, model.VerdictDryRun, time.Hour},
+		{"dryrun mode still denies", ModeDryRun, block("10.0.0.1", "rule:ssh", 0), State{}, model.VerdictDeny, 0},
+		{"unknown kind", ModeEnforce, model.Proposal{Kind: "rm_rf", Target: "/"}, State{}, model.VerdictDeny, 0},
+		{"ttl capped at max_ttl", ModeEnforce, block("198.51.100.1", "manual:x", 365*24*time.Hour), State{}, model.VerdictAsk, 7 * 24 * time.Hour},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := cfg(t, tt.mode).Decide(tt.p, tt.st)
+			if d.Verdict != tt.verdict || d.TTL != tt.ttl {
+				t.Fatalf("got %s ttl=%s (%s), want %s ttl=%s", d.Verdict, d.TTL, d.Reason, tt.verdict, tt.ttl)
+			}
+		})
+	}
+}
+
+func TestValidateRejectsBadConfig(t *testing.T) {
+	c := &Config{Mode: "yolo", NeverTouch: []string{"nope"}, Rules: []Rule{{Decide: "maybe"}}}
+	c.ApplyDefaults()
+	if err := c.Validate(); err == nil {
+		t.Fatal("expected validation errors")
+	}
+}

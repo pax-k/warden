@@ -1,0 +1,508 @@
+// Package store persists events, incidents, actions, findings and module state
+// in SQLite (pure Go, no cgo).
+package store
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/netip"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/pax-k/warden/pkg/model"
+	"github.com/pax-k/warden/pkg/module"
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// ErrNotFound is returned for missing rows.
+var ErrNotFound = errors.New("not found")
+
+// Store is safe for concurrent use. Events are written asynchronously in
+// batches by a single writer goroutine; everything else is written directly.
+type Store struct {
+	db       *sql.DB
+	evCh     chan model.Event
+	lossless bool
+	dropped  atomic.Uint64
+	wg       sync.WaitGroup
+	flushReq chan chan struct{}
+}
+
+// Options for Open.
+type Options struct {
+	// Lossless makes AppendEvent block instead of dropping when the writer is
+	// behind (used by replay).
+	Lossless bool
+}
+
+// Open opens (creating if needed) the database at path and runs migrations.
+func Open(path string, opt Options) (*Store, error) {
+	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)", path)
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(4)
+	s := &Store{db: db, evCh: make(chan model.Event, 4096), lossless: opt.Lossless, flushReq: make(chan chan struct{})}
+	if err := s.migrate(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	s.wg.Add(1)
+	go s.writer()
+	return s, nil
+}
+
+func (s *Store) migrate() error {
+	if _, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS schema_version (v INTEGER NOT NULL)`); err != nil {
+		return err
+	}
+	var cur int
+	_ = s.db.QueryRow(`SELECT COALESCE(MAX(v),0) FROM schema_version`).Scan(&cur)
+	entries, err := migrations.ReadDir("migrations")
+	if err != nil {
+		return err
+	}
+	for i, e := range entries { // sorted by name: 0001_x.sql, 0002_y.sql …
+		v := i + 1
+		if v <= cur {
+			continue
+		}
+		b, err := migrations.ReadFile("migrations/" + e.Name())
+		if err != nil {
+			return err
+		}
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(string(b)); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("migration %s: %w", e.Name(), err)
+		}
+		if _, err := tx.Exec(`INSERT INTO schema_version(v) VALUES (?)`, v); err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Close flushes pending events and closes the database.
+func (s *Store) Close() error {
+	close(s.evCh)
+	s.wg.Wait()
+	return s.db.Close()
+}
+
+// Dropped returns how many events were dropped because the writer was behind.
+func (s *Store) Dropped() uint64 { return s.dropped.Load() }
+
+// AppendEvent queues an event for batched insertion.
+func (s *Store) AppendEvent(e model.Event) {
+	if s.lossless {
+		s.evCh <- e
+		return
+	}
+	select {
+	case s.evCh <- e:
+	default:
+		s.dropped.Add(1)
+	}
+}
+
+// Flush waits until all queued events are written.
+func (s *Store) Flush() {
+	done := make(chan struct{})
+	s.flushReq <- done
+	<-done
+}
+
+func (s *Store) writer() {
+	defer s.wg.Done()
+	const maxBatch = 512
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	batch := make([]model.Event, 0, maxBatch)
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+		if err := s.insertEvents(batch); err != nil {
+			s.dropped.Add(uint64(len(batch)))
+		}
+		batch = batch[:0]
+	}
+	for {
+		select {
+		case e, ok := <-s.evCh:
+			if !ok {
+				flush()
+				return
+			}
+			batch = append(batch, e)
+			if len(batch) >= maxBatch {
+				flush()
+			}
+		case <-tick.C:
+			flush()
+		case done := <-s.flushReq:
+			// drain whatever is queued right now
+		drain:
+			for {
+				select {
+				case e, ok := <-s.evCh:
+					if !ok {
+						break drain
+					}
+					batch = append(batch, e)
+				default:
+					break drain
+				}
+			}
+			flush()
+			close(done)
+		}
+	}
+}
+
+func (s *Store) insertEvents(evs []model.Event) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	st, err := tx.Prepare(`INSERT OR IGNORE INTO events(id,time,source,kind,src_ip,user,fields,raw) VALUES (?,?,?,?,?,?,?,?)`)
+	if err != nil {
+		tx.Rollback()
+		return err
+	}
+	defer st.Close()
+	for _, e := range evs {
+		f, _ := json.Marshal(e.Fields)
+		ip := ""
+		if e.SrcIP.IsValid() {
+			ip = e.SrcIP.String()
+		}
+		if _, err := st.Exec(e.ID, e.Time.UnixNano(), e.Source, e.Kind, ip, e.User, string(f), e.Raw); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// QueryEvents implements part of module.Toolbox.
+func (s *Store) QueryEvents(ctx context.Context, q module.EventQuery) ([]model.Event, error) {
+	limit := q.Limit
+	if limit <= 0 || limit > 1000 {
+		limit = 100
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id,time,source,kind,src_ip,user,fields,raw FROM events
+		WHERE (?='' OR src_ip=?) AND (?='' OR user=?) AND (?='' OR kind=?) AND time>=?
+		ORDER BY time DESC LIMIT ?`,
+		q.SrcIP, q.SrcIP, q.User, q.User, q.Kind, q.Kind, q.Since.UnixNano(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.Event
+	for rows.Next() {
+		var e model.Event
+		var ts int64
+		var ip, fields string
+		if err := rows.Scan(&e.ID, &ts, &e.Source, &e.Kind, &ip, &e.User, &fields, &e.Raw); err != nil {
+			return nil, err
+		}
+		e.Time = time.Unix(0, ts).UTC()
+		e.SrcIP, _ = netip.ParseAddr(ip)
+		_ = json.Unmarshal([]byte(fields), &e.Fields)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// SaveIncident upserts an incident.
+func (s *Store) SaveIncident(ctx context.Context, inc *model.Incident) error {
+	b, err := json.Marshal(inc)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO incidents(id,key,opened,updated,severity,state,data) VALUES (?,?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET updated=excluded.updated, severity=excluded.severity, state=excluded.state, data=excluded.data`,
+		inc.ID, inc.Key, inc.Opened.UnixNano(), inc.Updated.UnixNano(), int(inc.Severity), string(inc.State), string(b))
+	return err
+}
+
+// GetIncident loads one incident.
+func (s *Store) GetIncident(ctx context.Context, id string) (*model.Incident, error) {
+	var data string
+	err := s.db.QueryRowContext(ctx, `SELECT data FROM incidents WHERE id=?`, id).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	inc := &model.Incident{}
+	return inc, json.Unmarshal([]byte(data), inc)
+}
+
+// ListIncidents returns the newest incidents, optionally filtered by key and
+// updated since a time.
+func (s *Store) ListIncidents(ctx context.Context, key string, since time.Time, limit int) ([]model.Incident, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT data FROM incidents WHERE (?='' OR key=?) AND updated>=? ORDER BY updated DESC LIMIT ?`,
+		key, key, since.UnixNano(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.Incident
+	for rows.Next() {
+		var data string
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		var inc model.Incident
+		if err := json.Unmarshal([]byte(data), &inc); err != nil {
+			return nil, err
+		}
+		out = append(out, inc)
+	}
+	return out, rows.Err()
+}
+
+// PastIncidents implements part of module.Toolbox.
+func (s *Store) PastIncidents(ctx context.Context, key string, limit int) ([]model.Incident, error) {
+	return s.ListIncidents(ctx, key, time.Time{}, limit)
+}
+
+// SaveAction inserts or updates an action, with an optional receipt.
+func (s *Store) SaveAction(ctx context.Context, a model.Action, decisionReason string, r *model.Receipt) error {
+	var rec []byte
+	var expires int64
+	if r != nil {
+		rec, _ = json.Marshal(r)
+		expires = r.Expires.UnixNano()
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO actions(id,incident_id,kind,target,ttl,reason,by,status,created,decision,receipt,expires)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET status=excluded.status, ttl=excluded.ttl,
+			receipt=COALESCE(excluded.receipt, actions.receipt),
+			expires=CASE WHEN excluded.expires>0 THEN excluded.expires ELSE actions.expires END`,
+		a.ID, a.IncidentID, string(a.Kind), a.Target, int64(a.TTL), a.Reason, a.By, string(a.Status), a.Created.UnixNano(),
+		decisionReason, nullable(rec), expires)
+	return err
+}
+
+func nullable(b []byte) any {
+	if b == nil {
+		return nil
+	}
+	return string(b)
+}
+
+// GetAction loads one action and its receipt (if any).
+func (s *Store) GetAction(ctx context.Context, id string) (model.Action, *model.Receipt, error) {
+	rows, err := s.listActions(ctx, `WHERE id=?`, id)
+	if err != nil {
+		return model.Action{}, nil, err
+	}
+	if len(rows) == 0 {
+		return model.Action{}, nil, ErrNotFound
+	}
+	return rows[0].Action, rows[0].Receipt, nil
+}
+
+// ActionRow is an action with its receipt and decision reason.
+type ActionRow struct {
+	model.Action
+	Decision string         `json:"decision"`
+	Receipt  *model.Receipt `json:"receipt,omitempty"`
+}
+
+// ListActions returns actions filtered by status ("" for all), newest first.
+func (s *Store) ListActions(ctx context.Context, status model.ActionStatus, limit int) ([]ActionRow, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	return s.listActions(ctx, `WHERE (?='' OR status=?) ORDER BY created DESC LIMIT ?`, string(status), string(status), limit)
+}
+
+// ActiveReceipts returns receipts of applied actions that have not expired.
+func (s *Store) ActiveReceipts(ctx context.Context, now time.Time) ([]model.Receipt, error) {
+	rows, err := s.listActions(ctx, `WHERE status=? AND expires>? ORDER BY created`, string(model.ActionApplied), now.UnixNano())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]model.Receipt, 0, len(rows))
+	for _, r := range rows {
+		if r.Receipt != nil {
+			out = append(out, *r.Receipt)
+		}
+	}
+	return out, nil
+}
+
+// ActiveBans implements part of module.Toolbox.
+func (s *Store) ActiveBans(ctx context.Context) ([]model.Receipt, error) {
+	return s.ActiveReceipts(ctx, time.Now())
+}
+
+// ExpireActions marks applied actions past their expiry as expired.
+func (s *Store) ExpireActions(ctx context.Context, now time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE actions SET status=? WHERE status=? AND expires>0 AND expires<=?`,
+		string(model.ActionExpired), string(model.ActionApplied), now.UnixNano())
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+func (s *Store) listActions(ctx context.Context, where string, args ...any) ([]ActionRow, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,incident_id,kind,target,ttl,reason,by,status,created,decision,receipt FROM actions `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ActionRow
+	for rows.Next() {
+		var r ActionRow
+		var kind, status string
+		var ttl, created int64
+		var rec sql.NullString
+		if err := rows.Scan(&r.ID, &r.IncidentID, &kind, &r.Target, &ttl, &r.Reason, &r.By, &status, &created, &r.Decision, &rec); err != nil {
+			return nil, err
+		}
+		r.Kind, r.Status, r.TTL, r.Created = model.ActionKind(kind), model.ActionStatus(status), time.Duration(ttl), time.Unix(0, created).UTC()
+		if rec.Valid {
+			r.Receipt = &model.Receipt{}
+			_ = json.Unmarshal([]byte(rec.String), r.Receipt)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// Offenses counts previous applied/dry-run/expired actions of kind on target.
+func (s *Store) Offenses(ctx context.Context, kind model.ActionKind, target string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM actions WHERE kind=? AND target=? AND status IN (?,?,?,?)`,
+		string(kind), target, string(model.ActionApplied), string(model.ActionDryRun), string(model.ActionExpired), string(model.ActionReverted)).Scan(&n)
+	return n, err
+}
+
+// RecentAutoActions counts actions applied since t (for rate limiting).
+func (s *Store) RecentAutoActions(ctx context.Context, since time.Time) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM actions WHERE created>=? AND status IN (?,?,?)`,
+		since.UnixNano(), string(model.ActionApplied), string(model.ActionExpired), string(model.ActionReverted)).Scan(&n)
+	return n, err
+}
+
+// SaveFindings stores one audit run.
+func (s *Store) SaveFindings(ctx context.Context, runID string, at time.Time, fs []model.Finding) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO audit_runs(id,time) VALUES (?,?)`, runID, at.UnixNano()); err != nil {
+		tx.Rollback()
+		return err
+	}
+	for _, f := range fs {
+		if _, err := tx.Exec(`INSERT INTO findings(run_id,auditor,check_id,severity,title,detail,remediation) VALUES (?,?,?,?,?,?,?)`,
+			runID, f.Auditor, f.CheckID, int(f.Severity), f.Title, f.Detail, f.Remediation); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// LatestFindings returns the findings of the most recent audit run (excluding
+// skipRun, so callers can compare against the previous run).
+func (s *Store) LatestFindings(ctx context.Context, skipRun string) (string, []model.Finding, error) {
+	var runID string
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM audit_runs WHERE id<>? ORDER BY time DESC LIMIT 1`, skipRun).Scan(&runID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT auditor,check_id,severity,title,detail,remediation FROM findings WHERE run_id=? ORDER BY severity DESC, auditor, check_id`, runID)
+	if err != nil {
+		return "", nil, err
+	}
+	defer rows.Close()
+	var out []model.Finding
+	for rows.Next() {
+		var f model.Finding
+		var sev int
+		if err := rows.Scan(&f.Auditor, &f.CheckID, &sev, &f.Title, &f.Detail, &f.Remediation); err != nil {
+			return "", nil, err
+		}
+		f.Severity = model.Severity(sev)
+		out = append(out, f)
+	}
+	return runID, out, rows.Err()
+}
+
+// GetState implements module.StateStore.
+func (s *Store) GetState(ctx context.Context, key string) (string, bool, error) {
+	var v string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM kv WHERE key=?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return v, err == nil, err
+}
+
+// SetState implements module.StateStore.
+func (s *Store) SetState(ctx context.Context, key, value string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO kv(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
+	return err
+}
+
+// Prune deletes events older than before. Incidents and actions are kept.
+func (s *Store) Prune(ctx context.Context, before time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM events WHERE time<?`, before.UnixNano())
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// Counts returns simple totals for status output.
+func (s *Store) Counts(ctx context.Context) (map[string]int, error) {
+	out := map[string]int{}
+	for name, q := range map[string]string{
+		"events":          `SELECT COUNT(*) FROM events`,
+		"incidents":       `SELECT COUNT(*) FROM incidents`,
+		"incidents_open":  `SELECT COUNT(*) FROM incidents WHERE state='open'`,
+		"actions_pending": `SELECT COUNT(*) FROM actions WHERE status='pending'`,
+		"bans_active":     `SELECT COUNT(*) FROM actions WHERE status='applied'`,
+	} {
+		var n int
+		if err := s.db.QueryRowContext(ctx, q).Scan(&n); err != nil {
+			return nil, err
+		}
+		out[name] = n
+	}
+	return out, nil
+}
