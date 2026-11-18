@@ -51,6 +51,9 @@ type List struct {
 	// PostBody, when set, is sent as a JSON POST instead of a GET (APIs
 	// such as ThreatFox's).
 	PostBody string `yaml:"post_body" json:"post_body,omitempty"`
+	// NoRedistribute marks lists whose terms forbid passing them on: a feed
+	// set made from one is never served to other systems (decisions stream).
+	NoRedistribute bool `yaml:"no_redistribute" json:"no_redistribute,omitempty"`
 }
 
 // Builtin lists need no account or key. All are off until enabled in the
@@ -85,7 +88,7 @@ var Builtin = []List{
 	},
 	{
 		Name: "abuseipdb", URL: "https://api.abuseipdb.com/api/v2/blacklist?confidenceMinimum=90&plaintext", Format: "plain",
-		KeyEnv: "ABUSEIPDB_KEY", KeyHeader: "Key",
+		KeyEnv: "ABUSEIPDB_KEY", KeyHeader: "Key", NoRedistribute: true,
 		Refresh: 24 * time.Hour, Confidence: 2,
 		Licence: "AbuseIPDB blacklist (abuse confidence >= 90); needs your AbuseIPDB APIv2 key in ABUSEIPDB_KEY. Its terms forbid redistributing the list; the free plan allows a few downloads a day (https://www.abuseipdb.com).",
 	},
@@ -114,6 +117,7 @@ func (l List) Defaults() List {
 			if l.PostBody == "" {
 				l.PostBody = b.PostBody
 			}
+			l.NoRedistribute = l.NoRedistribute || b.NoRedistribute
 			if l.KeyEnv == "" && l.KeyHeader == "" {
 				l.KeyEnv, l.KeyHeader = b.KeyEnv, b.KeyHeader
 			}

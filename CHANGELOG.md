@@ -12,6 +12,11 @@
   attributed to `soar:<key>`, which wait for approval unless a policy rule
   names them; `POST /v1/findings` (`findings:write`) turns EDR / SIEM alerts
   into `integration.finding` events for correlation.
+- Decisions stream for proxy bouncers (`decisions:read`): `GET
+  /v1/decisions/stream` (startup snapshot, then new / deleted per key) and
+  `GET /v1/decisions?ip=`, wire-compatible with the CrowdSec LAPI v1 subset
+  bouncers use. Applied bans and promoted feed sets only; lists marked
+  `no_redistribute` (AbuseIPDB) are never served.
 
 ### Threat intel
 - Keyed reputation lists `threatfox` (abuse.ch ThreatFox API, IP IOCs of the
