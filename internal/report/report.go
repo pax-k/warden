@@ -24,22 +24,34 @@ type Named struct {
 type Reporter struct {
 	notifiers []Named
 	log       *slog.Logger
-	ch        chan model.Report
+	ch        chan queued
 	dropped   atomic.Uint64
 	done      chan struct{}
 }
 
 func New(ns []Named, log *slog.Logger) *Reporter {
-	return &Reporter{notifiers: ns, log: log, ch: make(chan model.Report, 256), done: make(chan struct{})}
+	return &Reporter{notifiers: ns, log: log, ch: make(chan queued, 256), done: make(chan struct{})}
+}
+
+type queued struct {
+	rep          model.Report
+	filteredOnly bool
 }
 
 // Send queues a report; it drops (and counts) if the queue is full.
-func (r *Reporter) Send(rep model.Report) {
+func (r *Reporter) Send(rep model.Report) { r.send(queued{rep: rep}) }
+
+// SendFiltered queues a report only for notifiers that choose their reports
+// themselves (module.ReportFilter), e.g. an incident below the alert
+// threshold that a sighting notifier may still want.
+func (r *Reporter) SendFiltered(rep model.Report) { r.send(queued{rep: rep, filteredOnly: true}) }
+
+func (r *Reporter) send(q queued) {
 	if len(r.notifiers) == 0 {
 		return
 	}
 	select {
-	case r.ch <- rep:
+	case r.ch <- q:
 	default:
 		r.dropped.Add(1)
 	}
@@ -48,13 +60,14 @@ func (r *Reporter) Send(rep model.Report) {
 // Run delivers queued reports until ctx is done, then drains briefly.
 func (r *Reporter) Run(ctx context.Context) error {
 	defer close(r.done)
-	deliver := func(rep model.Report) {
+	deliver := func(q queued) {
+		rep := q.rep
 		for _, n := range r.notifiers {
 			if f, ok := n.N.(module.ReportFilter); ok {
 				if !f.Wants(rep.Kind) {
 					continue
 				}
-			} else if model.FeedbackReport(rep.Kind) {
+			} else if q.filteredOnly || model.FeedbackReport(rep.Kind) {
 				continue
 			}
 			dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -66,13 +79,13 @@ func (r *Reporter) Run(ctx context.Context) error {
 	}
 	for {
 		select {
-		case rep := <-r.ch:
-			deliver(rep)
+		case q := <-r.ch:
+			deliver(q)
 		case <-ctx.Done():
 			for {
 				select {
-				case rep := <-r.ch:
-					deliver(rep)
+				case q := <-r.ch:
+					deliver(q)
 				default:
 					return nil
 				}
