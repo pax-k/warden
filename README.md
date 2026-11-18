@@ -7,6 +7,27 @@ deterministic policy engine decides; a tiny privileged enforcer executes.
 
 > **Status: v0.1.0, early release.** Tested end to end in containers and a Debian VM under systemd; not yet battle-tested on internet-facing servers. Start in `dryrun` mode. See [CHANGELOG.md](CHANGELOG.md).
 
+## Where warden fits
+
+warden is a host daemon: it reads what the server logs, keeps state about who
+is doing what, and blocks source addresses in the kernel. It complements the
+tools below rather than replacing them.
+
+| | Runs | Sees | Can block | Next to warden |
+|---|---|---|---|---|
+| **fail2ban** | on the host | log lines matched by regex filters | source IPs, via firewall actions | Same niche. warden adds correlation into incidents, a policy engine with never-touch, rate limits, escalation and approval, host audits, and LLM triage. |
+| **CrowdSec** | agent on the host, bouncers wherever traffic passes | logs parsed by scenarios, plus a shared community blocklist | IPs at the firewall, web server or CDN (bouncers) | Overlaps on detection; its crowd blocklist is a good input for warden later (feeds, v0.3). |
+| **Falco** | host kernel (eBPF) | system calls: processes, files, network, including containers | nothing by itself (alerts; response needs extra tooling) | Complementary: sees what happens *after* a request lands. Ingest into warden is planned (v0.3). |
+| **Edge WAF / CDN** (Cloudflare, AWS WAF, …) | in front of the server | full HTTP requests, including bodies, before they reach you | requests and IPs at the edge, volumetric attacks | Complementary: stops traffic warden never sees. Behind a CDN warden's nftables bans hit the CDN's addresses, so they don't work yet (R9). |
+| **In-app security** (auth throttling, RASP) | inside the application | application meaning: accounts, sessions, business logic | single requests or logins | Complementary: warden only knows what the app logs. |
+| **warden** | on the host, two processes (unprivileged daemon, root enforcer) | SSH, web and system logs (files or journald), host configuration (audits) | source IPs in the kernel (nftables, expiring bans), after policy and optionally a human | |
+
+Bans are applied in an nftables `prerouting` chain at raw priority, before
+Docker's DNAT, so they also cover ports Docker publishes. warden does not see
+request bodies, TLS-encrypted content or anything the server does not log. See
+[the attack walkthrough](docs/attack-walkthrough.md) for what it does at each
+stage of an attack.
+
 ## Quickstart (replay, works on macOS too)
 
 ```bash
@@ -93,6 +114,7 @@ See [docs/install.md](docs/install.md) and the hardened units in `deploy/systemd
 
 - [Research: how AI defenders work](docs/research.md)
 - [Architecture](docs/architecture.md)
+- [Attack walkthrough: what warden does at each stage](docs/attack-walkthrough.md)
 - [Roadmap](docs/roadmap.md)
 - [Plan: decision models and baselines](docs/decision-models-plan.md)
 - [Plan: rule packs, profiles and container coverage](docs/rule-packs-plan.md)
