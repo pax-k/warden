@@ -67,6 +67,7 @@ sudo dnf install ./warden_0.3.0_linux_amd64.rpm
 | `/usr/bin/warden` | the binary |
 | `/usr/lib/systemd/system/warden*.{service,timer}` | units |
 | `/usr/share/warden/rules/` | shipped rules (replaced on upgrade) |
+| `/usr/share/warden/catalogue/` | deployment targets for `warden init --target` (replaced on upgrade) |
 | `/etc/warden/warden.yaml` | your config, written once by `warden init`; upgrades never touch it |
 | `/etc/warden/rules.d/` | your own rule packs |
 | `/usr/share/doc/warden/warden.example.yaml` | every option, commented |
@@ -150,6 +151,8 @@ sudo install -d -m 0755 /etc/warden /etc/warden/rules /etc/warden/rules.d
 sudo install -m 0644 rules/*.yaml /etc/warden/rules/
 sudo install -d -m 0755 /usr/share/warden/packs
 sudo install -m 0644 packs/*.yaml /usr/share/warden/packs/   # shipped packs (nuclei-cves)
+sudo install -d -m 0755 /usr/share/warden/catalogue
+sudo install -m 0644 catalogue/*.yaml /usr/share/warden/catalogue/   # targets for warden init --target
 sudo install -m 0644 deploy/systemd/*.service /etc/systemd/system/
 sudo warden init                             # or copy and edit deploy/warden.example.yaml
 ```

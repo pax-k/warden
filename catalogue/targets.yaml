@@ -1,0 +1,80 @@
+# Deployment targets for `warden init --target`. Installed to
+# /usr/share/warden/catalogue/targets.yaml and replaced on upgrade.
+#
+# A target turns platform facts (`warden doctor` prints them on its platform
+# line) into init defaults. `--target auto` picks the first target whose
+# `match` lists the detected kind; a container in its own network namespace,
+# or a kernel without usable nftables, gets detect-only instead.
+#
+#   match        platform kinds this target is picked for under auto
+#   enforce      false: init writes no actuator.nftables (detection only)
+#   never_touch  never-touch seed providers, in order: private, operator,
+#                sessions, host, gateways
+#   requires     what the deployment needs for bans to work
+#   lost         what is missing compared to the systemd packages on a host
+#   reason       why bans don't work, when enforce is false; `reasons` gives
+#                one per platform kind
+targets:
+  - name: host
+    summary: the packages on a machine, VM or system container with its own kernel or network namespace
+    match: [metal, vm, lxc, wsl, unknown]
+    enforce: true
+    never_touch: [private, operator, sessions, host, gateways]
+    requires:
+      - nf_tables in the kernel (an LXC container cannot load it; the host must)
+      - CAP_NET_ADMIN for warden-enforcer
+    lost: []
+
+  - name: docker
+    summary: warden in a container on a Docker host, with host networking
+    match: [container]
+    enforce: true
+    never_touch: [private, operator, sessions, host, gateways]
+    requires:
+      - host networking (docker run --network host)
+      - CAP_NET_ADMIN for the enforcer (--cap-add NET_ADMIN)
+      - the host's logs mounted read-only (for example /var/log)
+    lost:
+      - the systemd units' sandboxing
+      - the journal, unless the host's journal is mounted
+      - doctor's service checks
+
+  - name: kubernetes-ingress
+    summary: read the ingress controller's logs; bans happen at the edge, not in node nftables
+    match: []
+    enforce: false
+    never_touch: [private, operator, host]
+    requires:
+      - access to the ingress controller's access logs
+    lost:
+      - bans in node nftables
+      - host audits
+    reason: ingress mode bans at the edge through bouncers, not in this pod's nftables
+
+  - name: kubernetes-node
+    summary: one warden per node with host networking (a DaemonSet)
+    match: [k8s-pod]
+    enforce: true
+    never_touch: [private, operator, host, gateways]
+    requires:
+      - hostNetwork true on the pod
+      - CAP_NET_ADMIN for the enforcer
+      - the node's logs mounted read-only
+    lost:
+      - the systemd units' sandboxing
+      - doctor's service checks
+
+  - name: detect-only
+    summary: platforms where warden can read logs but its bans would not take effect
+    match: [openvz, gvisor]
+    enforce: false
+    never_touch: [private, operator, sessions, host, gateways]
+    requires: []
+    lost:
+      - bans (policy stays dry-run and no actuator.nftables is written)
+    reason: bans would not take effect here
+    reasons:
+      openvz: OpenVZ containers share the host kernel and usually have no nf_tables inside; ask the provider for a KVM VPS to enforce
+      gvisor: gVisor's user-space network stack has no kernel nf_tables; run warden on the host instead
+      netns: this container has its own network namespace, so bans would land where attack traffic never arrives; run warden on the host, or with host networking
+      nftables: the kernel's nf_tables is not usable here
