@@ -150,9 +150,24 @@ tests:
   enrichers (`fields: { intel.lists: spamhaus-drop }`), which tests do not run.
 - Samples are capped at 50,000 lines or 4 MiB per test.
 
-`make corpus` regenerates `testdata/corpus/`: real scanner traffic (Nuclei
-templates against a throwaway nginx) that the default rules are checked
-against.
+`make corpus` regenerates `testdata/corpus/`, real traffic the default rules
+are checked against, attack and benign apart:
+
+| File | Traffic | `go test` expects |
+|---|---|---|
+| `nuclei-nginx.log.gz` | Nuclei templates against a stock nginx | a block proposal within 5 requests |
+| `crs-attack.log.gz` | OWASP CRS regression attacks (query, body, header payloads) | a block proposal within 20 requests |
+| `crs-nearmiss.log.gz` | CRS requests a WAF must let through | no block within the first 100 requests |
+| `benign-wordpress.log.gz` | a crawl of a fresh WordPress (pages, feeds, sitemaps, REST API, login page and assets) | no signal at all |
+
+A rule change that fires on the benign crawl fails the build: that is the
+false-positive check.
+
+Path-probe patterns of weight 1 name software a site may really run
+(`/wp-login.php`, `/wp-admin`, `/xmlrpc.php`, `/cgi-bin/`). They count only when
+the server answered 4xx/5xx or the status is unknown, so visiting the login
+page of a real WordPress is not a probe. Weight 2 and 3 patterns count
+whatever the status.
 
 ## Older form
 

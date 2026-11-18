@@ -11,6 +11,16 @@
   operator's account key; the key is read from the environment and never
   stored. List metadata records a SHA-256 of the content.
 
+### Rules
+- `make corpus` adds OWASP CRS regression traffic (v4.30.0, attacks and near
+  misses apart) and a crawl of a real WordPress as a benign corpus. `go test`
+  now fails if the default rules raise any signal on the benign crawl.
+- Fix: a WordPress user opening the login page on a real WordPress site
+  (`/wp-login.php`, `/wp-admin/load-*.php`, `/xmlrpc.php?rsd`, all answered 200)
+  scored as a path probe and got a block proposal. Weight-1 path-probe
+  patterns now count only when the server answered 4xx/5xx (or the status is
+  unknown); weight 2 and 3 patterns are unchanged.
+
 ### Install
 - `install.sh`: one command picks the `.deb`, `.rpm` or tarball, checks the SHA-256
   (and the cosign signature of `checksums.txt` when cosign is installed), installs
