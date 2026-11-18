@@ -198,6 +198,19 @@ func enforcerCmd(load func() (*config.Config, error)) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// SIGHUP reloads never_touch and max_ttl (actuators need a restart).
+			hup := make(chan os.Signal, 1)
+			signal.Notify(hup, syscall.SIGHUP)
+			go func() {
+				for range hup {
+					nc, err := load()
+					if err != nil {
+						log.Error("reload failed; keeping current limits", "err", err)
+						continue
+					}
+					local.SetLimits(nc.NeverTouch(), nc.Policy.MaxTTL)
+				}
+			}()
 			log.Info("enforcer listening", "socket", cfg.Enforcer.Socket)
 			return (&enforcer.Server{Local: local, Log: log, AllowedUIDs: cfg.Enforcer.AllowedUIDs}).Serve(ctx, ln)
 		},

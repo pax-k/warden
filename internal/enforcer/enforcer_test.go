@@ -88,3 +88,26 @@ func TestSocketRoundTrip(t *testing.T) {
 		t.Fatalf("reconcile result: %v", a)
 	}
 }
+
+func TestSetLimits(t *testing.T) {
+	ctx := context.Background()
+	act := dryrun.New()
+	clk := clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	_ = act.Provision(ctx, module.Deps{Clock: clk, Log: slog.Default()}, module.EmptyConfig{})
+	l, _ := NewLocal([]module.Actuator{act}, nil, 0, clk, slog.Default())
+	a := model.Action{Kind: model.ActBlockIP, Target: "198.51.100.40", TTL: time.Hour}
+	if _, err := l.Apply(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	l.SetLimits([]netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}, 30*time.Minute)
+	if _, err := l.Apply(ctx, a); !errors.Is(err, ErrRefused) {
+		t.Fatalf("newly protected address must be refused, got %v", err)
+	}
+	a.Target = "203.0.113.1"
+	if _, err := l.Apply(ctx, a); !errors.Is(err, ErrRefused) {
+		t.Fatalf("ttl above the new cap must be refused, got %v", err)
+	}
+	if _, err := l.Apply(ctx, model.Action{Kind: model.ActBlockIP, Target: "127.0.0.1", TTL: time.Minute}); !errors.Is(err, ErrRefused) {
+		t.Fatal("loopback must stay protected after reload")
+	}
+}

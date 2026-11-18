@@ -38,13 +38,8 @@ type Local struct {
 
 // NewLocal builds a Local enforcer. neverTouch is re-checked for every action.
 func NewLocal(acts []module.Actuator, neverTouch []netip.Prefix, maxTTL time.Duration, clk clock.Clock, log *slog.Logger) (*Local, error) {
-	l := &Local{actuators: map[model.ActionKind]module.Actuator{}, maxTTL: maxTTL, clock: clk, log: log}
-	// Always protect loopback, even if the caller forgot.
-	base, _ := policy.ParsePrefixes(policy.AlwaysNeverTouch)
-	l.neverTouch = append(base, neverTouch...)
-	if l.maxTTL <= 0 || l.maxTTL > policy.HardMaxTTL {
-		l.maxTTL = policy.HardMaxTTL
-	}
+	l := &Local{actuators: map[model.ActionKind]module.Actuator{}, clock: clk, log: log}
+	l.setLimits(neverTouch, maxTTL)
 	for _, a := range acts {
 		for _, k := range a.Kinds() {
 			if _, dup := l.actuators[k]; dup {
@@ -54,6 +49,26 @@ func NewLocal(acts []module.Actuator, neverTouch []netip.Prefix, maxTTL time.Dur
 		}
 	}
 	return l, nil
+}
+
+func (l *Local) setLimits(neverTouch []netip.Prefix, maxTTL time.Duration) {
+	// Always protect loopback, even if the caller forgot.
+	base, _ := policy.ParsePrefixes(policy.AlwaysNeverTouch)
+	l.neverTouch = append(base, neverTouch...)
+	l.maxTTL = maxTTL
+	if l.maxTTL <= 0 || l.maxTTL > policy.HardMaxTTL {
+		l.maxTTL = policy.HardMaxTTL
+	}
+}
+
+// SetLimits replaces the never-touch list and TTL cap (config reload). It does
+// not remove bans already in place; protected addresses are only checked on
+// new actions and on reconcile.
+func (l *Local) SetLimits(neverTouch []netip.Prefix, maxTTL time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.setLimits(neverTouch, maxTTL)
+	l.log.Info("limits reloaded", "never_touch", len(l.neverTouch), "max_ttl", l.maxTTL)
 }
 
 // ErrRefused is returned when the enforcer's own checks reject an action.
