@@ -49,3 +49,7 @@ export interface Result {
   policy_mode: string; // the daemon's actual mode
   proposes?: string;
 }
+/**
+ * EventSource is what a simulation reads: stored events in time order.
+ */
+export type EventSource = any;

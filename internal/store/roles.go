@@ -79,7 +79,7 @@ type FeedSets interface {
 
 // Outbox is the export queue that exporters follow with a cursor.
 type Outbox interface {
-	AppendOutbox(ctx context.Context, kind string, at time.Time, data []byte) error
+	AppendOutbox(ctx context.Context, kind, ref string, at time.Time, data []byte) error
 	OutboxAfter(ctx context.Context, seq int64, limit int) ([]OutboxRow, error)
 	PruneOutbox(ctx context.Context, seq int64, before time.Time) (lost int64, err error)
 }
@@ -100,6 +100,8 @@ type Drafts interface {
 	ListDrafts(ctx context.Context, status string, limit int) ([]RuleDraft, error)
 	SetDraftStatus(ctx context.Context, id, from, to string, at time.Time) error
 	CountDrafts(ctx context.Context, status string) (int, error)
+	SetDraftMode(ctx context.Context, id, mode string) error
+	ApprovedDraftMode(ctx context.Context, ruleID string) (mode string, ok bool, err error)
 }
 
 // RuleReloads records each rule pack reload.
@@ -129,10 +131,13 @@ type Watches interface {
 	DeleteWatch(ctx context.Context, id string) error
 }
 
-// Maintenance is retention, row counts and shutdown.
+// Maintenance is retention, upkeep, row counts, write health and shutdown.
 type Maintenance interface {
 	Prune(ctx context.Context, before time.Time) (int64, error)
+	PruneHistory(ctx context.Context, incidentsBefore, actionsBefore time.Time) (int64, error)
+	Optimize(ctx context.Context) error
 	Counts(ctx context.Context, now time.Time) (map[string]int, error)
+	WriteErrors() uint64
 	Close() error
 }
 
