@@ -56,6 +56,45 @@ warden ctl audit
 sudo nft list table inet warden          # the actual kernel state
 ```
 
+## Dashboard (optional)
+
+Release binaries include the dashboard (build your own with `make build-ui`).
+It listens on loopback only and needs a login token:
+
+```bash
+echo "WARDEN_WEB_TOKEN=$(openssl rand -hex 24)" | sudo tee -a /etc/warden/warden.env
+```
+
+```yaml
+# /etc/warden/warden.yaml
+web:
+  listen: 127.0.0.1:9478
+```
+
+Restart the daemon, then reach it through an SSH tunnel and open
+<http://localhost:9478>:
+
+```bash
+ssh -L 9478:127.0.0.1:9478 you@server
+```
+
+Anyone with the token can approve bans, unban addresses and approve rule
+drafts, so treat it like an SSH key. To publish the dashboard behind a
+TLS-terminating reverse proxy instead, set `web.allow_remote: true` and list
+the proxy's host name under `web.hosts`.
+
+To enable the chat agent, add `ANTHROPIC_API_KEY=…` to `warden.env` and:
+
+```yaml
+chat:
+  enabled: true
+  module: chat.anthropic
+```
+
+The agent can read what warden has stored and put proposals in front of you
+(blocks, rule drafts, watches). It cannot act without your approval. Log
+excerpts it looks at are sent to the model provider.
+
 ## 4. Going to enforce mode
 
 After a few days in dry-run, review `warden ctl actions --status dryrun`. If nothing there would have hurt you, set `policy.mode: enforce` and `systemctl reload warden` (SIGHUP reloads policy).

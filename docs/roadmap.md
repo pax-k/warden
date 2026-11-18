@@ -23,11 +23,14 @@ summaries. Safe to run unattended (starts in dry-run).
 | Reporting | `notifier.stdout`, `notifier.webhook`; immediate alerts + digest |
 | CLI | `daemon`, `enforcer`, `replay`, `audit`, `ctl status/incidents/bans/approve` |
 | Ops | hardened systemd units, slog JSON logs, `/metrics` on localhost |
+| Dashboard | embedded web UI on loopback (`-tags ui`): live activity, incidents, approvals, event search, posture, rules; token login |
+| Chat agent | `chat.anthropic`; reads state, proposes blocks, drafts rules (simulated against stored events), creates watches; never acts on its own ([ADR 0005](adr/0005-web-ui-and-chat-agent.md)) |
 
 ### Not in v0.1 (interfaces leave room)
 
 eBPF sensors, behavioural baselines, Falco/Suricata ingest, analyst
-auto-actions, LLM-authored rules, auto-applied hardening, fleet mode, web UI.
+auto-actions, auto-applied hardening, fleet mode. (The web UI and
+LLM-drafted rules behind a review queue were pulled forward; see ADR 0005.)
 
 ## Later
 

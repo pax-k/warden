@@ -110,3 +110,25 @@ reporting:
 
 metrics:
   listen: 127.0.0.1:9477       # Prometheus text format at /metrics; empty disables
+
+# --- Dashboard (optional, off by default). Loopback only: reach it through an
+# SSH tunnel. Needs a build with the UI (release binaries, or `make build-ui`). ---
+web:
+  listen: ""                   # e.g. 127.0.0.1:9478; empty disables
+  token_env: WARDEN_WEB_TOKEN  # login token, at least 16 characters; set it in warden.env
+  # allow_remote: false        # true only behind a TLS-terminating reverse proxy
+  # hosts: [warden.example.com]  # extra Host header values to accept (the proxy's name)
+
+# --- Chat agent in the dashboard (optional, off by default). It reads warden's
+# state and can propose blocks, draft rules and create watches; every proposal
+# needs your approval. Log excerpts it reads are sent to the model provider. ---
+chat:
+  enabled: false
+  module: chat.anthropic
+  daily_token_budget: 2000000  # input + output tokens per UTC day; 0 = no cap
+  max_turns: 12                # model calls per message
+  timeout: 5m
+  config:
+    model: claude-opus-5-5
+    effort: medium
+    api_key_env: ANTHROPIC_API_KEY

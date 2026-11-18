@@ -3,7 +3,7 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev
 LDFLAGS  := -s -w -X main.version=$(VERSION)
 export CGO_ENABLED=0
 
-.PHONY: build build-ui web web-check dev test vet lint cross itest smoke replay clean
+.PHONY: build build-ui web web-check dev dev-claude test vet lint cross itest smoke replay clean
 
 build:
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/warden
@@ -22,6 +22,13 @@ web-check:
 # Dashboard over replayed sample data on http://127.0.0.1:9478 (token is printed).
 dev: build-ui
 	./$(BIN) replay -c testdata/dev.yaml --now 2026-11-18T12:00:00Z --serve 127.0.0.1:9478 \
+		testdata/auth.log testdata/access.log:nginx testdata/auth-repeat.log:sshd
+
+# Same, with the real chat agent. Needs ANTHROPIC_API_KEY (read from .env if present).
+dev-claude: build-ui
+	sed 's/module: chat.offline/module: chat.anthropic/' testdata/dev.yaml > bin/dev-claude.yaml
+	set -a; [ -f .env ] && . ./.env; set +a; \
+	./$(BIN) replay -c bin/dev-claude.yaml --now 2026-11-18T12:00:00Z --serve 127.0.0.1:9478 \
 		testdata/auth.log testdata/access.log:nginx testdata/auth-repeat.log:sshd
 
 test:
