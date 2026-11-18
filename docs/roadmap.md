@@ -67,7 +67,13 @@ LLM-drafted rules behind a review queue were pulled forward; see ADR 0005.)
 
 Installing on Linux, Docker and Kubernetes (packages, `warden init`/`doctor`,
 image, Helm chart, RareCloud pilot) is planned in
-[distribution-plan.md](distribution-plan.md) as D0…D5.
+[distribution-plan.md](distribution-plan.md) as D0…D10. D6–D10 make the
+platform a detected fact instead of a code path
+([Platforms](distribution-plan.md#platforms-detect-then-configure)): D6 and
+D7, D8 and D3 are listed under v0.4 and v0.5 below. Still unscheduled:
+**D9** (#161) edge log intake for platforms without a host; **D4** (#162)
+the Helm chart, ingress and node modes, with the RareCloud pilot; **D10**
+(#163) OpenRC and hosts without systemd.
 
 ### v0.2 More signal — released as v0.2.0
 
@@ -247,6 +253,12 @@ Execution plan: [milestone brief](milestones/v0.4-adaptive.md).
   `warden services`, which says per service whether warden covers it, could
   cover it with config, or cannot see it, and why; **H4** (#151) a generic
   auth-failure pattern set in monitor for services without a parser.
+- Platforms, proposed ([plan](distribution-plan.md#d6-platform-facts-probes-and-the-doctor-verdict)):
+  **D6** (#157) warden detects where it runs (metal, VM, LXC, OpenVZ,
+  container, Kubernetes pod, gVisor, WSL) and probes what works there.
+  `warden doctor` says whether bans work, fails when they would land in the
+  wrong network namespace, and `warden init --target auto` picks a target
+  profile kept as data.
 - More parsers (#51): postfix (SASL auth as `service: smtp`) and generic JSON
   application logs with a field mapping, both on G1.
 - **G1** (#128) Generic parsers: `parser.regex` and `parser.json` mapped onto
@@ -419,6 +431,12 @@ entries and units — and tie it back to the traffic that caused it.
   templates, approved by the operator and installed in monitor; **H7** (#154)
   `warden scan host`, a root one-shot job that names the process behind each
   port, the group that would make a log readable, containers, and runs Lynis.
+- Platforms, proposed ([plan](distribution-plan.md#platforms-detect-then-configure)):
+  **D7** (#158) `host_root:` for every auditor, and globs,
+  `format: docker-json|cri` and fields from the path in `source.file`;
+  **D8** (#159) `source.syslog`, `actuator.edge` and a Kubernetes ingress
+  mode with no privileged pod, where a bouncer at the ingress enforces;
+  **D3** (#160) the Docker image and compose file, on D6 and D7.
 
 ### v0.6 Autonomous agent
 

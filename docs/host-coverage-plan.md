@@ -139,7 +139,10 @@ The inventory runs as the `warden` user, with the groups the unit grants
 One package, `internal/inventory`, holds the host facts. E1a's runtime
 inventory (#118) writes into the same package; whichever lands first
 creates it. R6 reads the matches to pick profiles, so R6's "log discovery
-as data" item is H1's catalogue.
+as data" item is H1's catalogue. The distribution plan's D6 (#157) adds the
+platform facts (VM, LXC, container, Kubernetes pod…) to the same package,
+and its target profiles sit next to the catalogue in
+`/usr/share/warden/catalogue/`.
 
 Rules:
 
