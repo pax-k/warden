@@ -194,7 +194,8 @@ R10 needs R3.
 | Milestone | Phases | Issues |
 |---|---|---|
 | v0.2 More signal (released) | R0, R1, R2, R3, R4, R5 | #13–#18 |
-| v0.4 Adaptive | R6, R7, R8 | #19, #20, #21 |
+| v0.4 Adaptive | R6 | #19 |
+| v0.5 Files and host state | R7, R8 (moved from v0.4 on 2026-11-18: R8 needs ADR 0006's job runner, which v0.5 builds for I7) | #20, #21 |
 | v0.7 eBPF | R9 (with the other new actuators) | #22 |
 | v1.0 Fleet | R10 | #23 |
 

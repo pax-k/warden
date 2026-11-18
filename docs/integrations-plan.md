@@ -1,6 +1,6 @@
 # Plan: learning from YARA, OpenCTI, osquery and friends
 
-Status: I1–I3 shipped in v0.2.0 (2026-11-18, #38–#40); I4 merged for v0.3 (#75); I5–I10 planned. Phases are marked I1…I10. They extend the
+Status: I1–I3 shipped in v0.2.0 (2026-11-18, #38–#40); I4, I5, I6 and Sigma import merged for v0.3 (#75, #97, #99, #88), with follow-up I6b (#98); I7–I10 planned. Phases are marked I1…I10. They extend the
 [rule packs plan](rule-packs-plan.md) (R…) and the
 [decision-models plan](decision-models-plan.md) (P…), and do not replace them.
 ProjectDiscovery tools (cdncheck, Nuclei, vulnx) have their own plan,
@@ -448,8 +448,8 @@ state**. Later milestones moved up by one or two numbers (see the note at the to
 |---|---|---|
 | v0.2 More signal (released) | I1 #35, I2 #36, I3 #37 | built on R1–R3, P0a, P0b and the Enricher kind (#24–#32) |
 | **v0.3 Threat intel** (new) | I4 #42, I5 #43, I6 #45, Sigma import #46, I11 #64, I12 #65, I13 #66; keyed sources #44 and CRS corpus traffic #47 (left over from I3 and I2) | I3; I4 needs ADR 0007 |
-| v0.4 Adaptive | — (R8 lands ADR 0006 here) | |
-| **v0.5 Files and host state** (new) | I7 #52, I8 #53, I9 #54, I14 #67; `source.falco` #55 | ADR 0006; I8 needs I7 and `source.fswatch` |
+| v0.4 Adaptive | — | |
+| **v0.5 Files and host state** (new) | I7 #52, I8 #53, I9 #54, I14 #67; `source.falco` #55 | ADR 0006 (landed with I7 or R8, both now in v0.5); I8 needs I7 and `source.fswatch` |
 | v0.6 Autonomous agent | — | |
 | v0.7 eBPF | Falco / Tetragon ideas feed the design | |
 | v0.8 Hardening as code | I10 #59 | |

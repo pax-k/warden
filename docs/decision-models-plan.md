@@ -77,7 +77,9 @@ Depends on 0b and 0c.
 - The **engine** builds the `block_ip` proposal from the incident key; the
   model never picks a target.
 - Cheap scorer first; only the uncertain band goes to the full LLM.
-- Optional: `analyst.jev`; Prompt Guard 2 sidecar, its result used as a signal.
+- Optional: Jev as the cheap scorer (a `scorer.jev` module rather than
+  `analyst.jev`); its injection check stands in for a Prompt Guard 2 sidecar.
+  See the [Jev plan](jev-plan.md) (J0…J6).
 
 ## Phase 4: confidence in policy
 
@@ -122,6 +124,12 @@ before Phase 4.
 | v0.6 Autonomous agent | 3, 4, 5 | #7, #8, #9 |
 | v0.7 eBPF | Forecasters on eBPF series | #10 |
 | v1.0 Fleet | cross-host forecasting, summaries, answer cache | #11, #12 |
+
+Parts of Phases 3 and 4 arrive earlier through the [Jev plan](jev-plan.md):
+the scorer's typed questions in v0.4 (J1) and the cascade in v0.5 (J3). The
+answer cache keyed on evidence comes with J1 too. The
+[agent plan](agent-plan.md) (A1–A5) uses the decision log and labels of 0c and
+0d from v0.4 on.
 
 See [roadmap](roadmap.md).
 
