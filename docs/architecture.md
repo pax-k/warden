@@ -109,7 +109,13 @@ old events; SIGHUP reloads rules/policy; SIGTERM cancels, drains and flushes.
 
 ## Prompt-injection posture
 
-- Raw log text is placed inside a clearly delimited, escaped data block.
+- The analyst gets warden's own **evidence** first: facts computed in code
+  from stored events (counts, success after failures, path and User-Agent
+  classes, network owner, ban state), bucketed and hashed
+  (`internal/evidence`). Never ask a model for what code can compute. An
+  incident whose evidence hash is unchanged is not sent again.
+- Raw log text is placed inside a clearly delimited, escaped data block, and
+  only a few lines are quoted at all.
 - The model must answer with schema-validated JSON; anything else is dropped.
 - The analyst toolbox is read-only. There is no tool that allowlists, unbans
   or disables a rule.

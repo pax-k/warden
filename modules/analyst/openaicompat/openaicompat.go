@@ -118,7 +118,7 @@ func truncate(s string, n int) string {
 }
 
 func (a *Analyst) Assess(ctx context.Context, inc *model.Incident, tb module.Toolbox) (*model.Assessment, error) {
-	msgs := []message{{Role: "system", Content: triage.SystemPrompt}, {Role: "user", Content: triage.RenderIncident(inc)}}
+	msgs := []message{{Role: "system", Content: triage.SystemPrompt}, {Role: "user", Content: triage.Prompt(ctx, tb, inc)}}
 	for turn := 0; turn < triage.MaxTurns; turn++ {
 		m, err := a.chat(ctx, msgs, true)
 		if err != nil {

@@ -160,6 +160,11 @@ export interface Assessment {
   confidence: number /* float64 */;
   summary: string;
   proposals?: Proposal[];
+  /**
+   * EvidenceHash identifies the evidence the assessment was made on; the
+   * analyst skips an incident whose evidence has not changed since.
+   */
+  evidence_hash?: string;
 }
 /**
  * Finding is one audit result.

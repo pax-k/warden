@@ -26,6 +26,9 @@ func (f *fakeTB) PastIncidents(context.Context, string, int) ([]model.Incident, 
 	return nil, nil
 }
 func (f *fakeTB) HostFacts(context.Context) (map[string]string, error) { return nil, nil }
+func (f *fakeTB) Evidence(context.Context, *model.Incident) (string, error) {
+	return `{"v": 1, "source": {"success_after_failures": true}}`, nil
+}
 
 // A scripted model: first asks for events, then submits an assessment.
 func TestToolLoop(t *testing.T) {

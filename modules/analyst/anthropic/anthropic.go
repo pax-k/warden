@@ -100,7 +100,7 @@ func (a *Analyst) params(msgs []sdk.BetaMessageParam, withTools bool) sdk.BetaMe
 var ErrRefused = errors.New("model refused the request")
 
 func (a *Analyst) Assess(ctx context.Context, inc *model.Incident, tb module.Toolbox) (*model.Assessment, error) {
-	msgs := []sdk.BetaMessageParam{sdk.NewBetaUserMessage(sdk.NewBetaTextBlock(triage.RenderIncident(inc)))}
+	msgs := []sdk.BetaMessageParam{sdk.NewBetaUserMessage(sdk.NewBetaTextBlock(triage.Prompt(ctx, tb, inc)))}
 	for turn := 0; turn < triage.MaxTurns; turn++ {
 		resp, err := a.client.Beta.Messages.New(ctx, a.params(msgs, true))
 		if err != nil {
