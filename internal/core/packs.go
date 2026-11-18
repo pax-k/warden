@@ -81,14 +81,41 @@ func (e *Engine) Packs() []PackInfo {
 	return nil
 }
 
-// ruleInMonitor reports whether a proposal comes from a rule in monitor mode.
+// ruleInMonitor reports whether a proposal comes from a rule in monitor mode:
+// a rule pack that has not been promoted, or an approved draft that has not.
 func (e *Engine) ruleInMonitor(by string) bool {
 	id, ok := strings.CutPrefix(by, "rule:")
 	if !ok {
 		return false
 	}
+	if mode, ok := e.draftModes.Load(id); ok {
+		return mode != "enforce"
+	}
 	m := e.ruleModes.Load()
 	return m != nil && (*m)[id] == "monitor"
+}
+
+// SetDraftMode records an approved draft's mode ("monitor" or "enforce").
+// It is kept apart from the packs' modes, which SetPacks replaces wholesale.
+func (e *Engine) SetDraftMode(ruleID, mode string) {
+	e.draftModes.Store(ruleID, mode)
+	e.publish(UpdateRules, nil)
+}
+
+// ClearDraftMode forgets a retired draft's mode.
+func (e *Engine) ClearDraftMode(ruleID string) { e.draftModes.Delete(ruleID) }
+
+// RuleMode returns "monitor" or "enforce" for a rule id, and false when the
+// rule is neither an approved draft nor in a pack.
+func (e *Engine) RuleMode(ruleID string) (string, bool) {
+	if mode, ok := e.draftModes.Load(ruleID); ok {
+		return mode.(string), true
+	}
+	if m := e.ruleModes.Load(); m != nil {
+		mode, ok := (*m)[ruleID]
+		return mode, ok
+	}
+	return "", false
 }
 
 // NonPackRuleIDs are the rule ids owned by configured detectors and approved

@@ -29,8 +29,10 @@ func writeJSON(w http.ResponseWriter, v any, err error) {
 		switch {
 		case errors.Is(err, store.ErrNotFound), errors.Is(err, core.ErrNoFeed):
 			code = http.StatusNotFound
-		case errors.Is(err, core.ErrNotPending), errors.Is(err, core.ErrConflict):
+		case errors.Is(err, core.ErrNotPending), errors.Is(err, core.ErrConflict), errors.Is(err, core.ErrRefusedNow):
 			code = http.StatusConflict
+		case errors.Is(err, core.ErrOffIncident):
+			code = http.StatusBadRequest
 		case errors.Is(err, ErrBadRequest), errors.Is(err, core.ErrInvalid):
 			code = http.StatusBadRequest
 		case errors.Is(err, core.ErrUnavailable):

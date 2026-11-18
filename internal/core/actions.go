@@ -137,6 +137,16 @@ func (e *Engine) Approve(ctx context.Context, id string) (model.Action, error) {
 		return a, ErrNotPending
 	}
 	now := e.clock.Now()
+	// The action was judged when it was proposed. Judge its target again
+	// against the policy in force now: never_touch may have grown since.
+	if why := e.refusedNow(a); why != "" {
+		a.Status = model.ActionFailed
+		if err := e.store.SaveAction(ctx, a, "approval refused: "+why, nil); err != nil {
+			return a, err
+		}
+		e.publish(UpdateAction, a)
+		return a, fmt.Errorf("%w: %s", ErrRefusedNow, why)
+	}
 	key := activeKey(a.Kind, a.Target)
 	reason := "approved by operator"
 	var rec *model.Receipt
@@ -158,6 +168,25 @@ func (e *Engine) Approve(ctx context.Context, id string) (model.Action, error) {
 	}
 	e.publish(UpdateAction, a)
 	return a, nil
+}
+
+// refusedNow re-checks a pending block_ip against the current policy (the
+// caller holds e.mu). It returns why it is refused, or "".
+func (e *Engine) refusedNow(a model.Action) string {
+	if a.Kind != model.ActBlockIP {
+		return ""
+	}
+	addr, err := netip.ParseAddr(a.Target)
+	if err != nil {
+		return "invalid IP target"
+	}
+	if err := policy.CheckBanAddr(addr); err != nil {
+		return err.Error()
+	}
+	if policy.Protected(addr, e.pol.Prefixes()) {
+		return "target is in never_touch"
+	}
+	return ""
 }
 
 // Reject discards a pending action.
@@ -346,6 +375,15 @@ func (e *Engine) buildDigest(ctx context.Context, since, now time.Time) (*model.
 // pending approval, or was decided moments ago.
 var ErrDuplicate = errors.New("target already handled")
 
+// ErrOffIncident is returned by Propose when a proposal cites an incident
+// but targets an address that is not one of its sources.
+var ErrOffIncident = errors.New("target is not a source of the incident")
+
+// ErrRefusedNow is returned by Approve when the current policy refuses a
+// pending action (for example, its target was added to never_touch since it
+// was proposed). The action is marked failed.
+var ErrRefusedNow = errors.New("refused by the current policy")
+
 // Propose submits a proposal from outside the detection pipeline (the chat
 // agent). It takes exactly the same path as rule and analyst proposals:
 // policy decides, and anything attributed to a language model waits for the
@@ -358,6 +396,11 @@ func (e *Engine) Propose(ctx context.Context, p model.Proposal, incidentID strin
 			return store.ActionRow{}, fmt.Errorf("incident %q: %w", incidentID, err)
 		}
 		inc = got
+		// A model may be steered by text in the incident's own logs; when it
+		// cites an incident, the ban must be on that incident's source.
+		if p.Kind == model.ActBlockIP && !proposalOnIncident(p, inc) {
+			return store.ActionRow{}, fmt.Errorf("%w: %s is not a source of incident %s", ErrOffIncident, p.Target, incidentID)
+		}
 	}
 	e.mu.Lock()
 	a, ok := e.proposeLocked(ctx, inc, p)

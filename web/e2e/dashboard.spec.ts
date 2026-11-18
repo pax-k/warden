@@ -100,10 +100,20 @@ test("a drafted rule is simulated, reviewed and loaded", async ({ page }) => {
   await expect(draft.getByTestId("simulation")).toContainText("Would have fired");
   // 10.0.0.5 brute-forces in the sample logs but is in never_touch.
   await expect(draft.getByTestId("simulation")).toContainText("refuse");
-  await expect(draft).toContainText("without asking");
+  await expect(draft).toContainText("starts in monitor mode");
   await draft.getByRole("button", { name: "Approve and load rule" }).click();
   await expect(main.getByText("Drafts awaiting review")).toHaveCount(0);
-  await expect(main.getByRole("button", { name: /offline-ssh-fail-fast/ })).toBeVisible();
+  const row = main.getByRole("button", { name: /offline-ssh-fail-fast/ });
+  await expect(row).toBeVisible();
+
+  // Approved drafts start in monitor; only the operator promotes them.
+  await row.click();
+  const controls = main.getByTestId("approved-draft");
+  await expect(controls).toContainText("monitor mode");
+  await controls.getByRole("button", { name: "Promote: let it act" }).click();
+  await expect(controls).toContainText("enforcing");
+  await controls.getByRole("button", { name: "Back to monitor" }).click();
+  await expect(controls).toContainText("monitor mode");
 });
 
 test("simulate a hand-written rule without saving it", async ({ page }) => {

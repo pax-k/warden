@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useDecideDraft, useDrafts, useReloadRules, useRuleReloads, useRules } from "../api/queries";
-import { DraftCard, DraftEditor } from "../components/Drafts";
+import { ApprovedDraftControls, DraftCard, DraftEditor } from "../components/Drafts";
 import { FeedsPanel } from "../components/Feeds";
 import {
   Button,
@@ -24,7 +24,7 @@ export function Rules() {
   const reloads = useRuleReloads(1);
   const reload = useReloadRules();
   const last = reloads.data?.[0];
-  const approvedByRule = new Map((approved.data ?? []).map((d) => [d.rule_id, d.id]));
+  const approvedByRule = new Map((approved.data ?? []).map((d) => [d.rule_id, d]));
   const [open, setOpen] = useState<string>();
   const rules = [...(q.data ?? [])].sort((a, b) => b.hits - a.hits || a.id.localeCompare(b.id));
   const max = Math.max(1, ...rules.map((r) => r.hits));
@@ -135,16 +135,11 @@ export function Rules() {
                         )}
                       </p>
                       {approvedByRule.has(r.id) && (
-                        <div className="flex items-center gap-2">
-                          <span className="text-muted-foreground">Loaded from an approved draft.</span>
-                          <Button
-                            size="sm"
-                            busy={decide.isPending}
-                            onClick={() => decide.mutate({ id: approvedByRule.get(r.id)!, verb: "retire" })}
-                          >
-                            Unload this rule
-                          </Button>
-                        </div>
+                        <ApprovedDraftControls
+                          draft={approvedByRule.get(r.id)!}
+                          busy={decide.isPending}
+                          onVerb={(verb) => decide.mutate({ id: approvedByRule.get(r.id)!.id, verb })}
+                        />
                       )}
                       {r.yaml && (
                         <pre className="overflow-auto rounded-lg bg-sunken p-3 text-[11.5px] leading-relaxed">

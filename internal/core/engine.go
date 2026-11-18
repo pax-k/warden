@@ -94,6 +94,9 @@ type Engine struct {
 	packs     atomic.Pointer[[]namedDetector]
 	ruleModes atomic.Pointer[map[string]string]
 	packInfo  atomic.Pointer[[]PackInfo]
+	// draftModes: approved draft rule id -> monitor|enforce. Approved drafts
+	// start in monitor; only the operator promotes them.
+	draftModes sync.Map
 
 	// failure handling (failures.go, health.go)
 	enfTrack    *trackedEnforcer

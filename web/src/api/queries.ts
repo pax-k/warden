@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { api, type EventFilter } from "./client";
+import { api, type DraftVerb, type EventFilter } from "./client";
 
 export const useStatus = () =>
   useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: 15_000 });
@@ -116,10 +116,7 @@ export const useDrafts = (status?: string) =>
 export const useDraft = (id: string) =>
   useQuery({ queryKey: ["drafts", "one", id], queryFn: () => api.draft(id) });
 export const useDecideDraft = () =>
-  useInvalidating(
-    (a: { id: string; verb: "approve" | "reject" | "retire" }) => api.decideDraft(a.id, a.verb),
-    ["drafts", "rules"],
-  );
+  useInvalidating((a: { id: string; verb: DraftVerb }) => api.decideDraft(a.id, a.verb), ["drafts", "rules"]);
 export const useCreateDraft = () => useInvalidating(api.createDraft, ["drafts"]);
 export const useReloadRules = () => useInvalidating((_: undefined) => api.reloadRules(), ["rules"]);
 

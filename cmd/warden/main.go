@@ -429,8 +429,30 @@ func rulesCtl(client func() (*ctl.Client, error), printJSON func(*cobra.Command,
 		},
 	}
 	reloads.Flags().IntVar(&limit, "limit", 10, "how many")
-	c := &cobra.Command{Use: "rules", Short: "Rule packs on a running daemon"}
-	c.AddCommand(reload, reloads)
+	var demote bool
+	promote := &cobra.Command{
+		Use:   "promote DRAFT_ID",
+		Short: "Enforce an approved rule draft (approved drafts start in monitor mode)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := client()
+			if err != nil {
+				return err
+			}
+			mode := "enforce"
+			if demote {
+				mode = "monitor"
+			}
+			var d map[string]any
+			if err := c.Do(cmd.Context(), "POST", "/v1/drafts/"+url.PathEscape(args[0])+"/promote", url.Values{"mode": {mode}}, &d); err != nil {
+				return err
+			}
+			return printJSON(cmd, d)
+		},
+	}
+	promote.Flags().BoolVar(&demote, "monitor", false, "put the rule back in monitor mode instead")
+	c := &cobra.Command{Use: "rules", Short: "Rule packs and approved drafts on a running daemon"}
+	c.AddCommand(reload, reloads, promote)
 	return c
 }
 
