@@ -37,6 +37,7 @@ audit), `warden modules`, `warden check`.
 make test     # unit + end-to-end replay tests (macOS or Linux)
 make vet      # vets for the host and for linux
 make itest    # nftables integration tests in a privileged Linux container
+make smoke    # enforcer + daemon end to end with real nftables bans, in a container
 make cross    # static linux/amd64 + linux/arm64 binaries
 ```
 

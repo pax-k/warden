@@ -3,7 +3,7 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev
 LDFLAGS  := -s -w -X main.version=$(VERSION)
 export CGO_ENABLED=0
 
-.PHONY: build test vet lint cross itest replay clean
+.PHONY: build test vet lint cross itest smoke replay clean
 
 build:
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/warden
@@ -26,6 +26,11 @@ cross:
 itest:
 	docker build -f deploy/docker/Dockerfile.itest -t warden-itest .
 	docker run --rm --privileged warden-itest
+
+# Two-process end-to-end smoke test with real nftables (needs docker/orbstack).
+smoke:
+	docker build -f deploy/docker/Dockerfile.itest -t warden-itest .
+	docker run --rm --privileged warden-itest bash deploy/docker/smoke.sh
 
 # Demo: replay the sample logs.
 replay: build
