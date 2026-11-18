@@ -115,7 +115,7 @@ func TestDryRunMode(t *testing.T) {
 type fakeAnalyst struct{}
 
 func (fakeAnalyst) Provision(context.Context, module.Deps, module.Config) error { return nil }
-func (fakeAnalyst) Summarize(context.Context, []model.Finding) (string, error) { return "", nil }
+func (fakeAnalyst) Summarize(context.Context, []model.Finding) (string, error)  { return "", nil }
 func (fakeAnalyst) Assess(_ context.Context, inc *model.Incident, _ module.Toolbox) (*model.Assessment, error) {
 	return &model.Assessment{Verdict: "BENIGN", Confidence: 7, Summary: "maintenance mode",
 		Proposals: []model.Proposal{
