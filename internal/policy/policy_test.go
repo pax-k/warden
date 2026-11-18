@@ -291,3 +291,26 @@ func TestKEVMatch(t *testing.T) {
 		t.Fatalf("not kev: %s", d.Verdict)
 	}
 }
+
+func TestSoarNeedsNamedRule(t *testing.T) {
+	c := &Config{Mode: ModeEnforce, Default: model.VerdictAuto, Rules: []Rule{
+		{Match: Match{Kind: "block_ip", By: "soar:playbooks"}, Decide: model.VerdictAuto},
+		{Match: Match{Kind: "block_ip"}, Decide: model.VerdictAuto},
+	}}
+	c.ApplyDefaults()
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	p := func(by string) model.Proposal {
+		return model.Proposal{Kind: model.ActBlockIP, Target: "198.51.100.5", TTL: time.Hour, By: by}
+	}
+	if d := c.Decide(p("soar:playbooks"), State{}); d.Verdict != model.VerdictAuto {
+		t.Fatalf("named soar key: %s (%s)", d.Verdict, d.Reason)
+	}
+	if d := c.Decide(p("soar:other"), State{}); d.Verdict != model.VerdictAsk || !strings.Contains(d.Reason, "soar") {
+		t.Fatalf("catch-all rule must not make soar auto: %s (%s)", d.Verdict, d.Reason)
+	}
+	if d := c.Decide(p("rule:x"), State{}); d.Verdict != model.VerdictAuto {
+		t.Fatalf("rules unaffected: %s", d.Verdict)
+	}
+}

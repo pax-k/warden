@@ -77,6 +77,11 @@ export const useSetPackMode = () =>
     (a: { id: string; verb: "promote" | "demote" }) => api.setPackMode(a.id, a.verb),
     ["rules"],
   );
+/** Integration keys (ADR 0008); operator only. */
+export const useKeys = () => useQuery({ queryKey: ["keys"], queryFn: () => api.keys() });
+export const useCreateKey = () =>
+  useInvalidating((a: { name: string; scopes: string[] }) => api.createKey(a.name, a.scopes), ["keys"]);
+export const useRevokeKey = () => useInvalidating((name: string) => api.revokeKey(name), ["keys"]);
 /** Feed sets (ADR 0007); refreshed with "bans_changed" and "rules" updates and every minute. */
 export const useFeeds = () =>
   useQuery({ queryKey: ["rules", "feeds"], queryFn: () => api.feeds(), refetchInterval: 60_000 });

@@ -36,6 +36,7 @@ import (
 	"github.com/pax-k/warden/internal/ctl"
 	"github.com/pax-k/warden/internal/drafts"
 	"github.com/pax-k/warden/internal/enforcer"
+	"github.com/pax-k/warden/internal/integrations"
 	"github.com/pax-k/warden/internal/packs"
 	"github.com/pax-k/warden/internal/replay"
 	"github.com/pax-k/warden/internal/rulestest"
@@ -183,6 +184,16 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 					}
 				}()
 				log.Info("dashboard listening", "addr", cfg.Web.Listen, "ui", web.HasUI())
+			}
+
+			if cfg.Integrations.Listen != "" {
+				is := integrations.New(e, log.With("component", "integrations"))
+				go func() {
+					o := integrations.Options{Listen: cfg.Integrations.Listen, TLSCert: cfg.Integrations.TLSCert, TLSKey: cfg.Integrations.TLSKey}
+					if err := is.Serve(ctx, o); err != nil {
+						log.Error("integrations server", "err", err)
+					}
+				}()
 			}
 
 			if cfg.Metrics.Listen != "" {
@@ -647,6 +658,7 @@ func ctlCmd(load func() (*config.Config, error)) *cobra.Command {
 		simple("health", "Show the health of each component (enforcer, events, analyst, rules)", "GET", "/v1/health", nil, anyOut),
 		rulesCtl(client, printJSON),
 		feedsCtl(simple, anyOut),
+		keysCtl(client, printJSON),
 	)
 	return cmd
 }
@@ -659,4 +671,65 @@ func feedsCtl(simple func(use, short, method, path string, q func([]string) url.
 		simple("demote NAME", "Back to monitor: remove the feed's set, keep reporting what it would drop", "POST", "/v1/feeds/{}/demote", nil, anyOut),
 	)
 	return c
+}
+
+// keysCtl is `warden ctl keys [create NAME --scope S…|revoke NAME]`.
+func keysCtl(client func() (*ctl.Client, error), printJSON func(*cobra.Command, any) error) *cobra.Command {
+	list := &cobra.Command{
+		Use:   "keys",
+		Short: "List integration keys (scopes, last use; never the secrets)",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := client()
+			if err != nil {
+				return err
+			}
+			var v any
+			if err := c.Do(cmd.Context(), "GET", "/v1/keys", nil, &v); err != nil {
+				return err
+			}
+			return printJSON(cmd, v)
+		},
+	}
+	var scopes []string
+	create := &cobra.Command{
+		Use:   "create NAME",
+		Short: "Create an integration key; the secret is printed once",
+		Long: `Creates a key for another system to use the integrations listener
+(integrations.listen). Scopes: decisions:read (proxy bouncers), proposals:write
+(SOAR: block_ip proposals, attributed to soar:NAME, which wait for approval
+unless a policy rule names them), findings:write (EDR / SIEM alerts as events).
+No key can approve, unban, allowlist, change config or rules.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := client()
+			if err != nil {
+				return err
+			}
+			var v map[string]any
+			body, _ := json.Marshal(map[string]any{"name": args[0], "scopes": scopes})
+			if err := c.DoBody(cmd.Context(), "POST", "/v1/keys", nil, bytes.NewReader(body), &v); err != nil {
+				return err
+			}
+			return printJSON(cmd, v)
+		},
+	}
+	create.Flags().StringSliceVar(&scopes, "scope", nil, "decisions:read, proposals:write, findings:write (repeat or comma-separate)")
+	revoke := &cobra.Command{
+		Use:   "revoke NAME",
+		Short: "Revoke an integration key at once (its name is not reused)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := client()
+			if err != nil {
+				return err
+			}
+			var v any
+			if err := c.Do(cmd.Context(), "DELETE", "/v1/keys/"+url.PathEscape(args[0]), nil, &v); err != nil {
+				return err
+			}
+			return printJSON(cmd, v)
+		},
+	}
+	list.AddCommand(create, revoke)
+	return list
 }

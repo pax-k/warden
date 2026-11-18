@@ -86,3 +86,18 @@ func TestTrustedProxies(t *testing.T) {
 		t.Fatalf("want both entries rejected, got %v", err)
 	}
 }
+
+func TestIntegrationsListen(t *testing.T) {
+	if _, err := Parse([]byte(base + "integrations: {listen: 127.0.0.1:8085}\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Parse([]byte(base + "integrations: {listen: 0.0.0.0:8085}\n")); err == nil || !strings.Contains(err.Error(), "tls_cert") {
+		t.Fatalf("remote without TLS: %v", err)
+	}
+	if _, err := Parse([]byte(base + "integrations: {listen: 0.0.0.0:8085, tls_cert: /c.pem, tls_key: /k.pem}\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Parse([]byte(base + "integrations: {listen: 0.0.0.0:8085, tls_cert: /c.pem}\n")); err == nil {
+		t.Fatal("cert without key accepted")
+	}
+}

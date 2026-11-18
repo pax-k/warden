@@ -95,6 +95,21 @@ export interface RuleDraft {
 }
 
 //////////
+// source: store_keys.go
+
+/**
+ * APIKey is an integration key's record; the key itself is never stored.
+ */
+export interface APIKey {
+  name: string;
+  scopes: string[];
+  created: string /* RFC3339 */;
+  revoked?: string /* RFC3339 */;
+  last_used?: string /* RFC3339 */;
+  uses: number /* int */;
+}
+
+//////////
 // source: store_rules.go
 
 /**

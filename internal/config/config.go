@@ -176,6 +176,16 @@ type Config struct {
 	// health warning; R9 (v0.7) will take the client address from their
 	// forwarding headers.
 	TrustedProxies []string `yaml:"trusted_proxies"`
+	// Integrations is the API for other systems with scoped keys (ADR 0008).
+	Integrations Integrations `yaml:"integrations"`
+}
+
+// Integrations configures the integration listener (off when Listen is
+// empty). Off loopback it needs TLS: keys travel in headers.
+type Integrations struct {
+	Listen  string `yaml:"listen"`
+	TLSCert string `yaml:"tls_cert"`
+	TLSKey  string `yaml:"tls_key"`
 }
 
 // Load reads, defaults and validates a config file.
@@ -326,6 +336,18 @@ func (c *Config) Validate() error {
 	if c.Web.Listen != "" {
 		if err := validateWebListen(c.Web.Listen, c.Web.AllowRemote); err != nil {
 			errs = append(errs, err)
+		}
+	}
+	if l := c.Integrations.Listen; l != "" {
+		host, _, err := net.SplitHostPort(l)
+		ip := net.ParseIP(host)
+		switch {
+		case err != nil:
+			errs = append(errs, fmt.Errorf("integrations.listen: %w", err))
+		case (c.Integrations.TLSCert == "") != (c.Integrations.TLSKey == ""):
+			errs = append(errs, errors.New("integrations: tls_cert and tls_key go together"))
+		case c.Integrations.TLSCert == "" && host != "localhost" && (ip == nil || !ip.IsLoopback()):
+			errs = append(errs, fmt.Errorf("integrations.listen %q is not loopback: set tls_cert and tls_key (keys travel in headers)", l))
 		}
 	}
 	if err := c.Policy.Validate(); err != nil {

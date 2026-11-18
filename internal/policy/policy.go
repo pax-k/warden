@@ -295,6 +295,14 @@ func (c *Config) Decide(p model.Proposal, st State) model.Decision {
 		}
 	}
 
+	// 4a. SOAR / script proposals (integration keys, ADR 0008): operator-
+	// configured automation, so they may run automatically, but only under a
+	// rule that names them (by: "soar:<key>" or "soar:*"), never through a
+	// catch-all rule or the default.
+	if d.Verdict == model.VerdictAuto && strings.HasPrefix(p.By, "soar:") && (matched == nil || !strings.HasPrefix(matched.Match.By, "soar:")) {
+		d.Verdict, d.Reason = model.VerdictAsk, d.Reason+"; soar proposals need a policy rule with by: soar:<key>"
+	}
+
 	// 4b. Warninglists: a CDN, crawler or research scanner is rarely worth an
 	// automatic block, and blocking a CDN blocks the real users behind it. Only
 	// a confident rule (labels.confidence 3) acts on its own.
