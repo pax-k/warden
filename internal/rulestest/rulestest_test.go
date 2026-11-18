@@ -81,3 +81,17 @@ func TestTagRouting(t *testing.T) {
 		t.Fatal("sshd tag should not parse an nginx line")
 	}
 }
+
+func TestScannerUAFiresOnFirstRequest(t *testing.T) {
+	cfg := loadCfg(t)
+	line := `203.0.113.66 - - [18/Nov/2026:10:05:01 +0000] "GET /index.php?id=1%27 HTTP/1.1" 200 512 "-" "sqlmap/1.7.11#stable (https://sqlmap.org)"`
+	res, err := Run(context.Background(), cfg, []string{line}, Options{Tag: "nginx"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := res[0]
+	if r.Events[0].Fields["ua_class"] != "scanner" || len(r.Fired) != 1 || r.Fired[0].Signal.RuleID != "http-scanner-ua" ||
+		r.Fired[0].AtRepeat != 1 || r.Fired[0].Decisions[0].Verdict != model.VerdictAuto {
+		t.Fatalf("want http-scanner-ua to fire on the first request with an auto block, got %+v", r)
+	}
+}
