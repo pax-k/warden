@@ -2,6 +2,7 @@ package intel
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -213,5 +214,66 @@ func TestUpdateSources(t *testing.T) {
 	UpdateSources(context.Background(), nil, []Source{fresh}, now, true)
 	if fresh.updates != 1 {
 		t.Fatal("force must update fresh sources")
+	}
+}
+
+func TestKeyedBuiltins(t *testing.T) {
+	var gotMethod, gotKey, gotBody, gotCT string
+	tf := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotKey, gotCT = r.Method, r.Header.Get("Auth-Key"), r.Header.Get("Content-Type")
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		w.Write([]byte(`{"query_status":"ok","data":[
+			{"ioc":"198.51.100.7:443","ioc_type":"ip:port","threat_type":"botnet_cc"},
+			{"ioc":"[2001:db8::7]:8080","ioc_type":"ip:port"},
+			{"ioc":"203.0.113.9","ioc_type":"ip"},
+			{"ioc":"evil.example","ioc_type":"domain"},
+			{"ioc":"http://x/y","ioc_type":"url"}]}`))
+	}))
+	defer tf.Close()
+	ab := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotKey = r.Method, r.Header.Get("Key")
+		if _, ok := r.URL.Query()["plaintext"]; !ok {
+			w.Write([]byte(`{"data":[]}`))
+			return
+		}
+		w.Write([]byte("192.0.2.44\n198.51.100.45\n"))
+	}))
+	defer ab.Close()
+	t.Setenv("THREATFOX_AUTH_KEY", "tf-key")
+	t.Setenv("ABUSEIPDB_KEY", "ab-key")
+	dir := t.TempDir()
+	now := time.Now()
+
+	tfl := List{Name: "threatfox", URL: tf.URL}.Defaults()
+	if err := tfl.Validate(); err != nil || tfl.KeyEnv != "THREATFOX_AUTH_KEY" || tfl.Format != "threatfox-json" {
+		t.Fatalf("threatfox defaults: %+v %v", tfl, err)
+	}
+	if r := Update(context.Background(), nil, dir, []List{tfl}, now, true); r[0].Err != nil || r[0].Count != 3 {
+		t.Fatalf("threatfox: %+v", r[0])
+	}
+	if gotMethod != "POST" || gotKey != "tf-key" || gotCT != "application/json" || gotBody != `{"query":"get_iocs","days":1}` {
+		t.Fatalf("threatfox request: %s %q %q %s", gotMethod, gotKey, gotCT, gotBody)
+	}
+	set, _, _ := Load(dir, []List{tfl}, now, nil)
+	for _, ip := range []string{"198.51.100.7", "2001:db8::7", "203.0.113.9"} {
+		if _, ok := set.Lookup(netip.MustParseAddr(ip)); !ok {
+			t.Errorf("%s not loaded", ip)
+		}
+	}
+
+	abl := List{Name: "abuseipdb"}.Defaults()
+	abl.URL = ab.URL + "/api/v2/blacklist?confidenceMinimum=90&plaintext"
+	if r := Update(context.Background(), nil, dir, []List{abl}, now, true); r[0].Err != nil || r[0].Count != 2 {
+		t.Fatalf("abuseipdb: %+v", r[0])
+	}
+	if gotMethod != "GET" || gotKey != "ab-key" {
+		t.Fatalf("abuseipdb request: %s %q", gotMethod, gotKey)
+	}
+	if _, err := Parse(strings.NewReader(`{"query_status":"illegal_auth_key"}`), "threatfox-json"); err == nil {
+		t.Fatal("an error answer must not parse as an empty list")
+	}
+	if (List{Name: "x", URL: "https://x", PostBody: "{nope"}).Defaults().Validate() == nil {
+		t.Fatal("bad post_body accepted")
 	}
 }

@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Threat intel
+- Keyed reputation lists `threatfox` (abuse.ch ThreatFox API, IP IOCs of the
+  last day) and `abuseipdb` (AbuseIPDB blacklist, confidence >= 90), off by
+  default; each needs the operator's own key in `warden-intel.service`'s
+  environment. Lists accept `post_body` (JSON POST) and the
+  `threatfox-json` format.
 - `enricher.cve` (on in the example config and `warden init`): the CISA KEV
   catalogue and FIRST EPSS scores, fetched daily by `warden intel update`
   (sources `cisa-kev`, `first-epss`; no key; checked, and kept when a
