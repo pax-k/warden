@@ -1,11 +1,12 @@
-import { useConfig, useStatus } from "../api/queries";
+import { useConfig, useHealth, useStatus } from "../api/queries";
 import type { ModuleView } from "../api/types";
-import { ErrorNote, Field, PageHeader, Panel, Spinner } from "../components/kit";
+import { cn, ErrorNote, Field, PageHeader, Panel, Spinner, TimeAgo } from "../components/kit";
 import { compactNumber, formatDuration } from "../lib/format";
 
 export function System() {
   const status = useStatus();
   const config = useConfig();
+  const health = useHealth().data;
   const s = status.data;
   const c = config.data;
   if (status.error || config.error) return <ErrorNote error={status.error ?? config.error} />;
@@ -27,6 +28,37 @@ export function System() {
         </div>
       )}
       <div className="grid gap-3 lg:grid-cols-2">
+        {health && (
+          <Panel title="Health">
+            <ul className="divide-y divide-border/60 text-[12px]">
+              {health.items.map((i) => (
+                <li key={i.component} className="flex items-baseline gap-3 px-3 py-1.5">
+                  <span className="mono w-20 shrink-0">{i.component}</span>
+                  <span
+                    className={cn(
+                      "mono w-10 shrink-0 font-medium",
+                      i.status === "fail" && "text-destructive",
+                      i.status === "warn" && "text-warn",
+                      i.status === "ok" && "text-ok",
+                      i.status === "off" && "text-faint",
+                    )}
+                  >
+                    {i.status}
+                  </span>
+                  <span className="min-w-0 break-words text-muted-foreground">
+                    {i.reason}
+                    {i.since && (
+                      <>
+                        {" "}
+                        (since <TimeAgo time={i.since} />)
+                      </>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        )}
         <Panel title="Daemon">
           <dl>
             <Field label="Host">{s.host}</Field>

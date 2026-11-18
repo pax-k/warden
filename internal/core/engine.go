@@ -95,6 +95,17 @@ type Engine struct {
 	ruleModes atomic.Pointer[map[string]string]
 	packInfo  atomic.Pointer[[]PackInfo]
 
+	// failure handling (failures.go, health.go)
+	enfTrack    *trackedEnforcer
+	queue       *retryQueue
+	dropMu      sync.Mutex
+	dropSamples []dropSample
+	dropRecent  uint64
+	alertMu     sync.Mutex
+	alerted     map[string]time.Time
+	healthMu    sync.Mutex
+	healthFns   map[string]func() HealthItem
+
 	mu     sync.Mutex // guards corr, active and action decisions
 	corr   *correlate.Correlator
 	active map[string]time.Time // kind|target -> handled until
@@ -129,11 +140,15 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		log = slog.Default()
 	}
 	e := &Engine{
-		cfg: cfg, log: log, store: opt.Store, enf: opt.Enforcer, pol: &cfg.Policy,
+		cfg: cfg, log: log, store: opt.Store, pol: &cfg.Policy,
+		enfTrack: &trackedEnforcer{inner: opt.Enforcer}, queue: &retryQueue{max: cfg.Enforcer.QueueSize},
+		alerted: map[string]time.Time{}, healthFns: map[string]func() HealthItem{},
 		Metrics: metrics.New(), replay: opt.Replay, version: opt.Version,
 		corr: correlate.New(cfg.Correlation.Window), active: map[string]time.Time{},
 		bus: newBus(),
 	}
+	e.enf = e.enfTrack
+	e.Metrics.Gauge("warden_enforcer_queue_depth", func() float64 { return float64(e.queue.len()) })
 	if opt.Replay {
 		// Start at wall-clock now (so syslog year inference matches recent
 		// logs); process() then follows event timestamps.
@@ -273,6 +288,7 @@ func (e *Engine) Run(ctx context.Context) error {
 			})
 		}
 		g.Go(func() error { e.housekeeping(gctx); return nil })
+		g.Go(func() error { e.failureLoop(gctx); return nil })
 		g.Go(func() error { e.auditLoop(gctx); return nil })
 		g.Go(func() error { e.digestLoop(gctx); return nil })
 		g.Go(func() error { e.rateLoop(gctx); return nil })

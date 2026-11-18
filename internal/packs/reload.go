@@ -71,7 +71,38 @@ func NewReloader(e *core.Engine, dirs []string, st *store.Store, log *slog.Logge
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Reloader{e: e, dirs: dirs, st: st, log: log, now: time.Now, Debounce: time.Second, btQueue: map[string]bool{}}
+	r := &Reloader{e: e, dirs: dirs, st: st, log: log, now: time.Now, Debounce: time.Second, btQueue: map[string]bool{}}
+	e.RegisterHealth("rules", r.health)
+	return r
+}
+
+// health: a failed reload (old set still active) or packs that failed to load
+// at startup are warnings; detection keeps running either way.
+func (r *Reloader) health() core.HealthItem {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	it := core.HealthItem{Status: core.HealthOK}
+	if r.last == nil {
+		return it
+	}
+	failed := 0
+	if r.current != nil {
+		for _, in := range r.current.Info {
+			if in.Error != "" {
+				failed++
+			}
+		}
+	}
+	switch {
+	case !r.last.OK:
+		t := r.last.Time
+		it.Status, it.Since = core.HealthWarn, &t
+		it.Reason = "last reload failed (" + r.last.Trigger + "); the previous rules are still active: " + r.last.Error
+	case failed > 0:
+		it.Status = core.HealthWarn
+		it.Reason = fmt.Sprintf("%d rule pack(s) failed to load", failed)
+	}
+	return it
 }
 
 // install applies operator mode changes and known backtests to a built set,

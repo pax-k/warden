@@ -27,6 +27,7 @@ const TYPES = [
   "bans_changed",
   "rules",
   "watch",
+  "health",
   "lagged",
 ] as const;
 
@@ -83,6 +84,9 @@ export function StreamProvider({ children }: { children: ReactNode }) {
           break;
         case "watch":
           invalidate("watches");
+          break;
+        case "health":
+          invalidate("health");
           break;
         case "lagged":
           qc.invalidateQueries();

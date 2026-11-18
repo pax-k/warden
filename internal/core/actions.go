@@ -61,10 +61,10 @@ func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model
 	case model.VerdictAuto:
 		r, err := e.enf.Apply(ctx, a)
 		if err != nil {
-			a.Status = model.ActionFailed
-			d.Reason += "; apply failed: " + err.Error()
-			e.log.Error("apply failed", "target", a.Target, "err", err)
-			e.active[key] = now.Add(denyHold)
+			var suffix string
+			a.Status, suffix = e.handleApplyError(a, d.Reason, err, now)
+			d.Reason += suffix
+			e.log.Error("apply failed", "target", a.Target, "status", a.Status, "err", err)
 		} else {
 			a.Status, rec = model.ActionApplied, &r
 			e.active[key] = r.Expires

@@ -154,6 +154,10 @@ func (l *limitedReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// ErrUnreachable means the enforcer could not be reached (not running, socket
+// missing, connection broken). The action was not judged; retrying may work.
+var ErrUnreachable = errors.New("enforcer unreachable")
+
 // Client talks to a Server.
 type Client struct {
 	Path    string
@@ -170,18 +174,18 @@ func (c *Client) call(ctx context.Context, req request) (response, error) {
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "unix", c.Path)
 	if err != nil {
-		return response{}, fmt.Errorf("enforcer unreachable: %w", err)
+		return response{}, fmt.Errorf("%w: %v", ErrUnreachable, err)
 	}
 	defer conn.Close()
 	if dl, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(dl)
 	}
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
-		return response{}, err
+		return response{}, fmt.Errorf("%w: %v", ErrUnreachable, err)
 	}
 	var resp response
 	if err := json.NewDecoder(conn).Decode(&resp); err != nil {
-		return response{}, err
+		return response{}, fmt.Errorf("%w: %v", ErrUnreachable, err)
 	}
 	if !resp.OK {
 		return resp, errors.New(resp.Error)

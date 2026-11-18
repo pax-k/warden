@@ -15,6 +15,7 @@ const (
 	UpdateRate        = "rate"         // Data: Rate
 	UpdateWatch       = "watch"        // Data: store.Watch firing
 	UpdateRules       = "rules"        // Data: nil (rule set or drafts changed)
+	UpdateHealth      = "health"       // Data: Health (a component's state changed)
 	UpdateLagged      = "lagged"       // Data: nil (subscriber missed updates; re-fetch)
 )
 

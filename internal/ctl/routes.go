@@ -193,6 +193,9 @@ func registerExtra(mux *http.ServeMux, e *core.Engine) {
 		writeJSON(w, map[string]any{"since": q.Since, "sources": emptyIfNil(srcs), "kinds": kinds}, err)
 	})
 
+	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, e.Health(), nil)
+	})
 	mux.HandleFunc("GET /v1/packs", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, emptyIfNil(e.Packs()), nil)
 	})
