@@ -145,6 +145,11 @@ warden rules test --repeat 3 '<a log line>'   # what the pack's rules do with it
   records dry-run decisions (`warden ctl actions --status dryrun`). Set
   `mode: enforce` in the pack when you trust it.
 - Packs past their `expires` date stop loading.
+- Changes are picked up **without a restart**: warden watches the rules
+  directories, and `systemctl reload warden` or `warden ctl rules reload` reload
+  on demand. A reload is all or nothing: if any pack is broken, the running set
+  stays and the error shows in `warden ctl rules reloads` and on the dashboard's
+  Rules page. Rules whose definition didn't change keep their counters.
 - The built-in path-probe patterns and User-Agent classes are packs too
   (`warden rules list` shows them as data for their modules).
 
@@ -164,10 +169,11 @@ warden rules test --repeat 5 'Nov 18 10:00:01 web1 sshd[1]: Failed password for 
 
 | Change | Apply with |
 |---|---|
-| `policy` (mode, rules, escalation, rate limit) | `systemctl reload warden` |
+| `policy` (mode, rules, escalation, rate limit) | `systemctl reload warden` (also reloads rule packs) |
 | `policy.never_touch` / `policy.max_ttl` | `systemctl reload warden warden-enforcer` (both check the list) |
 | GeoIP database files | nothing: reloaded automatically within 5 minutes |
-| anything else (sources, enrichers, rule packs, rules files, analyst, notifiers) | `systemctl restart warden` |
+| rule packs in `rules.dirs` | nothing: reloaded on file change (or `warden ctl rules reload`) |
+| anything else (sources, enrichers, `rule_files`, analyst, notifiers) | `systemctl restart warden` |
 | actuators | `systemctl restart warden-enforcer` |
 
 **Find out which address your own machines appear as** before adding them to `never_touch`: check the web server or `journalctl -u ssh` for your own requests. Behind NAT, VPNs or VM networking it is often not the address you expect.

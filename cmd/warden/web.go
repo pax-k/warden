@@ -20,7 +20,7 @@ import (
 // apiHandler is the control API plus the chat endpoints. Chat is optional: a
 // provider that fails to start disables chat but not the daemon.
 // rulesDir is where approved rule drafts are kept; empty keeps them in memory only.
-func apiHandler(ctx context.Context, cfg *config.Config, e *core.Engine, log *slog.Logger, rulesDir string) http.Handler {
+func apiHandler(ctx context.Context, cfg *config.Config, e *core.Engine, log *slog.Logger, rulesDir string, extra ...func(*http.ServeMux)) http.Handler {
 	ds := drafts.New(e, rulesDir, log.With("component", "drafts"))
 	ds.Load(ctx)
 	register := chat.RegisterDisabled
@@ -72,7 +72,7 @@ func apiHandler(ctx context.Context, cfg *config.Config, e *core.Engine, log *sl
 			}()
 		}
 	}
-	return ctl.Handler(e, register, ds.Register, geo.Register(gdb))
+	return ctl.Handler(e, append([]func(*http.ServeMux){register, ds.Register, geo.Register(gdb)}, extra...)...)
 }
 
 // newWebServer builds the dashboard server over an API handler.
