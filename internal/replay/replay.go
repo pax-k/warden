@@ -51,6 +51,9 @@ type Options struct {
 	WithAnalyst bool
 	// Now anchors the simulated clock (syslog lines carry no year). Default: wall clock.
 	Now time.Time
+	// After, if set, runs once the replay has finished, while the engine and
+	// its store are still open (used to serve the dashboard over the result).
+	After func(ctx context.Context, e *core.Engine) error
 }
 
 // Run replays inputs. The config's sources, enforcer and notifiers are
@@ -105,6 +108,11 @@ func Run(ctx context.Context, cfg *config.Config, inputs []Input, opt Options) (
 	}
 	sort.SliceStable(incs, func(i, j int) bool { return incs[i].Opened.Before(incs[j].Opened) })
 	sort.SliceStable(acts, func(i, j int) bool { return acts[i].Created.Before(acts[j].Created) })
+	if opt.After != nil {
+		if err := opt.After(ctx, e); err != nil {
+			return nil, err
+		}
+	}
 	return &Result{Incidents: incs, Actions: acts, Counters: e.Metrics.Snapshot()}, nil
 }
 

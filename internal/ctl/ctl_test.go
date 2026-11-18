@@ -1,0 +1,231 @@
+package ctl_test
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pax-k/warden/internal/config"
+	"github.com/pax-k/warden/internal/core"
+	"github.com/pax-k/warden/internal/ctl"
+	"github.com/pax-k/warden/internal/replay"
+	"github.com/pax-k/warden/internal/store"
+	"github.com/pax-k/warden/pkg/model"
+
+	_ "github.com/pax-k/warden/modules/actuator/dryrun"
+	_ "github.com/pax-k/warden/modules/detector/pathprobe"
+	_ "github.com/pax-k/warden/modules/detector/threshold"
+	_ "github.com/pax-k/warden/modules/parser/nginx"
+	_ "github.com/pax-k/warden/modules/parser/sshd"
+)
+
+// withReplayed replays the repository's sample logs and hands fn a test
+// server over the resulting engine.
+func withReplayed(t *testing.T, fn func(e *core.Engine, srv *httptest.Server)) {
+	t.Helper()
+	t.Chdir("../..")
+	cfg, err := config.Load("testdata/replay.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := false
+	_, err = replay.Run(context.Background(), cfg,
+		[]replay.Input{{Path: "testdata/auth.log"}, {Path: "testdata/access.log", Tag: "nginx"}},
+		replay.Options{Now: time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC), After: func(_ context.Context, e *core.Engine) error {
+			srv := httptest.NewServer(ctl.Handler(e))
+			defer srv.Close()
+			ran = true
+			fn(e, srv)
+			return nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ran {
+		t.Fatal("replay did not reach the After hook")
+	}
+}
+
+func get(t *testing.T, srv *httptest.Server, path string, out any) int {
+	t.Helper()
+	resp, err := http.Get(srv.URL + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if out != nil {
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+			t.Fatalf("GET %s: decode: %v", path, err)
+		}
+	}
+	return resp.StatusCode
+}
+
+func TestAPI(t *testing.T) {
+	withReplayed(t, func(e *core.Engine, srv *httptest.Server) {
+		var status core.Status
+		if code := get(t, srv, "/v1/status", &status); code != 200 || status.Counts["events"] == 0 || !status.Replay {
+			t.Fatalf("status: %d %+v", code, status)
+		}
+
+		var evs struct {
+			Events []model.Event `json:"events"`
+			Next   string        `json:"next_cursor"`
+		}
+		if code := get(t, srv, "/v1/events?limit=5", &evs); code != 200 || len(evs.Events) != 5 || evs.Next == "" {
+			t.Fatalf("events: %d %d next=%q", code, len(evs.Events), evs.Next)
+		}
+		first := evs.Events[0].ID
+		get(t, srv, "/v1/events?limit=5&cursor="+evs.Next, &evs)
+		if len(evs.Events) == 0 || evs.Events[0].ID == first {
+			t.Fatal("cursor did not advance")
+		}
+		get(t, srv, "/v1/events?kind=auth.fail&src_ip=198.51.100.23&limit=1000", &evs)
+		if len(evs.Events) == 0 {
+			t.Fatal("no auth.fail events for the brute-forcing address")
+		}
+		for _, ev := range evs.Events {
+			if ev.Kind != model.KindAuthFail || ev.SrcIP.String() != "198.51.100.23" {
+				t.Fatalf("filter leaked %+v", ev)
+			}
+		}
+		for _, bad := range []string{"/v1/events?src_ip=nope", "/v1/events?since=yesterday", "/v1/events?cursor=x",
+			"/v1/stats/histogram?bucket=1ms", "/v1/stats/histogram?since=7d&bucket=1s", "/v1/ips/nope", "/v1/incidents?min_severity=huge"} {
+			if code := get(t, srv, bad, nil); code != 400 {
+				t.Errorf("GET %s = %d, want 400", bad, code)
+			}
+		}
+
+		var hist struct {
+			BucketSeconds float64        `json:"bucket_seconds"`
+			Buckets       []store.Bucket `json:"buckets"`
+		}
+		if code := get(t, srv, "/v1/stats/histogram?since=7d", &hist); code != 200 || len(hist.Buckets) == 0 || hist.BucketSeconds == 0 {
+			t.Fatalf("histogram: %d %+v", code, hist)
+		}
+		total := 0
+		for _, b := range hist.Buckets {
+			total += b.Total
+		}
+		if total != status.Counts["events"] {
+			t.Fatalf("histogram total %d != events %d", total, status.Counts["events"])
+		}
+
+		var top struct {
+			Sources []store.SourceStat `json:"sources"`
+			Kinds   map[string]int     `json:"kinds"`
+		}
+		if code := get(t, srv, "/v1/stats/top?since=7d&limit=3", &top); code != 200 || len(top.Sources) != 3 || len(top.Kinds) == 0 {
+			t.Fatalf("top: %d %+v", code, top)
+		}
+
+		var rules []core.RuleStatus
+		if code := get(t, srv, "/v1/rules?since=7d", &rules); code != 200 {
+			t.Fatalf("rules: %d", code)
+		}
+		byID := map[string]core.RuleStatus{}
+		for _, r := range rules {
+			byID[r.ID] = r
+		}
+		if r := byID["ssh-bruteforce"]; r.Hits == 0 || r.LastFire == nil || r.Summary == "" || r.YAML == "" {
+			t.Fatalf("ssh-bruteforce rule status: %+v", r)
+		}
+		if _, ok := byID["http-path-probe"]; !ok {
+			t.Fatal("pathprobe rule missing from listing")
+		}
+
+		var ip struct {
+			Addr      string            `json:"addr"`
+			Protected bool              `json:"protected"`
+			Events    *store.SourceStat `json:"events"`
+			Incidents []model.Incident  `json:"incidents"`
+			Actions   []store.ActionRow `json:"actions"`
+		}
+		if code := get(t, srv, "/v1/ips/198.51.100.23", &ip); code != 200 || ip.Events == nil || len(ip.Incidents) == 0 || len(ip.Actions) == 0 || ip.Protected {
+			t.Fatalf("ip page: %d %+v", code, ip)
+		}
+		get(t, srv, "/v1/ips/10.0.0.5", &ip)
+		if !ip.Protected {
+			t.Fatal("10.0.0.5 is in never_touch and should be reported as protected")
+		}
+
+		var row store.ActionRow
+		if code := get(t, srv, "/v1/actions/"+ip.Actions[0].ID, &row); code != 200 || row.ID != ip.Actions[0].ID {
+			t.Fatalf("action by id: %d", code)
+		}
+		if code := get(t, srv, "/v1/actions/nope", nil); code != 404 {
+			t.Fatalf("missing action = %d, want 404", code)
+		}
+
+		var cfgView map[string]any
+		if code := get(t, srv, "/v1/config", &cfgView); code != 200 || cfgView["policy"] == nil {
+			t.Fatalf("config: %d %v", code, cfgView)
+		}
+		// Empty lists are [] rather than null, so clients can iterate blindly.
+		resp, err := http.Get(srv.URL + "/v1/incidents?key=src_ip:203.0.113.250")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var raw json.RawMessage
+		_ = json.NewDecoder(resp.Body).Decode(&raw)
+		resp.Body.Close()
+		if strings.TrimSpace(string(raw)) != "[]" {
+			t.Fatalf("empty incidents list = %s, want []", raw)
+		}
+	})
+}
+
+func TestStream(t *testing.T) {
+	withReplayed(t, func(e *core.Engine, srv *httptest.Server) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/v1/stream?types=action", nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
+			t.Fatalf("content type %q", ct)
+		}
+		sc := bufio.NewScanner(resp.Body)
+		if !sc.Scan() || sc.Text() != ": connected" {
+			t.Fatalf("first line %q", sc.Text())
+		}
+		// The subscription is registered before ": connected" is flushed… but
+		// the handler subscribes right after; give it a moment.
+		deadline := time.Now().Add(2 * time.Second)
+		for e.Bus().Subscribers() == 0 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		e.Bus().Publish(core.Update{Type: core.UpdateIncident, Data: "filtered out"})
+		e.Bus().Publish(core.Update{Type: core.UpdateAction, Data: model.Action{ID: "A1", Status: model.ActionPending}})
+
+		var event, data string
+		for sc.Scan() {
+			line := sc.Text()
+			if v, ok := strings.CutPrefix(line, "event: "); ok {
+				event = v
+			}
+			if v, ok := strings.CutPrefix(line, "data: "); ok {
+				data = v
+				break
+			}
+		}
+		if event != "action" {
+			t.Fatalf("event = %q, want action (incident should be filtered)", event)
+		}
+		var u struct {
+			Type string       `json:"type"`
+			Data model.Action `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(data), &u); err != nil || u.Data.ID != "A1" {
+			t.Fatalf("payload %q: %v", data, err)
+		}
+	})
+}

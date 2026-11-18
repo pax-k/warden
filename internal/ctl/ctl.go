@@ -5,7 +5,6 @@ package ctl
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pax-k/warden/internal/core"
+	"github.com/pax-k/warden/internal/report"
 	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/pkg/model"
 )
@@ -23,40 +23,47 @@ import (
 func Handler(e *core.Engine) http.Handler {
 	mux := http.NewServeMux()
 	st := e.Store()
-	write := func(w http.ResponseWriter, v any, err error) {
-		w.Header().Set("Content-Type", "application/json")
-		if err != nil {
-			code := http.StatusInternalServerError
-			switch {
-			case errors.Is(err, store.ErrNotFound):
-				code = http.StatusNotFound
-			case errors.Is(err, core.ErrNotPending):
-				code = http.StatusConflict
-			}
-			w.WriteHeader(code)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(v)
-	}
+	write := writeJSON
 	limit := func(r *http.Request) int {
 		n, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 		return n
 	}
+	registerExtra(mux, e)
 	mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, r *http.Request) {
 		s, err := e.Status(r.Context())
 		write(w, s, err)
 	})
 	mux.HandleFunc("GET /v1/incidents", func(w http.ResponseWriter, r *http.Request) {
-		v, err := st.ListIncidents(r.Context(), r.URL.Query().Get("key"), time.Time{}, limit(r))
-		write(w, v, err)
+		q := r.URL.Query()
+		f := store.IncidentFilter{Key: q.Get("key"), State: model.IncidentState(q.Get("state")), Limit: limit(r)}
+		if v := q.Get("min_severity"); v != "" {
+			sev, ok := model.ParseSeverity(v)
+			if !ok {
+				badRequest(w, fmt.Errorf("bad min_severity %q", v))
+				return
+			}
+			f.MinSeverity = sev
+		}
+		var err error
+		if f.Since, err = parseTime(q.Get("since"), e.Now(), time.Time{}); err != nil {
+			badRequest(w, err)
+			return
+		}
+		v, err := st.FindIncidents(r.Context(), f)
+		write(w, emptyIfNil(v), err)
 	})
 	mux.HandleFunc("GET /v1/incidents/{id}", func(w http.ResponseWriter, r *http.Request) {
 		v, err := st.GetIncident(r.Context(), r.PathValue("id"))
 		write(w, v, err)
 	})
 	mux.HandleFunc("GET /v1/actions", func(w http.ResponseWriter, r *http.Request) {
-		v, err := st.ListActions(r.Context(), model.ActionStatus(r.URL.Query().Get("status")), limit(r))
+		q := r.URL.Query()
+		v, err := st.FindActions(r.Context(), store.ActionFilter{Status: model.ActionStatus(q.Get("status")),
+			Target: q.Get("target"), IncidentID: q.Get("incident"), Limit: limit(r)})
+		write(w, emptyIfNil(v), err)
+	})
+	mux.HandleFunc("GET /v1/actions/{id}", func(w http.ResponseWriter, r *http.Request) {
+		v, err := st.GetActionRow(r.Context(), r.PathValue("id"))
 		write(w, v, err)
 	})
 	mux.HandleFunc("POST /v1/actions/{id}/approve", func(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +76,7 @@ func Handler(e *core.Engine) http.Handler {
 	})
 	mux.HandleFunc("GET /v1/bans", func(w http.ResponseWriter, r *http.Request) {
 		v, err := e.ActiveBans(r.Context())
-		write(w, v, err)
+		write(w, emptyIfNil(v), err)
 	})
 	mux.HandleFunc("DELETE /v1/bans/{target}", func(w http.ResponseWriter, r *http.Request) {
 		n, err := e.Unban(r.Context(), r.PathValue("target"))
@@ -81,7 +88,18 @@ func Handler(e *core.Engine) http.Handler {
 	})
 	mux.HandleFunc("GET /v1/findings", func(w http.ResponseWriter, r *http.Request) {
 		run, fs, err := st.LatestFindings(r.Context(), "")
-		write(w, map[string]any{"run_id": run, "findings": fs}, err)
+		if err != nil {
+			write(w, nil, err)
+			return
+		}
+		out := map[string]any{"run_id": run, "findings": emptyIfNil(fs)}
+		if run != "" {
+			if prevRun, prev, err := st.LatestFindings(r.Context(), run); err == nil && prevRun != "" {
+				added, resolved := report.DiffFindings(prev, fs)
+				out["previous_run_id"], out["added"], out["resolved"] = prevRun, emptyIfNil(added), emptyIfNil(resolved)
+			}
+		}
+		write(w, out, nil)
 	})
 	return mux
 }

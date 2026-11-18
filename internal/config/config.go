@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"time"
@@ -80,6 +81,18 @@ type Metrics struct {
 	Listen string `yaml:"listen"` // e.g. 127.0.0.1:9477; empty disables
 }
 
+// Web configures the dashboard listener.
+type Web struct {
+	Listen string `yaml:"listen"` // e.g. 127.0.0.1:9478; empty disables
+	// TokenEnv names the environment variable holding the login token.
+	TokenEnv string `yaml:"token_env"`
+	// AllowRemote permits a non-loopback listen address (use only behind a
+	// TLS-terminating reverse proxy).
+	AllowRemote bool `yaml:"allow_remote"`
+	// Hosts are extra Host header values to accept (reverse-proxy names).
+	Hosts []string `yaml:"hosts"`
+}
+
 // Config is the whole file.
 type Config struct {
 	Host        string        `yaml:"host"`
@@ -99,6 +112,7 @@ type Config struct {
 	Notifiers   []ModuleSpec  `yaml:"notifiers"`
 	Reporting   Reporting     `yaml:"reporting"`
 	Metrics     Metrics       `yaml:"metrics"`
+	Web         Web           `yaml:"web"`
 }
 
 // Load reads, defaults and validates a config file.
@@ -168,6 +182,9 @@ func (c *Config) applyDefaults() {
 	if c.Reporting.DigestEvery == 0 {
 		c.Reporting.DigestEvery = 24 * time.Hour
 	}
+	if c.Web.TokenEnv == "" {
+		c.Web.TokenEnv = "WARDEN_WEB_TOKEN"
+	}
 	c.Policy.ApplyDefaults()
 }
 
@@ -203,6 +220,11 @@ func (c *Config) Validate() error {
 	if len(c.Enforcer.Actuators) == 0 {
 		errs = append(errs, errors.New("enforcer.actuators: at least one actuator is required (use actuator.dryrun)"))
 	}
+	if c.Web.Listen != "" {
+		if err := validateWebListen(c.Web.Listen, c.Web.AllowRemote); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	if err := c.Policy.Validate(); err != nil {
 		errs = append(errs, err)
 	}
@@ -211,3 +233,18 @@ func (c *Config) Validate() error {
 
 // NeverTouch returns the parsed never-touch prefixes.
 func (c *Config) NeverTouch() []netip.Prefix { return c.Policy.Prefixes() }
+
+// validateWebListen requires host:port and, unless allowRemote, a loopback host.
+func validateWebListen(addr string, allowRemote bool) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("web.listen: %w", err)
+	}
+	if allowRemote || host == "localhost" {
+		return nil
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		return fmt.Errorf("web.listen %q is not a loopback address; use an SSH tunnel, or set web.allow_remote behind a TLS reverse proxy", addr)
+	}
+	return nil
+}

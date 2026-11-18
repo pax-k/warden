@@ -82,6 +82,7 @@ func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model
 		e.log.Error("save action", "err", err)
 	}
 	e.Metrics.Inc(fmt.Sprintf(`warden_actions_total{kind=%q,status=%q}`, a.Kind, a.Status))
+	e.publish(UpdateAction, a)
 	e.log.Info("decision", "verdict", d.Verdict, "kind", a.Kind, "target", a.Target, "ttl", a.TTL, "by", a.By, "reason", d.Reason)
 	if a.Status == model.ActionPending {
 		var incCopy *model.Incident
@@ -125,7 +126,11 @@ func (e *Engine) Approve(ctx context.Context, id string) (model.Action, error) {
 		a.Status, rec = model.ActionApplied, &r
 		e.active[key] = r.Expires
 	}
-	return a, e.store.SaveAction(ctx, a, reason, rec)
+	if err := e.store.SaveAction(ctx, a, reason, rec); err != nil {
+		return a, err
+	}
+	e.publish(UpdateAction, a)
+	return a, nil
 }
 
 // Reject discards a pending action.
@@ -141,7 +146,11 @@ func (e *Engine) Reject(ctx context.Context, id string) (model.Action, error) {
 	}
 	a.Status = model.ActionRejected
 	// keep the hold so the same proposal is not re-asked immediately
-	return a, e.store.SaveAction(ctx, a, "rejected by operator", nil)
+	if err := e.store.SaveAction(ctx, a, "rejected by operator", nil); err != nil {
+		return a, err
+	}
+	e.publish(UpdateAction, a)
+	return a, nil
 }
 
 // Unban reverts all active blocks of target.
@@ -165,6 +174,7 @@ func (e *Engine) Unban(ctx context.Context, target string) (int, error) {
 		if err := e.store.SaveAction(ctx, r.Action, "reverted by operator", nil); err != nil {
 			return n, err
 		}
+		e.publish(UpdateAction, r.Action)
 		n++
 	}
 	delete(e.active, activeKey(model.ActBlockIP, target))
@@ -213,6 +223,7 @@ func (e *Engine) housekeeping(ctx context.Context) {
 			e.log.Error("expire actions", "err", err)
 		} else if n > 0 {
 			e.log.Info("bans expired", "count", n)
+			e.publish(UpdateBansChanged, nil)
 		}
 		e.mu.Lock()
 		for k, until := range e.active {
@@ -226,6 +237,7 @@ func (e *Engine) housekeeping(ctx context.Context) {
 			if err := e.store.SaveIncident(ctx, inc); err != nil {
 				e.log.Error("close incident", "err", err)
 			}
+			e.publish(UpdateIncident, cloneIncident(inc))
 		}
 		e.mu.Unlock()
 		if now.Sub(lastPrune) > time.Hour {

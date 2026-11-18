@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -203,34 +205,83 @@ func (s *Store) insertEvents(evs []model.Event) error {
 	return tx.Commit()
 }
 
-// QueryEvents implements part of module.Toolbox.
+// QueryEvents implements part of module.Toolbox. Newest first.
 func (s *Store) QueryEvents(ctx context.Context, q module.EventQuery) ([]model.Event, error) {
 	limit := q.Limit
 	if limit <= 0 || limit > 1000 {
 		limit = 100
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,time,source,kind,src_ip,user,fields,raw FROM events
-		WHERE (?='' OR src_ip=?) AND (?='' OR user=?) AND (?='' OR kind=?) AND time>=?
-		ORDER BY time DESC LIMIT ?`,
-		q.SrcIP, q.SrcIP, q.User, q.User, q.Kind, q.Kind, q.Since.UnixNano(), limit)
+	where, args := eventWhere(q)
+	if q.Cursor != "" {
+		ts, id, err := parseCursor(q.Cursor)
+		if err != nil {
+			return nil, err
+		}
+		where += ` AND (time<? OR (time=? AND id<?))`
+		args = append(args, ts, ts, id)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id,time,source,kind,src_ip,user,fields,raw FROM events WHERE `+where+
+		` ORDER BY time DESC, id DESC LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	return scanEvents(rows)
+}
+
+func eventWhere(q module.EventQuery) (string, []any) {
+	where := `(?='' OR src_ip=?) AND (?='' OR user=?) AND (?='' OR kind=?) AND (?='' OR source=?) AND time>=?`
+	args := []any{q.SrcIP, q.SrcIP, q.User, q.User, q.Kind, q.Kind, q.Source, q.Source, q.Since.UnixNano()}
+	if !q.Until.IsZero() {
+		where += ` AND time<?`
+		args = append(args, q.Until.UnixNano())
+	}
+	if q.Text != "" {
+		where += ` AND raw LIKE ? ESCAPE '\'`
+		args = append(args, "%"+likeEscape(q.Text)+"%")
+	}
+	return where, args
+}
+
+func likeEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
+// EventCursor is the paging cursor for an event row.
+func EventCursor(e model.Event) string { return fmt.Sprintf("%d:%s", e.Time.UnixNano(), e.ID) }
+
+func parseCursor(c string) (int64, string, error) {
+	ts, id, ok := strings.Cut(c, ":")
+	n, err := strconv.ParseInt(ts, 10, 64)
+	if !ok || err != nil {
+		return 0, "", fmt.Errorf("bad cursor %q", c)
+	}
+	return n, id, nil
+}
+
+func scanEvents(rows *sql.Rows) ([]model.Event, error) {
 	var out []model.Event
 	for rows.Next() {
-		var e model.Event
-		var ts int64
-		var ip, fields string
-		if err := rows.Scan(&e.ID, &ts, &e.Source, &e.Kind, &ip, &e.User, &fields, &e.Raw); err != nil {
+		e, err := scanOne(rows)
+		if err != nil {
 			return nil, err
 		}
-		e.Time = time.Unix(0, ts).UTC()
-		e.SrcIP, _ = netip.ParseAddr(ip)
-		_ = json.Unmarshal([]byte(fields), &e.Fields)
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+func scanOne(rows *sql.Rows) (model.Event, error) {
+	var e model.Event
+	var ts int64
+	var ip, fields string
+	if err := rows.Scan(&e.ID, &ts, &e.Source, &e.Kind, &ip, &e.User, &fields, &e.Raw); err != nil {
+		return e, err
+	}
+	e.Time = time.Unix(0, ts).UTC()
+	e.SrcIP, _ = netip.ParseAddr(ip)
+	_ = json.Unmarshal([]byte(fields), &e.Fields)
+	return e, nil
 }
 
 // SaveIncident upserts an incident.
@@ -271,6 +322,10 @@ func (s *Store) ListIncidents(ctx context.Context, key string, since time.Time, 
 		return nil, err
 	}
 	defer rows.Close()
+	return scanIncidents(rows)
+}
+
+func scanIncidents(rows *sql.Rows) ([]model.Incident, error) {
 	var out []model.Incident
 	for rows.Next() {
 		var data string

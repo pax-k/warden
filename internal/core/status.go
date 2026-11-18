@@ -2,11 +2,15 @@ package core
 
 import (
 	"context"
+	"errors"
+	"net/netip"
 	"time"
 
+	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/policy"
 	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/pkg/model"
+	"github.com/pax-k/warden/pkg/module"
 )
 
 // Status is returned by `warden ctl status`.
@@ -16,6 +20,9 @@ type Status struct {
 	Uptime   string            `json:"uptime"`
 	Sources  []string          `json:"sources"`
 	Analyst  bool              `json:"analyst"`
+	Version  string            `json:"version,omitempty"`
+	Now      time.Time         `json:"now"`
+	Replay   bool              `json:"replay,omitempty"`
 	Counts   map[string]int    `json:"counts"`
 	Counters map[string]uint64 `json:"counters"`
 	OpenNow  int               `json:"incidents_correlating"`
@@ -31,7 +38,7 @@ func (e *Engine) Status(ctx context.Context) (*Status, error) {
 	mode := e.pol.Mode
 	e.mu.Unlock()
 	s := &Status{Host: e.cfg.Host, Mode: mode, Uptime: time.Since(e.started).Round(time.Second).String(),
-		Analyst: e.analyst != nil, Counts: counts, Counters: e.Metrics.Snapshot(), OpenNow: open}
+		Analyst: e.analyst != nil, Version: e.version, Now: e.clock.Now(), Replay: e.replay, Counts: counts, Counters: e.Metrics.Snapshot(), OpenNow: open}
 	for _, src := range e.sources {
 		s.Sources = append(s.Sources, src.Name)
 	}
@@ -53,4 +60,58 @@ func (e *Engine) ReloadPolicy(p policy.Config) {
 	np := p
 	e.pol = &np
 	e.log.Info("policy reloaded", "mode", np.Mode, "rules", len(np.Rules))
+}
+
+// RuleStatus is a rule plus how often it fired recently.
+type RuleStatus struct {
+	module.RuleInfo
+	Hits     int        `json:"hits"`
+	LastFire *time.Time `json:"last_fired,omitempty"`
+}
+
+// Rules lists the loaded rules with hit counts since a time.
+func (e *Engine) Rules(ctx context.Context, since time.Time) ([]RuleStatus, error) {
+	hits, err := e.store.RuleHits(ctx, since)
+	if err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	infos := e.pipe.Rules()
+	e.mu.Unlock()
+	out := make([]RuleStatus, 0, len(infos))
+	for _, r := range infos {
+		rs := RuleStatus{RuleInfo: r}
+		if h, ok := hits[r.ID]; ok {
+			rs.Hits = h.Hits
+			if !h.Last.IsZero() {
+				t := h.Last
+				rs.LastFire = &t
+			}
+		}
+		out = append(out, rs)
+	}
+	return out, nil
+}
+
+// Config exposes the loaded configuration (read-only).
+func (e *Engine) Config() *config.Config { return e.cfg }
+
+// Errors surfaced to API callers.
+var (
+	ErrConflict    = errors.New("conflict")
+	ErrUnavailable = errors.New("not available")
+)
+
+// Policy returns a copy of the active policy.
+func (e *Engine) Policy() policy.Config {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return *e.pol
+}
+
+// Protected reports whether addr is covered by never_touch.
+func (e *Engine) Protected(addr netip.Addr) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return policy.Protected(addr, e.pol.Prefixes())
 }

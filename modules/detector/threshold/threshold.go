@@ -8,6 +8,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -180,6 +182,75 @@ func (d *Detector) Observe(e *model.Event) []model.Signal {
 			}
 		}
 		out = append(out, s)
+	}
+	return out
+}
+
+// ParseRules decodes and validates rules from YAML: a list, a {rules: [...]}
+// document, or a single rule mapping.
+func ParseRules(b []byte) ([]Rule, error) {
+	var wrapped struct {
+		Rules []Rule `yaml:"rules"`
+	}
+	var list []Rule
+	if err := yaml.Unmarshal(b, &wrapped); err == nil && len(wrapped.Rules) > 0 {
+		list = wrapped.Rules
+	} else if err := yaml.Unmarshal(b, &list); err != nil {
+		var one Rule
+		if err2 := yaml.Unmarshal(b, &one); err2 != nil || one.ID == "" {
+			return nil, fmt.Errorf("threshold: %w", err)
+		}
+		list = []Rule{one}
+	}
+	if len(list) == 0 {
+		return nil, fmt.Errorf("threshold: no rules found")
+	}
+	seen := map[string]bool{}
+	for i := range list {
+		if err := list[i].validate(); err != nil {
+			return nil, err
+		}
+		if seen[list[i].ID] {
+			return nil, fmt.Errorf("threshold: duplicate rule id %q", list[i].ID)
+		}
+		seen[list[i].ID] = true
+	}
+	return list, nil
+}
+
+// Describe is a one-line human summary of the rule's condition.
+func (r *Rule) Describe() string {
+	what := "events"
+	if len(r.Match) > 0 {
+		keys := make([]string, 0, len(r.Match))
+		for k := range r.Match {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		parts := make([]string, 0, len(keys))
+		for _, k := range keys {
+			parts = append(parts, k+"="+r.Match[k])
+		}
+		what = "events with " + strings.Join(parts, ", ")
+	}
+	if r.Distinct != "" {
+		return fmt.Sprintf("%d distinct %s values across %s per %s within %s", r.Count, r.Distinct, what, r.GroupBy, r.Window)
+	}
+	return fmt.Sprintf("%d %s per %s within %s", r.Count, what, r.GroupBy, r.Window)
+}
+
+// Rules implements module.RuleLister.
+func (d *Detector) Rules() []module.RuleInfo {
+	out := make([]module.RuleInfo, 0, len(d.rules))
+	for _, r := range d.rules {
+		info := module.RuleInfo{ID: r.ID, Description: r.Description, Severity: r.Severity, Summary: r.Describe()}
+		if r.Propose != nil {
+			info.Proposes = r.Propose.Kind
+		}
+		if b, err := yaml.Marshal(r); err == nil {
+			info.YAML = string(b)
+		}
+		out = append(out, info)
 	}
 	return out
 }

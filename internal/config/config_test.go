@@ -59,3 +59,20 @@ analyst: {min_severity: extreme}
 		t.Fatalf("missing validation errors: %v", err)
 	}
 }
+
+func TestWebListenMustBeLoopback(t *testing.T) {
+	for listen, ok := range map[string]bool{"127.0.0.1:9478": true, "[::1]:9478": true, "localhost:9478": true,
+		"0.0.0.0:9478": false, "10.1.2.3:9478": false, "9478": false} {
+		_, err := Parse([]byte(base + "web: {listen: \"" + listen + "\"}\n"))
+		if (err == nil) != ok {
+			t.Errorf("web.listen %q: err=%v, want ok=%v", listen, err, ok)
+		}
+	}
+	c, err := Parse([]byte(base + "web: {listen: \"0.0.0.0:9478\", allow_remote: true}\n"))
+	if err != nil {
+		t.Fatalf("allow_remote should permit a public bind: %v", err)
+	}
+	if c.Web.TokenEnv != "WARDEN_WEB_TOKEN" {
+		t.Fatalf("token_env default = %q", c.Web.TokenEnv)
+	}
+}
