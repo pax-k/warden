@@ -52,5 +52,11 @@ func (e *Engine) ReloadPolicy(p policy.Config) {
 	defer e.mu.Unlock()
 	np := p
 	e.pol = &np
+	// Dry-run and deny decisions mark a target as handled for a while. Under
+	// the new policy those holds are stale (dryrun -> enforce must start
+	// blocking ongoing attacks), so keep only what is applied or pending.
+	if err := e.rebuildActiveLocked(context.Background()); err != nil {
+		e.log.Error("policy reload: rebuilding handled targets", "err", err)
+	}
 	e.log.Info("policy reloaded", "mode", np.Mode, "rules", len(np.Rules))
 }
