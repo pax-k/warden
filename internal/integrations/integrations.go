@@ -55,6 +55,7 @@ func New(e *core.Engine, log *slog.Logger) *Server {
 	s := &Server{e: e, log: log, mux: http.NewServeMux(), buckets: map[string]*bucket{}, now: time.Now}
 	s.Handle("POST /v1/proposals", core.ScopeProposalsWrite, s.propose)
 	s.Handle("POST /v1/findings", core.ScopeFindingsWrite, s.finding)
+	s.registerDecisions()
 	return s
 }
 

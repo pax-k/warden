@@ -427,11 +427,30 @@ The dashboard's System page does the same.
 |---|---|---|
 | `proposals:write` | a SOAR or script proposes `block_ip` | `POST /v1/proposals` `{"kind":"block_ip","target":"198.51.100.7","ttl":"24h","reason":"…"}` |
 | `findings:write` | an EDR or SIEM reports an alert; it becomes an event of kind `integration.finding` (fields `title`, `severity`, `host`, `ref`, `src_ip`, `user`) that rules can match and the analyst sees, never a verdict on its own | `POST /v1/findings` `{"title":"…","severity":"high","src_ip":"…"}` |
-| `decisions:read` | proxy bouncers read the bans in force (v0.3, X1) | `GET /v1/decisions/stream` |
+| `decisions:read` | proxy bouncers read the bans in force | `GET /v1/decisions/stream`, `GET /v1/decisions?ip=` |
 
 Send the key as `X-Api-Key: wk_…` or `Authorization: Bearer wk_…`. Each key
 is rate limited, every use is recorded and logged, and **no key can approve,
 unban, allowlist, change config or touch rules**.
+
+**Blocking in your proxy.** The decisions stream speaks the part of
+CrowdSec's Local API v1 that bouncers use, so the existing open-source
+bouncers for nginx, Traefik, Caddy, HAProxy or Cloudflare work unchanged
+(this is wire compatibility only; warden is not CrowdSec). Point the bouncer's
+API URL at `integrations.listen` and give it a `decisions:read` key:
+
+```yaml
+# e.g. /etc/crowdsec/bouncers/crowdsec-nginx-bouncer.conf
+API_URL=http://127.0.0.1:8085
+API_KEY=wk_…
+MODE=stream
+```
+
+It serves the IP bans in force (`Ip`) and promoted feed sets (`Range`, one
+per prefix), with the time left; never pending or dry-run decisions, and never
+feeds whose terms forbid passing them on (`no_redistribute`, set for
+`abuseipdb`). After a warden restart a bouncer gets the full set again as
+new; bans removed while warden was down run out on their own duration.
 
 A SOAR proposal (`soar:<key>`) goes through policy like any other
 (never_touch, TTL caps, the rate limit) and **waits for approval** unless a
