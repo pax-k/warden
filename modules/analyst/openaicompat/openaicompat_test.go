@@ -25,7 +25,8 @@ func (f *fakeTB) ActiveBans(context.Context) ([]model.Receipt, error) { return n
 func (f *fakeTB) PastIncidents(context.Context, string, int) ([]model.Incident, error) {
 	return nil, nil
 }
-func (f *fakeTB) HostFacts(context.Context) (map[string]string, error) { return nil, nil }
+func (f *fakeTB) HostFacts(context.Context) (map[string]string, error)       { return nil, nil }
+func (f *fakeTB) CVEInfo(context.Context, []string) ([]model.CVEFact, error) { return nil, nil }
 func (f *fakeTB) Evidence(context.Context, *model.Incident) (string, error) {
 	return `{"v": 1, "source": {"success_after_failures": true}}`, nil
 }

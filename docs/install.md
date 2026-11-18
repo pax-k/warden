@@ -322,6 +322,25 @@ config. Each local copy's metadata records a SHA-256 of its content.
 fires `intel-drop-listed`, and two failed SSH logins from any listed address
 fire `intel-listed-ssh-bruteforce` (instead of five).
 
+**`enricher.cve`** (on in the example config and in `warden init`) says
+which CVEs are exploited in the wild (CISA's Known Exploited Vulnerabilities
+catalog, with the date added and known ransomware use) and how likely
+exploitation is (FIRST EPSS). `warden intel update` fetches both daily, no key
+needed; until then the module answers nothing. It is used for incidents whose
+rules name CVEs (the shipped `nuclei-cves` pack):
+
+- evidence lists them under `incident.exploits`, KEV first;
+- policy rules can match `kev: true` (or `false`), e.g. block a probe for a
+  known exploited CVE at once while other CVE probes wait for approval:
+
+  ```yaml
+  - match: { kind: block_ip, by: "rule:nuclei-cves-*", kev: true }
+    decide: auto
+  ```
+
+- the analyst and the chat agent can look CVEs up with the read-only
+  `cve_info` tool.
+
 ## Feed sets: dropping whole lists
 
 A list in `enricher.iplist` can also be dropped in the firewall before any of

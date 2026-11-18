@@ -56,7 +56,7 @@ func TestFacts(t *testing.T) {
 	_ = st.SaveAction(ctx, model.Action{ID: "a1", Kind: model.ActBlockIP, Target: ip, TTL: time.Hour, Status: model.ActionApplied, Created: t0},
 		"rule 0", &model.Receipt{ActionID: "a1", Kind: model.ActBlockIP, Target: ip, Applied: t0, Expires: t0.Add(time.Hour)})
 
-	e, err := Build(ctx, st, incident("src_ip:"+ip, "ssh-bruteforce", "ssh-login-after-failures", "ssh-bruteforce"), t0.Add(31*time.Minute), nil)
+	e, err := Build(ctx, st, incident("src_ip:"+ip, "ssh-bruteforce", "ssh-login-after-failures", "ssh-bruteforce"), t0.Add(31*time.Minute), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestDeterministicHash(t *testing.T) {
 			st.AppendEvent(events[i])
 		}
 		st.Flush()
-		e, err := Build(ctx, st, incident("src_ip:203.0.113.8", "r"), t0, nil)
+		e, err := Build(ctx, st, incident("src_ip:203.0.113.8", "r"), t0, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +138,7 @@ func TestBucketAndNonIPKeys(t *testing.T) {
 			t.Errorf("Bucket(%d) = %s, want %s", n, got, want)
 		}
 	}
-	e, err := Build(context.Background(), open(t), incident("user:root", "r"), t0, nil)
+	e, err := Build(context.Background(), open(t), incident("user:root", "r"), t0, nil, nil)
 	if err != nil || e.Source != nil || e.Hash == "" {
 		t.Fatalf("non-IP key: %+v %v", e, err)
 	}
@@ -156,7 +156,7 @@ func TestIntelAndLabels(t *testing.T) {
 	st.Flush()
 	inc := incident("src_ip:"+ip+"|user:x", "intel-drop-listed")
 	inc.Labels = &model.Labels{Confidence: 3, Attack: []string{"T1595", "T1190"}, CVE: []string{"CVE-2099-2", "CVE-2099-1"}}
-	e, err := Build(ctx, st, inc, t0.Add(31*time.Minute), nil)
+	e, err := Build(ctx, st, inc, t0.Add(31*time.Minute), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestEdgeFact(t *testing.T) {
 	ip := "104.16.1.1"
 	st.AppendEvent(ev(ip, model.KindHTTPRequest, "", time.Minute, map[string]string{"status": "404", "cdn.kind": "waf", "cdn.provider": "cloudflare"}))
 	st.Flush()
-	e, err := Build(ctx, st, incident("src_ip:"+ip, "http-path-probe"), t0.Add(31*time.Minute), nil)
+	e, err := Build(ctx, st, incident("src_ip:"+ip, "http-path-probe"), t0.Add(31*time.Minute), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

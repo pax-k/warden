@@ -100,6 +100,9 @@ type Toolbox interface {
 	ActiveBans(ctx context.Context) ([]model.Receipt, error)
 	PastIncidents(ctx context.Context, key string, limit int) ([]model.Incident, error)
 	HostFacts(ctx context.Context) (map[string]string, error)
+	// CVEInfo returns CISA KEV and FIRST EPSS facts for CVE ids (empty
+	// without enricher.cve data).
+	CVEInfo(ctx context.Context, ids []string) ([]model.CVEFact, error)
 	// Evidence returns warden's own, code-computed facts about the incident
 	// (counts, success after failures, path and User-Agent classes, network
 	// owner, ban state) as indented JSON. Models should judge these facts

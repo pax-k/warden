@@ -135,6 +135,19 @@ export interface SetSpec {
   count: number /* int */;
 }
 /**
+ * CVEFact is what warden knows about one CVE's exploitation: whether CISA
+ * lists it as known exploited (KEV) and FIRST's EPSS probability.
+ */
+export interface CVEFact {
+  id: string;
+  kev: boolean;
+  kev_added?: string; // YYYY-MM-DD
+  ransomware?: boolean; // known use in ransomware campaigns
+  epss?: number /* float64 */; // probability of exploitation in the next 30 days
+  percentile?: number /* float64 */;
+  epss_date?: string;
+}
+/**
  * Proposal is a suggested action. It has no effect until the policy engine decides.
  */
 export interface Proposal {

@@ -60,6 +60,11 @@ func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model
 			st.Edge = e.pipe.Edge(addr)
 		}
 	}
+	if p.Labels != nil {
+		for _, f := range e.pipe.CVEFacts(p.Labels.CVE) {
+			st.KEV = st.KEV || f.KEV
+		}
+	}
 	d := e.pol.Decide(p, st)
 	if strings.Contains(d.Reason, "CDN/WAF edge") {
 		e.Metrics.Inc("warden_policy_edge_deny_total")

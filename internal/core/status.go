@@ -147,3 +147,7 @@ func (e *Engine) RuleInfos() []module.RuleInfo {
 	}
 	return infos
 }
+
+// CVEFacts returns KEV and EPSS facts for CVE ids (enricher.cve), for the
+// chat agent's and the analyst's cve_info tool.
+func (e *Engine) CVEFacts(ids []string) []model.CVEFact { return e.pipe.CVEFacts(ids) }

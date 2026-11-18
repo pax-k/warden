@@ -30,7 +30,7 @@ import (
 )
 
 // Version changes when the evidence format changes (it is part of the hash).
-const Version = 3
+const Version = 4
 
 // Lookback is how far before the incident opened events are considered.
 const Lookback = 24 * time.Hour
@@ -63,6 +63,9 @@ type IncidentFacts struct {
 	Attack     []string `json:"attack,omitempty"`
 	// CVE ids the matched requests probed for (CVE path-probe packs).
 	CVE []string `json:"cve,omitempty"`
+	// Exploits says which of them are known exploited (CISA KEV) and how
+	// likely exploitation is (FIRST EPSS), KEV first; at most 10.
+	Exploits []model.CVEFact `json:"exploits,omitempty"`
 }
 
 // SourceFacts are computed from the source address's stored events.
@@ -176,7 +179,8 @@ var _ Store = (*store.Store)(nil)
 
 // Build computes the evidence for an incident. protected reports whether an
 // address is in never_touch (may be nil).
-func Build(ctx context.Context, st Store, inc *model.Incident, now time.Time, protected func(netip.Addr) bool) (*Evidence, error) {
+// cves, when not nil, looks up KEV and EPSS facts for the incident's CVE labels.
+func Build(ctx context.Context, st Store, inc *model.Incident, now time.Time, protected func(netip.Addr) bool, cves func([]string) []model.CVEFact) (*Evidence, error) {
 	ev := &Evidence{Version: Version}
 	rules := map[string]bool{}
 	for _, s := range inc.Signals {
@@ -188,6 +192,12 @@ func Build(ctx context.Context, st Store, inc *model.Incident, now time.Time, pr
 		ev.Incident.Attack = slices.Sorted(slices.Values(l.Attack))
 		if len(l.CVE) > 0 {
 			ev.Incident.CVE = slices.Sorted(slices.Values(l.CVE))
+			if cves != nil {
+				ev.Incident.Exploits = cves(ev.Incident.CVE)
+				if len(ev.Incident.Exploits) > 10 {
+					ev.Incident.Exploits = ev.Incident.Exploits[:10]
+				}
+			}
 		}
 	}
 	from, to := inc.Opened.Add(-Lookback), inc.Updated.Add(time.Minute)

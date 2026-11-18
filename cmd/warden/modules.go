@@ -17,6 +17,7 @@ import (
 	_ "github.com/pax-k/warden/modules/detector/pathprobe"
 	_ "github.com/pax-k/warden/modules/detector/threshold"
 	_ "github.com/pax-k/warden/modules/enricher/cdncheck"
+	_ "github.com/pax-k/warden/modules/enricher/cve"
 	_ "github.com/pax-k/warden/modules/enricher/geoip"
 	_ "github.com/pax-k/warden/modules/enricher/iplist"
 	_ "github.com/pax-k/warden/modules/enricher/warninglist"
@@ -32,6 +33,7 @@ import (
 // moduleDataNotes names third-party data a module reads and its licence.
 var moduleDataNotes = map[string]string{
 	"enricher.cdncheck":    "ProjectDiscovery cdncheck CDN/WAF/cloud ranges, MIT (https://github.com/projectdiscovery/cdncheck); snapshot bundled, refreshed by `warden intel update`",
+	"enricher.cve":         "CISA KEV (US government public data) and FIRST EPSS (free with attribution), downloaded by `warden intel update`",
 	"enricher.geoip":       "DB-IP Lite country and ASN databases, CC BY 4.0 (https://db-ip.com), downloaded by `warden geoip update`",
 	"enricher.iplist":      "IP reputation lists you enable (Spamhaus DROP, abuse.ch Feodo, blocklist.de, your own), each under its own terms: `warden intel lists`",
 	"enricher.warninglist": "MISP warninglists subset, CC0 1.0 (https://github.com/MISP/misp-warninglists), bundled",

@@ -77,6 +77,12 @@ enrichers:
   # comes through a CDN and trusted_proxies (below) is unset.
   - module: enricher.cdncheck
 
+  # Which CVEs are known exploited (CISA KEV) and how likely exploitation is
+  # (FIRST EPSS), both fetched by `warden intel update`, no key. Used for
+  # CVE-labelled incidents (nuclei-cves pack): evidence lists them, policy
+  # rules can match `kev: true`, and the analyst and chat have cve_info.
+  - module: enricher.cve
+
 detectors:
   - module: detector.threshold
     config:
