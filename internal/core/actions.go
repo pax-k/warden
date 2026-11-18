@@ -66,7 +66,7 @@ func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model
 		}
 	}
 	d := e.pol.Decide(p, st)
-	if strings.Contains(d.Reason, "CDN/WAF edge") {
+	if policy.EdgeDenied(d) {
 		e.Metrics.Inc("warden_policy_edge_deny_total")
 		e.log.Info("block of a CDN/WAF edge denied", "target", p.Target, "edge", st.Edge, "by", p.By)
 	}

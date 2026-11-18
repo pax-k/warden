@@ -199,6 +199,13 @@ R10 needs R3.
 | v0.7 eBPF | R9 (with the other new actuators) | #22 |
 | v1.0 Fleet | R10 | #23 |
 
+Packs accept only `threshold`, `pathprobe` and `ua_classes` sections today.
+G6 (#134, v0.4) in the [extensibility map](extensibility-map.md#g6-pack-section-registry)
+makes sections a registry, so the runtime-exploits sections (`attribution:`,
+`shape:`, v0.4), YARA (I7), osquery (I9) and later `exec:` (K4) packs get
+fixtures, backtest, coverage and monitor → promote without special cases. R7 also picks up an explicit `parser:` on sources and G1's generic
+parsers (#128).
+
 ## Out of scope
 
 - **Inline reverse proxy / WAF.** It would put warden in the request path,

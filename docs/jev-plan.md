@@ -388,7 +388,7 @@ engineering job (A3) uses J4's "likely misses".
 
 | Milestone | Phases | Depends on |
 |---|---|---|
-| v0.4 Adaptive | J0 (#3, #4), J1 #104, J2 (in #6) | P0c #3, P0d #4, P2 #6 |
+| v0.4 Adaptive | J0 (#3, #4), J1 #104, J2 (in #6) | P0c #3, P0d #4, P2 #6; G4 #131 (shared token ledger) and G5 #132 (decision log behind a store interface) from the [extensibility map](extensibility-map.md#scheduling) |
 | v0.5 Files and host state | J3 #107, J4 #108 | J2 thresholds |
 | v0.6 Autonomous agent | J5 #111, J6 #112 | J5: J2 + J4 numbers, new ADR amending 0004; J6: J1 |
 

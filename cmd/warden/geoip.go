@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -29,6 +30,28 @@ func geoipDir(load func() (*config.Config, error)) string {
 		}
 	}
 	return filepath.Join(cfg.DataDir, "geoip")
+}
+
+// geoipFiles are the databases `geoip lookup` reads: the DB-IP files in dir
+// when --dir is given, else exactly the files the configured enricher.geoip
+// reads (its files: list, or the DB-IP files in its dir), else the DB-IP
+// files in the default directory.
+func geoipFiles(load func() (*config.Config, error), dir string) []string {
+	if dir == "" {
+		if cfg, err := load(); err == nil {
+			for _, s := range cfg.Enrichers {
+				if s.Module == "enricher.geoip" {
+					return geoipenricher.FilesFromConfig(s.Cfg())
+				}
+			}
+		}
+		dir = geoipDir(load)
+	}
+	var files []string
+	for _, f := range geo.DBIPFiles {
+		files = append(files, filepath.Join(dir, f.FileName))
+	}
+	return files
 }
 
 func geoipCmd(load func() (*config.Config, error)) *cobra.Command {
@@ -63,20 +86,14 @@ IP geolocation by DB-IP (https://db-ip.com).`,
 		Short: "Show what the local databases say about addresses",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if dir == "" {
-				dir = geoipDir(load)
-			}
-			var files []string
-			for _, f := range geo.DBIPFiles {
-				files = append(files, filepath.Join(dir, f.FileName))
-			}
+			files := geoipFiles(load, dir)
 			set, err := geo.OpenSet(files...)
 			if err != nil {
 				return err
 			}
 			defer set.Close()
 			if set.Loaded() == 0 {
-				return fmt.Errorf("no databases in %s; run `warden geoip update`", dir)
+				return fmt.Errorf("none of %s could be read; run `warden geoip update`", strings.Join(files, ", "))
 			}
 			for _, a := range args {
 				addr, err := netip.ParseAddr(a)

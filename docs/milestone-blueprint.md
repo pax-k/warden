@@ -21,6 +21,7 @@ milestone up from it without reading old threads.
 |---|---|---|
 | Milestones and their goals | [roadmap.md](roadmap.md) | the list; one `### vX.Y Name` section each |
 | Phase design (the "why" and "how") | `docs/*-plan.md`: [decision-models](decision-models-plan.md) (P), [rule-packs](rule-packs-plan.md) (R), [integrations](integrations-plan.md) (I1–I10), [projectdiscovery](projectdiscovery-plan.md) (I11–I15), [SpiderFoot](spiderfoot-plan.md) (S), [prevention](prevention-plan.md) (K), [runtime exploits](runtime-exploits-plan.md) (E), [Jev](jev-plan.md) (J), [agent](agent-plan.md) (A), [distribution](distribution-plan.md) (D) | source of truth for scope |
+| What is hardcoded, and when each seam lands | [extensibility-map.md](extensibility-map.md) (G) | check before a phase adds a format, provider, action kind or pack section |
 | Hard decisions | [docs/adr/](adr/) | must be **accepted** before code that depends on them merges |
 | Invariants and module system | [architecture.md](architecture.md), [failure-modes.md](failure-modes.md) | checked by every PR |
 | Tracking | GitHub milestone of the same name; one issue per phase with a checklist | what is open |

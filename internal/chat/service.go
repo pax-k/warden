@@ -154,9 +154,24 @@ func NewWith(e *core.Engine, p module.Chat, name string, cfg config.Chat, log *s
 func (s *Service) chatTools() []module.ChatTool {
 	out := make([]module.ChatTool, 0, len(s.tools))
 	for _, t := range s.tools {
+		if !s.wired(t.Name) {
+			continue
+		}
 		out = append(out, t.ChatTool)
 	}
 	return out
+}
+
+// wired reports whether a tool's backing service is set on this daemon. The
+// model is not offered tools that could only fail.
+func (s *Service) wired(name string) bool {
+	switch name {
+	case "draft_rule":
+		return s.drafts != nil
+	case "create_watch":
+		return s.watches != nil
+	}
+	return true
 }
 
 // Budget reports tokens used today and the daily limit.

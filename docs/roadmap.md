@@ -11,6 +11,9 @@
 > SIEM / SOAR / EDR). The [Jev plan](jev-plan.md) (J1…J6) and the
 > [agent plan](agent-plan.md) (A1…A5) were added on 2026-11-18, and the
 > [runtime-exploits plan](runtime-exploits-plan.md) (E1…E6) on the same day.
+> The [extensibility map](extensibility-map.md) (G0…G10, added 2026-11-18)
+> lists what is hardcoded and schedules each seam with the phase that first
+> needs it.
 >
 > **v0.9 Prevention added on 2026-11-18** between v0.8 and v1.0 (no
 > renumbering): in-kernel exec blocking, memory protections and
@@ -123,8 +126,11 @@ anything the operator has not promoted.
 
 Merged to `main` (unreleased, see [CHANGELOG](../CHANGELOG.md) and the
 [milestone brief](milestones/v0.3-threat-intel.md)): every phase below, and
-the milestone demo (`make demo-v0.3`, PR #103). Still to come: the v0.3.0
-release. Open follow-ups split from shipped phases, still in the v0.3
+the milestone demo (`make demo-v0.3`, PR #103). Still to come: **G0** (#127,
+fixes from the [extensibility map](extensibility-map.md#fixed-in-g0-before-v030):
+the enforcer refuses action kinds it has no checks for, `geoip lookup` reads
+the configured files, one `enricher.iplist` / `enricher.cdncheck` block, unwired
+chat tools hidden) and then the v0.3.0 release. Open follow-ups split from shipped phases, still in the v0.3
 milestone: I13c (#78, optional `intel.vulnx` behind `cve_info`), X2b (#86,
 opt-in raw event export) and I6b (#98, sightings straight to OpenCTI's API;
 its mark-benign part needs P0d #4 from v0.4).
@@ -217,9 +223,35 @@ its mark-benign part needs P0d #4 from v0.4).
 - **R6** (#19) `warden init`: fingerprint the host, pick profiles (ssh, nginx,
   wordpress, docker…), merge them (maps deep, scalars override, lists
   append), propose a config in dry-run; `warden config explain`. It also
-  configures the agent's model provider (A1).
+  configures the agent's model provider (A1). Log discovery becomes data
+  (adding Caddy and Traefik) and `--analyst=` replaces the hardcoded default
+  model.
 - More parsers (#51): postfix (SASL auth as `service: smtp`) and generic JSON
-  application logs with a field mapping.
+  application logs with a field mapping, both on G1.
+- **G1** (#128) Generic parsers: `parser.regex` and `parser.json` mapped onto
+  events by config, kinds and fields declared once in `pkg/model` (and
+  exported to the dashboard), fixtures with parser config, `detector.pathprobe`
+  not tied to `http.req`, a journald `fields:` list. Before E2 (#117), which
+  adds `service.fault` and needs `UNIT=` / `COREDUMP_*`.
+  [Extensibility map](extensibility-map.md#g1-generic-parsers-and-an-event-schema).
+- **G6** (#134) Pack-section registry: packs, fixtures, backtest, coverage and
+  drafts for any engine. Before E3 (#122) and E4b (#123), whose `attribution:`
+  and `shape:` sections become registered sections; v0.5's YARA (I7) and
+  osquery (I9) packs reuse it.
+  [Extensibility map](extensibility-map.md#g6-pack-section-registry).
+- **G2** (#129) Intel source registry: feed formats as a registry with generic
+  `json` / `csv`, one catalogue file for built-in sources, every enricher block
+  read, health for cdncheck, CVE and geo data.
+- **G3** (#130) `intel.Lookup` for per-IP APIs (InternetDB, GreyNoise,
+  AbuseIPDB check): asynchronous, rate-limited, cached; groundwork for
+  SpiderFoot S3 (`ip_info`).
+- **G4** (#131) LLM provider parity: `chat.openaicompat` (agent on a local
+  model), one token ledger for analyst, chat, agent and scorer, a chat tool
+  registry. Before A1 and J1.
+- **G5** (#132) Store role interfaces; P0c, J1 and A1 add their tables behind
+  them rather than on `*store.Store`.
+- **G10** (#133) One source for release facts: arch list, `WARDEN_REPO`, actions
+  pinned by SHA, a Debian / Ubuntu / Rocky test matrix.
 - **J1** (#104) `scorer.jev` in shadow mode: a new `module.Scorer` kind
   answers five typed questions about the incident's evidence (no IP, no raw
   lines); answers go to the decision log and the web UI and change nothing.
@@ -281,7 +313,12 @@ Goal: see what logs cannot — dropped webshells and miners, new SSH keys, cron
 entries and units — and tie it back to the traffic that caused it.
 
 - **R7** (#20, moved from v0.4) Container logs through the Docker journald
-  driver; container name on events and incidents; parser chosen per container.
+  driver; container name on events and incidents; parser chosen per container
+  (an explicit `parser:` on the source, G1's journald `fields:` and generic
+  parsers).
+- **G7** (#135) Distro-neutral updates and CVE data: a `pkgmgr` interface
+  (apt, dnf, zypper, apk) and a `CVESource` interface, adding Ubuntu (I13's
+  leftover).
 - **R8** (#21, moved from v0.4) Container posture audit (privileged, caps,
   root, Docker socket mounts, `0.0.0.0` ports) as a separate root one-shot job
   without network; [ADR 0006](adr/0006-one-shot-jobs.md) amends ADR 0002.
@@ -391,6 +428,11 @@ entries and units — and tie it back to the traffic that caused it.
   BPF LSM in audit mode (fanotify fallback on writable mounts), backtest over
   stored process events, suspicious events trigger memory scans, shipped
   `exec-*` packs with an Atomic Red Team corpus.
+- **G8** (#136) Action-kind registry used by policy, core and the enforcer
+  (kinds without checks stay refused, as since G0), composite actuators (several
+  per kind), nftables hook and priority in config. Needed by #58's
+  `kill_proc` / egress actuators and R9's deny-map; new kinds need an ADR.
+  [Extensibility map](extensibility-map.md#g8-action-kind-registry-and-composite-actuators).
 - **R9** (#22) Blocking behind a CDN: `trusted_proxies` for the real client IP
   (accepting `cdn:cloudflare`-style names resolved from I11's data) and
   an nginx / Caddy deny-map actuator in the enforcer (not an inline proxy).
@@ -404,7 +446,8 @@ entries and units — and tie it back to the traffic that caused it.
   `condition: all|any|none`, file / regex / dir / allowlisted command /
   process / sysctl / listener rules, rationale, remediation, CIS IDs), with
   Velociraptor-style `precondition` and parameters. Go auditors stay for
-  checks that need code.
+  checks that need code. The sysctl and sshd baselines, Go tables today, become
+  the first shipped check packs.
 
 ### v0.9 Prevention
 
@@ -428,6 +471,9 @@ operator promoted. [Prevention plan](prevention-plan.md),
 ### v1.0 Fleet
 
 - Agents stream to a `warden-hub`; shared bans; UI (#61).
+- **G9** (#137) Backend-neutral core for the hub: a neutral ban type with the
+  CrowdSec shape as one encoder, a second store backend (Postgres) behind G5's
+  interfaces, a metrics sink.
 - Cross-host forecasting (#11); anonymised cross-host summaries (same attack on
   several hosts within an hour).
 - Answer cache keyed on bucketed evidence (#12).

@@ -101,3 +101,13 @@ func TestIntegrationsListen(t *testing.T) {
 		t.Fatal("cert without key accepted")
 	}
 }
+
+func TestSingleIntelBlocks(t *testing.T) {
+	_, err := Parse([]byte(base + "enrichers: [{name: a, module: enricher.iplist}, {name: b, module: enricher.iplist}, {module: enricher.cdncheck}]\n"))
+	if err == nil || !strings.Contains(err.Error(), "enrichers[1]: enricher.iplist is already configured in enrichers[0]") {
+		t.Fatalf("want the second iplist block refused, got %v", err)
+	}
+	if strings.Contains(err.Error(), "enricher.cdncheck is already") {
+		t.Fatalf("a single cdncheck block was refused: %v", err)
+	}
+}

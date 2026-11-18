@@ -203,6 +203,11 @@ const BenignReason = "target is on a benign warninglist"
 // EdgeReason marks blocks step 4c denied.
 const EdgeReason = "target is a CDN/WAF edge; banning it blocks real users and misses the attacker behind it; configure trusted_proxies so bans reach the client address"
 
+// EdgeDenied reports whether d is step 4c's denial of a CDN/WAF edge.
+func EdgeDenied(d model.Decision) bool {
+	return d.Verdict == model.VerdictDeny && strings.HasPrefix(d.Reason, EdgeReason)
+}
+
 // Decide returns the decision for one proposal.
 func (c *Config) Decide(p model.Proposal, st State) model.Decision {
 	d := model.Decision{Proposal: p}

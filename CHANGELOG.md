@@ -43,6 +43,9 @@
 - [docs/prevention-plan.md](docs/prevention-plan.md) and ADR 0009
   (proposed): the path to in-kernel exec blocking, memory scanning and
   self-protection (K1–K8); new milestone v0.9 Prevention.
+- [docs/extensibility-map.md](docs/extensibility-map.md): every engine,
+  format, list, provider and backend, what is hardcoded, and phases G1–G10
+  scheduling each seam with the roadmap phase that needs it.
 
 ### Threat intel
 - Three more built-in reputation lists for `enricher.iplist`, no key:
@@ -174,6 +177,17 @@
   alert threshold. They now go to notifiers that filter for themselves
   (sightings) only; webhook and stdout notifiers are unchanged.
 - Release tarballs now include `deploy/warden.example.yaml`.
+- The enforcer refuses an action kind it has no never-touch and TTL checks
+  for, at startup and per request; before, any kind other than `block_ip`
+  and `block_set` would have passed unchecked (no shipped actuator used one).
+- `warden geoip lookup` reads the databases `enricher.geoip` is configured
+  with (`files:`) instead of always the DB-IP files.
+- A second `enricher.iplist` or `enricher.cdncheck` block is refused at config
+  load: feed sets, list health and `warden intel` only ever read the first
+  one. One block takes any number of lists.
+- The chat agent is no longer offered `draft_rule` or `create_watch` on a
+  daemon without rule drafts or watches.
+- `exporter.otlp` labels records with the shared OCSF version constant.
 
 ## v0.2.0 — 2026-11-18
 

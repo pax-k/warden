@@ -167,3 +167,27 @@ func TestBlockSet(t *testing.T) {
 		t.Fatalf("expired sets remain: %v", act.Active())
 	}
 }
+
+// kindActuator claims an action kind the enforcer has no checks for.
+type kindActuator struct {
+	module.Actuator
+	kind model.ActionKind
+}
+
+func (a kindActuator) Kinds() []model.ActionKind { return []model.ActionKind{a.kind} }
+
+func TestUncheckedKindRefused(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	if _, err := NewLocal([]module.Actuator{kindActuator{kind: "kill_proc"}}, nil, 0, clk, slog.Default()); err == nil {
+		t.Fatal("NewLocal accepted an actuator for a kind without enforcer checks")
+	}
+	l, err := NewLocal(nil, nil, 0, clk, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Even with an actuator wired in by hand, validate must refuse the kind.
+	l.actuators["kill_proc"] = kindActuator{kind: "kill_proc"}
+	if _, err := l.Apply(context.Background(), model.Action{Kind: "kill_proc", Target: "10.0.0.1", TTL: time.Hour}); !errors.Is(err, ErrRefused) {
+		t.Fatalf("unchecked kind not refused: %v", err)
+	}
+}

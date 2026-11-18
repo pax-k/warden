@@ -191,10 +191,10 @@ func TestEdgeTargetDenied(t *testing.T) {
 	c := cfg(t, ModeEnforce)
 	p := model.Proposal{Kind: model.ActBlockIP, Target: "104.16.1.1", By: "rule:ssh-bruteforce", TTL: time.Hour, Labels: &model.Labels{Confidence: 3}}
 	edge := State{Edge: "waf:cloudflare"}
-	if d := c.Decide(p, edge); d.Verdict != model.VerdictDeny || !strings.Contains(d.Reason, EdgeReason) || !strings.Contains(d.Reason, "waf:cloudflare") {
+	if d := c.Decide(p, edge); d.Verdict != model.VerdictDeny || !EdgeDenied(d) || !strings.Contains(d.Reason, "waf:cloudflare") {
 		t.Fatalf("edge block must be denied with the reason: %s (%s)", d.Verdict, d.Reason)
 	}
-	if d := c.Decide(p, State{}); d.Verdict != model.VerdictAuto {
+	if d := c.Decide(p, State{}); d.Verdict != model.VerdictAuto || EdgeDenied(d) {
 		t.Fatalf("non-edge target changed: %s", d.Verdict)
 	}
 	// Notify proposals are not blocks.

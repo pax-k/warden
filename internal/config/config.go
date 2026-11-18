@@ -312,6 +312,20 @@ func (c *Config) Validate() error {
 	check("sources", c.Sources)
 	check("parsers", c.Parsers)
 	check("enrichers", c.Enrichers)
+	// Feed sets, list health, edge statistics and `warden intel` read the
+	// first block of these modules only, so a second block would be half
+	// used without a word. One block holds any number of lists.
+	single := map[string]int{}
+	for i, s := range c.Enrichers {
+		switch s.Module {
+		case "enricher.iplist", "enricher.cdncheck":
+			if first, dup := single[s.Module]; dup {
+				errs = append(errs, fmt.Errorf("enrichers[%d]: %s is already configured in enrichers[%d]; use one block (it takes any number of lists)", i, s.Module, first))
+				continue
+			}
+			single[s.Module] = i
+		}
+	}
 	check("detectors", c.Detectors)
 	check("enforcer.actuators", c.Enforcer.Actuators)
 	check("auditors", c.Auditors)
