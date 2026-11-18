@@ -95,6 +95,12 @@ export interface NetworkFacts {
    * (enricher.cdncheck), e.g. "waf:cloudflare".
    */
   edge?: string;
+  /**
+   * Anon names anonymiser networks the source exits from ("tor"), from
+   * enricher.iplist lists with an anon label: the real client is unknown
+   * and its next attempt may come from another exit.
+   */
+  anon?: string[];
 }
 /**
  * IntelFacts come from the reputation and warninglist enrichers' fields.
@@ -102,6 +108,7 @@ export interface NetworkFacts {
 export interface IntelFacts {
   lists?: string[]; // reputation lists the address is on
   confidence?: number /* int */; // highest confidence of those lists (0-3)
+  count?: number /* int */; // most independent providers listing it at once (intel.count)
   benign?: string[]; // warninglists: CDN, crawler or research scanner
 }
 /**

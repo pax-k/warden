@@ -58,6 +58,7 @@ enrichers:
   # - module: enricher.iplist
   #   config:
   #     lists: [spamhaus-drop, spamhaus-drop-v6, feodo]   # also: blocklist-de (noisier),
+  #     # cins-army, et-compromised, greensnow; tor-exits (sets net.anon=tor, not a listing),
   #     # threatfox and abuseipdb (need your key in THREATFOX_AUTH_KEY / ABUSEIPDB_KEY
   #     # in warden-intel.service's environment)
   #     # your own: - { name: my-list, url: https://example.org/bad.txt, confidence: 2, licence_note: "..." }

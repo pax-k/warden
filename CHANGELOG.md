@@ -45,6 +45,33 @@
   self-protection (K1–K8); new milestone v0.9 Prevention.
 
 ### Threat intel
+- Three more built-in reputation lists for `enricher.iplist`, no key:
+  `cins-army` (CINS Army), `et-compromised` (Proofpoint Emerging Threats
+  compromised hosts) and `greensnow`, confidence 2. None publishes a licence,
+  so all three are `no_redistribute` (never served on the decisions stream).
+- `intel.count`: how many independent providers list an address (lists of one
+  provider, such as abuse.ch's `feodo` and `threatfox`, count once). Lists
+  gain a `provider` field; evidence shows the count. New rule
+  `intel-corroborated` (rules/intel.yaml): any traffic from an address that
+  two or more providers list proposes a ban (confidence 2). **Behaviour change**
+  for operators who already enable lists from two providers.
+- Keeping lists current:
+  - **Shrink guard:** a list download with under `min_ratio` (default 0.5) of
+    the previous copy's entries is refused and the last copy stays;
+    `warden intel update --allow-shrink` accepts a real shrink once.
+  - **`intel` health:** `warden ctl health` and the dashboard warn when a
+    list was never downloaded, its reload failed or it is late (two refresh
+    intervals plus an hour), and fail when a configured list is no longer
+    used (older than `max_age`, or broken with no good copy).
+  - **Upstream check:** a weekly `sources` workflow runs
+    `scripts/check-sources.sh` against every built-in source without a key
+    (IP lists, cdncheck, KEV, EPSS) and opens an issue when one fails or
+    falls below its floor. A test keeps `intel.Builtin`, the install guide,
+    the example config and the check in step.
+- `tor-exits` (Tor Project exit list, hourly) is a label, not a reputation hit:
+  it sets `net.anon=tor` and stays out of `intel.lists` / `intel.count`. Any
+  list can be a label with `anon: <label>`. Evidence (`network.anon`), the
+  analyst prompt, the dashboard and `warden intel lookup` show it.
 - `notifier.sighting` (opt-in): sightings for incidents (min severity high)
   and false-positive sightings when the operator rejects a proposal or
   unbans, to MISP (`sightings/add`) or as STIX 2.1 bundles in a JSON-lines

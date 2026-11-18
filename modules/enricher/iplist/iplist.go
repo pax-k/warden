@@ -1,11 +1,15 @@
 // Package iplist marks events whose source address is on an IP reputation
-// list (Spamhaus DROP, abuse.ch Feodo, blocklist.de, or your own), from
+// list (Spamhaus DROP, abuse.ch Feodo, blocklist.de, CINS Army, or your own), from
 // copies that `warden intel update` keeps in the data dir.
 //
 // Fields set on events from a listed public address:
 //
 //	intel.lists       comma-separated list names, e.g. "blocklist-de,spamhaus-drop"
 //	intel.confidence  0-3, the highest confidence of those lists
+//	intel.count       how many independent providers list it (lists of one
+//	                  provider, such as feodo and threatfox, count once)
+//	net.anon          anonymiser label from lists with `anon:` set, e.g. "tor"
+//	                  (tor-exits); not part of the three fields above
 //
 // A hit is evidence for rules and the analyst, not a verdict: nothing is
 // blocked only because an address is listed.
@@ -83,8 +87,11 @@ type Enricher struct {
 	cfg   Config
 	lists []intel.List
 	set   atomic.Pointer[intel.Set]
-	log   *slog.Logger
-	clock clock.Clock
+	// status is every configured list's state at the last reload, including
+	// lists that are not in use, for the daemon's health.
+	status atomic.Pointer[[]intel.ListStatus]
+	log    *slog.Logger
+	clock  clock.Clock
 }
 
 func (e *Enricher) Provision(_ context.Context, d module.Deps, c module.Config) error {
@@ -160,6 +167,7 @@ func (e *Enricher) reload() bool {
 		changed = true
 	}
 	e.set.Store(set)
+	e.status.Store(&status)
 	if changed {
 		e.log.Info("intel: lists loaded", "lists", len(set.Status()))
 	}
@@ -188,8 +196,14 @@ func (e *Enricher) Enrich(ev *model.Event) {
 	if ev.Fields == nil {
 		ev.Fields = map[string]string{}
 	}
-	ev.Fields["intel.lists"] = strings.Join(hit.Lists, ",")
-	ev.Fields["intel.confidence"] = strconv.Itoa(hit.Confidence)
+	if len(hit.Lists) > 0 {
+		ev.Fields["intel.lists"] = strings.Join(hit.Lists, ",")
+		ev.Fields["intel.confidence"] = strconv.Itoa(hit.Confidence)
+		ev.Fields["intel.count"] = strconv.Itoa(hit.Count)
+	}
+	if len(hit.Anon) > 0 {
+		ev.Fields["net.anon"] = strings.Join(hit.Anon, ",")
+	}
 }
 
 // Run implements module.Runner: it picks up lists that `warden intel update`
@@ -212,3 +226,12 @@ func (e *Enricher) Run(ctx context.Context) error {
 
 // Status reports the lists in use.
 func (e *Enricher) Status() []intel.ListStatus { return e.set.Load().Status() }
+
+// ListStatuses reports every configured list at the last reload, including
+// lists that are missing, expired or broken (core's intel health).
+func (e *Enricher) ListStatuses() []intel.ListStatus {
+	if p := e.status.Load(); p != nil {
+		return *p
+	}
+	return nil
+}

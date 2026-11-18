@@ -4,7 +4,8 @@
 > [decision-models plan](decision-models-plan.md) (marked P0a…P5), the
 > [rule packs plan](rule-packs-plan.md) (marked R0…R10) and the
 > [integrations plan](integrations-plan.md) (marked I1…I10) and the
-> [ProjectDiscovery plan](projectdiscovery-plan.md) (marked I11…I15) and the
+> [ProjectDiscovery plan](projectdiscovery-plan.md) (marked I11…I15), the
+> [SpiderFoot plan](spiderfoot-plan.md) (marked S1…S7) and the
 > [prevention plan](prevention-plan.md) (marked K1…K8). X1…X4 come from
 > [ADR 0008](adr/0008-deployment-model-and-integrations.md) (deployment model,
 > SIEM / SOAR / EDR).
@@ -177,6 +178,10 @@ CRS corpus (#47). Still to come: X2, Sigma import, I5, I6.
   served on `integrations.listen`; `decisions:read` serves X1's decisions stream.
 - ✅ Keyed reputation sources (#44, PR #80): ThreatFox, AbuseIPDB with the operator's
   own key, through `warden intel update` like the built-in lists.
+- **S1** ([SpiderFoot plan](spiderfoot-plan.md)) More lists without a key:
+  `cins-army`, `et-compromised`, `greensnow`; `intel.count` (independent
+  providers) and the `intel-corroborated` rule; `tor-exits` as the
+  `net.anon=tor` label, not a listing.
 - ✅ CRS regression traffic (#47, PR #71) in `make corpus`, attack and benign requests
   apart, so the corpus also measures false positives.
 

@@ -179,6 +179,14 @@ function EvidenceFacts({ ev }: { ev: Evidence }) {
               </span>
             </Field>
           )}
+          {!!net.anon?.length && (
+            <Field label="Anonymiser exit">
+              <List items={net.anon} mono />
+              <span className="ml-2 text-[12px] text-muted-foreground">
+                the real client is unknown; the next attempt may come from another exit
+              </span>
+            </Field>
+          )}
         </Section>
       )}
 
@@ -191,6 +199,9 @@ function EvidenceFacts({ ev }: { ev: Evidence }) {
                 <span className="ml-2 text-muted-foreground">
                   confidence {LEVEL[intel.confidence] ?? intel.confidence}
                 </span>
+              )}
+              {(intel.count ?? 0) > 1 && (
+                <span className="ml-2 text-muted-foreground">{intel.count} independent providers</span>
               )}
             </Field>
           )}

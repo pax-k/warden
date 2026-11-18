@@ -29,6 +29,22 @@ rules:
     propose: { kind: block_ip }
     labels: { confidence: 3, spoofable: 0, attack: [T1110.001], attack_version: v19 }
 
+  - id: intel-corroborated
+    description: >-
+      Traffic from an address that two or more independent reputation
+      providers list (intel.count: lists of one provider, such as feodo and
+      threatfox, count once). One list can be wrong about an address; two
+      independent ones rarely are.
+    type: event_count
+    match: { intel.count: "?*" }
+    when: int(fields["intel.count"]) >= 2
+    group_by: src_ip
+    count: 1
+    timespan: 1h
+    severity: medium
+    propose: { kind: block_ip }
+    labels: { confidence: 2, spoofable: 0 }
+
 # The fields: block stands in for enricher.iplist, which tests do not run.
 tests:
   - name: one request from a DROP network
@@ -52,6 +68,36 @@ tests:
       rules: { intel-listed-ssh-bruteforce: 1 }
       incidents: 1
       keys: ["src_ip:1.13.22.101"]
+
+  - name: two independent providers agree
+    log_type: nginx
+    fields: { intel.lists: "blocklist-de,cins-army", intel.confidence: "2", intel.count: "2" }
+    log: |
+      1.13.22.101 - - [18/Nov/2026:10:05:00 +0000] "GET / HTTP/1.1" 200 612 "-" "Mozilla/5.0"
+    expect:
+      rules: { intel-corroborated: 1 }
+      incidents: 1
+      keys: ["src_ip:1.13.22.101"]
+
+  - name: two lists of one provider are not corroboration
+    log_type: nginx
+    fields: { intel.lists: "feodo,threatfox", intel.confidence: "3", intel.count: "1" }
+    log: |
+      1.13.22.102 - - [18/Nov/2026:10:05:00 +0000] "GET / HTTP/1.1" 200 612 "-" "Mozilla/5.0"
+    expect:
+      rules: { intel-drop-listed: 1 }
+      incidents: 1
+      keys: ["src_ip:1.13.22.102"]
+
+  - name: a Tor exit is a label, not a listing
+    log_type: sshd
+    fields: { net.anon: tor }
+    log: |
+      Nov 18 10:00:01 web1 sshd[1001]: Failed password for root from 1.13.22.103 port 40001 ssh2
+      Nov 18 10:00:04 web1 sshd[1001]: Failed password for root from 1.13.22.103 port 40001 ssh2
+    expect:
+      rules: {}
+      incidents: 0
 
   - name: unlisted addresses
     log_type: sshd

@@ -152,7 +152,7 @@ func TestIntelAndLabels(t *testing.T) {
 	st := open(t)
 	ip := "1.19.0.7"
 	st.AppendEvent(ev(ip, model.KindHTTPRequest, "", time.Minute, map[string]string{"status": "200", "intel.lists": "blocklist-de", "intel.confidence": "2"}))
-	st.AppendEvent(ev(ip, model.KindHTTPRequest, "", 2*time.Minute, map[string]string{"status": "200", "intel.lists": "blocklist-de,spamhaus-drop", "intel.confidence": "3", "intel.benign": "googlebot"}))
+	st.AppendEvent(ev(ip, model.KindHTTPRequest, "", 2*time.Minute, map[string]string{"status": "200", "intel.lists": "blocklist-de,spamhaus-drop", "intel.confidence": "3", "intel.count": "2", "intel.benign": "googlebot"}))
 	st.Flush()
 	inc := incident("src_ip:"+ip+"|user:x", "intel-drop-listed")
 	inc.Labels = &model.Labels{Confidence: 3, Attack: []string{"T1595", "T1190"}, CVE: []string{"CVE-2099-2", "CVE-2099-1"}}
@@ -160,7 +160,7 @@ func TestIntelAndLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Intel == nil || strings.Join(e.Intel.Lists, ",") != "blocklist-de,spamhaus-drop" || e.Intel.Confidence != 3 || strings.Join(e.Intel.Benign, ",") != "googlebot" {
+	if e.Intel == nil || strings.Join(e.Intel.Lists, ",") != "blocklist-de,spamhaus-drop" || e.Intel.Confidence != 3 || e.Intel.Count != 2 || strings.Join(e.Intel.Benign, ",") != "googlebot" {
 		t.Fatalf("intel: %+v", e.Intel)
 	}
 	if e.Source == nil {
@@ -183,5 +183,23 @@ func TestEdgeFact(t *testing.T) {
 	}
 	if e.Network == nil || e.Network.Edge != "waf:cloudflare" {
 		t.Fatalf("network: %+v", e.Network)
+	}
+}
+
+func TestAnonFact(t *testing.T) {
+	ctx := context.Background()
+	st := open(t)
+	ip := "192.0.2.80"
+	st.AppendEvent(ev(ip, model.KindAuthFail, "root", time.Minute, map[string]string{"service": "ssh", "net.anon": "tor"}))
+	st.Flush()
+	e, err := Build(ctx, st, incident("src_ip:"+ip, "ssh-bruteforce"), t0.Add(31*time.Minute), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Network == nil || strings.Join(e.Network.Anon, ",") != "tor" {
+		t.Fatalf("network: %+v", e.Network)
+	}
+	if e.Intel != nil {
+		t.Fatalf("a Tor exit is not a reputation hit: %+v", e.Intel)
 	}
 }

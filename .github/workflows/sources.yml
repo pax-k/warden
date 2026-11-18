@@ -1,0 +1,54 @@
+# Weekly check that every built-in data source without a key still downloads,
+# parses and has a plausible size (scripts/check-sources.sh). A source that
+# dies or changes format upstream opens an issue here instead of quietly
+# expiring on operators' hosts. Also runs on pull requests that touch the
+# sources, without opening issues.
+name: sources
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - internal/intel/**
+      - modules/enricher/**
+      - scripts/check-sources.sh
+      - .github/workflows/sources.yml
+permissions:
+  contents: read
+  issues: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - name: Check sources
+        run: |
+          set -o pipefail
+          scripts/check-sources.sh 2>&1 | tee check.log
+      - name: Open or update an issue
+        if: failure() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Data source check failed"
+          {
+            echo "The weekly data source check failed: $RUN_URL"
+            echo
+            echo '```'
+            if grep -q '^Source problems:' check.log; then sed -n '/^Source problems:/,$p' check.log; else tail -n 30 check.log; fi
+            echo '```'
+            echo
+            echo "Fix the URL, format or floor in internal/intel (or the enricher's source) and"
+            echo "scripts/check-sources.sh, or drop the source and say so in the CHANGELOG."
+            echo "Operators keep their last good copy until it is older than max_age."
+          } > body.md
+          n=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body-file body.md
+          else
+            gh issue create --title "$title" --body-file body.md
+          fi

@@ -2,6 +2,8 @@ package intel
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -275,5 +277,194 @@ func TestKeyedBuiltins(t *testing.T) {
 	}
 	if (List{Name: "x", URL: "https://x", PostBody: "{nope"}).Defaults().Validate() == nil {
 		t.Fatal("bad post_body accepted")
+	}
+}
+
+func TestBuiltinsValid(t *testing.T) {
+	seen := map[string]bool{}
+	for _, b := range Builtin {
+		l := List{Name: b.Name}.Defaults()
+		if err := l.Validate(); err != nil {
+			t.Errorf("%s: %v", b.Name, err)
+		}
+		if seen[b.Name] {
+			t.Errorf("%s twice", b.Name)
+		}
+		seen[b.Name] = true
+		if l.Provider == "" || l.Licence == "" {
+			t.Errorf("%s: built-ins need a provider and a licence note", b.Name)
+		}
+		if l.Anon != "" && l.Confidence != 0 {
+			t.Errorf("%s: an anonymiser label has no confidence", b.Name)
+		}
+	}
+	for _, n := range []string{"cins-army", "et-compromised", "greensnow", "tor-exits"} {
+		if !seen[n] {
+			t.Errorf("built-in %s missing", n)
+		}
+	}
+	if l := (List{Name: "tor-exits"}).Defaults(); l.Anon != "tor" {
+		t.Fatalf("tor-exits defaults: %+v", l)
+	}
+	if l := (List{Name: "mine", URL: "https://example.org/x", Provider: "Bad Name"}).Defaults(); l.Validate() == nil {
+		t.Fatal("invalid provider accepted")
+	}
+	if l := (List{Name: "mine", URL: "https://example.org/x", Anon: "x y"}).Defaults(); l.Validate() == nil {
+		t.Fatal("invalid anon accepted")
+	}
+}
+
+func TestLookupCountAndAnon(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+	bodies := map[string]string{
+		"feodo":      "198.51.100.7\n",
+		"threatfox":  "198.51.100.7\n",
+		"cins-army":  "198.51.100.7\n203.0.113.5\n",
+		"greensnow":  "203.0.113.5\n",
+		"mine":       "203.0.113.5\n",
+		"tor-exits":  "203.0.113.5\n192.0.2.80\n",
+		"other-tor2": "192.0.2.80\n",
+	}
+	var lists []List
+	for name, body := range bodies {
+		src := filepath.Join(dir, name+".src")
+		if err := os.WriteFile(src, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		l := List{Name: name, URL: "file://" + src, Format: "plain"}
+		if name == "other-tor2" {
+			l.Anon = "tor" // a second Tor list: one label, not two
+		}
+		lists = append(lists, l.Defaults())
+	}
+	for _, r := range Update(context.Background(), nil, dir, lists, now, true) {
+		if r.Err != nil {
+			t.Fatal(r.Err)
+		}
+	}
+	set, _, err := Load(dir, lists, now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		ip         string
+		lists      string
+		count, cfd int
+		anon       string
+		ok         bool
+	}{
+		// feodo and threatfox are both abuse.ch: with CINS that is 2 providers.
+		{"198.51.100.7", "cins-army,feodo,threatfox", 2, 3, "", true},
+		// CINS, GreenSnow and an operator list without a provider: 3, plus the Tor label.
+		{"203.0.113.5", "cins-army,greensnow,mine", 3, 2, "tor", true},
+		// Only anonymiser lists: a hit, but no reputation fields.
+		{"192.0.2.80", "", 0, 0, "tor", true},
+		{"192.0.2.1", "", 0, 0, "", false},
+	}
+	for _, c := range cases {
+		h, ok := set.Lookup(netip.MustParseAddr(c.ip))
+		if ok != c.ok || strings.Join(h.Lists, ",") != c.lists || h.Count != c.count || h.Confidence != c.cfd || strings.Join(h.Anon, ",") != c.anon {
+			t.Errorf("%s: ok=%v %+v; want lists %q count %d confidence %d anon %q", c.ip, ok, h, c.lists, c.count, c.cfd, c.anon)
+		}
+	}
+}
+
+func TestShrinkGuard(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src.txt")
+	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+	write := func(n int) {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, "198.51.%d.%d\n", i/125, i%125*2+1) // odd addresses: no two merge into one prefix
+		}
+		if err := os.WriteFile(src, []byte(b.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	upd := func(l List, allow bool) error {
+		s := ListSource{List: l.Defaults(), Dir: dir, AllowShrink: allow}
+		_, err := s.Update(context.Background(), nil, now)
+		return err
+	}
+	l := List{Name: "big", URL: "file://" + src, Format: "plain"}
+	write(400)
+	if err := upd(l, false); err != nil {
+		t.Fatal(err)
+	}
+	write(150) // under half of 400
+	err := upd(l, false)
+	if !errors.Is(err, ErrShrunk) {
+		t.Fatalf("shrink to 150 of 400: %v", err)
+	}
+	if m, _ := ReadMeta(dir, "big"); m.Prefixes != 400 {
+		t.Fatalf("the last copy must stay: %+v", m)
+	}
+	if err := upd(List{Name: "big", URL: "file://" + src, Format: "plain", MinRatio: 0.3}, false); err != nil {
+		t.Fatalf("150/400 is above min_ratio 0.3: %v", err)
+	}
+	write(20)
+	if err := upd(l, false); !errors.Is(err, ErrShrunk) {
+		t.Fatalf("shrink to 20 of 150: %v", err)
+	}
+	if err := upd(l, true); err != nil {
+		t.Fatalf("--allow-shrink: %v", err)
+	}
+	// The previous copy has 20 prefixes, under ShrinkMinPrev: not checked.
+	write(3)
+	if err := upd(l, false); err != nil {
+		t.Fatalf("small lists are not shrink-checked: %v", err)
+	}
+	if err := (List{Name: "x", URL: "https://example.org", MinRatio: 1.5}).Defaults().Validate(); err == nil {
+		t.Fatal("min_ratio 1.5 accepted")
+	}
+}
+
+// TestCatalogue keeps the places that list the built-in sources in step
+// with intel.Builtin: the table in docs/install.md, the example config, and
+// the weekly upstream check (scripts/check-sources.sh).
+func TestCatalogue(t *testing.T) {
+	read := func(p string) string {
+		b, err := os.ReadFile(filepath.Join("..", "..", p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	install, example, check := read("docs/install.md"), read("deploy/warden.example.yaml"), read("scripts/check-sources.sh")
+	floors := map[string]bool{}
+	if i, j := strings.Index(check, `FLOORS="`), strings.LastIndex(check, "\n\"\n"); i >= 0 && j > i {
+		for _, line := range strings.Split(check[i+len(`FLOORS="`):j], "\n") {
+			if f := strings.Fields(line); len(f) > 0 {
+				floors[f[0]] = true
+			}
+		}
+	}
+	if len(floors) == 0 {
+		t.Fatal("no FLOORS table in scripts/check-sources.sh")
+	}
+	builtin := map[string]bool{}
+	for _, b := range Builtin {
+		builtin[b.Name] = true
+		if !strings.Contains(install, "`"+b.Name+"`") {
+			t.Errorf("docs/install.md does not mention built-in list %s", b.Name)
+		}
+		if !strings.Contains(example, b.Name) {
+			t.Errorf("deploy/warden.example.yaml does not mention built-in list %s", b.Name)
+		}
+		if b.KeyEnv == "" && !floors[b.Name] {
+			t.Errorf("scripts/check-sources.sh does not check built-in list %s (no key, so CI can)", b.Name)
+		}
+		if b.KeyEnv != "" && floors[b.Name] {
+			t.Errorf("scripts/check-sources.sh checks %s, which needs a key CI does not have", b.Name)
+		}
+	}
+	for n := range floors {
+		switch {
+		case builtin[n], n == "cdncheck", n == "cisa-kev", n == "first-epss":
+		default:
+			t.Errorf("scripts/check-sources.sh checks %s, which is not a built-in source", n)
+		}
 	}
 }

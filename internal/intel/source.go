@@ -79,6 +79,9 @@ func UpdateSources(ctx context.Context, client *http.Client, srcs []Source, now 
 type ListSource struct {
 	List
 	Dir string
+	// AllowShrink accepts a download the shrink guard (List.MinRatio)
+	// would refuse: the operator checked that the source really shrank.
+	AllowShrink bool
 }
 
 // ListSources wraps lists stored in dir.
@@ -104,7 +107,7 @@ func (s ListSource) Update(ctx context.Context, client *http.Client, now time.Ti
 		return Result{}, err
 	}
 	prev, had := ReadMeta(s.Dir, s.List.Name)
-	n, err := updateOne(ctx, client, s.Dir, s.List, prev, had, now)
+	n, err := updateOne(ctx, client, s.Dir, s.List, prev, had, s.AllowShrink, now)
 	return Result{Count: n, Unit: "prefixes"}, err
 }
 

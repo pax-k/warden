@@ -313,6 +313,29 @@ with `intel.lists` and `intel.confidence`. Built-in lists need no account:
 | `blocklist-de` | addresses fail2ban users reported in the last 48h | 2 |
 | `threatfox` | abuse.ch ThreatFox IP IOCs of the last day (mostly malware C2); **needs your free abuse.ch Auth-Key** in `THREATFOX_AUTH_KEY` | 2 |
 | `abuseipdb` | AbuseIPDB blacklist (abuse confidence ≥ 90); **needs your AbuseIPDB APIv2 key** in `ABUSEIPDB_KEY`; its terms forbid redistributing it, and the free plan allows a few downloads a day (refresh is 24h) | 2 |
+| `cins-army` | CINS Army: addresses attacking Sentinel IPS sensors (about 15k) | 2 |
+| `et-compromised` | Proofpoint Emerging Threats: known compromised hosts | 2 |
+| `greensnow` | GreenSnow: brute force and scanning seen on its sensors | 2 |
+| `tor-exits` | Tor exit relays. **A label, not a listing:** sets `net.anon=tor` only | — |
+
+`cins-army`, `et-compromised` and `greensnow` publish no licence, so warden
+treats them as `no_redistribute`: a feed set made from one is never served to
+bouncers. Check their sites before commercial use.
+
+Each list has a provider (`warden intel lists` shows it), and
+`intel.count` says how many *independent* providers list the address: abuse.ch
+runs both `feodo` and `threatfox`, so an address on both counts once. The rule
+`intel-corroborated` proposes a ban for any traffic from an address that two
+or more providers list. A list you add yourself is its own provider unless you
+set `provider:`.
+
+A Tor exit carries many people's traffic, and an attacker's next attempt comes
+from another exit, so `tor-exits` does not count as a reputation hit and no
+built-in rule acts on it, and ordinary rules still ban a Tor exit that
+attacks (with the usual escalation). It shows in evidence and on the dashboard,
+and your own rules can use it, for example an alert, without a ban, for a
+successful SSH login through Tor: `match: { kind: auth.ok, service: ssh, net.anon: tor }`
+with no `propose`. Any list can be such a label with `anon: <label>`.
 
 Keys are read by `warden intel update` only, from the environment of
 `warden-intel.service`; the daemon never sees them:
@@ -333,12 +356,29 @@ warden intel lists                 # licences, local copies
 warden intel lookup 1.19.0.1       # which lists and warninglists hold an address
 ```
 
-A download is used only if it parses, stays under `max_bytes`, and is not
-suddenly empty; otherwise the previous copy stays. The daemon reloads changed
-lists within five minutes and keeps the last good copy if one fails to load.
-It stops using a list older than `max_age` (default 7 days). Your own lists
-take `name`, `url` (`https://` or `file://`), `format` (`plain` or
-`spamhaus-json`), `confidence`, `refresh` and `licence_note`. A list that
+A download is used only if it parses, stays under `max_bytes`, is not
+suddenly empty, and has at least `min_ratio` (default 0.5) of the previous
+copy's entries; otherwise the previous copy stays. A list that halves overnight
+is more often broken upstream than suddenly clean. Lists that had fewer than
+100 entries are not shrink-checked. If a source really did shrink, accept it
+once with `warden intel update --allow-shrink`, or lower `min_ratio` for that
+list. The daemon reloads changed lists within five minutes and keeps the last
+good copy if one fails to load. It stops using a list older than `max_age`
+(default 7 days).
+
+`warden ctl health` and the dashboard report the lists as `intel`:
+
+- **warn** when a list was never downloaded, its reload failed (the last good
+  copy is still in use), or it is late: not updated for two refresh intervals
+  plus an hour. Downloads are failing or `warden-intel.timer` is not running;
+  see `journalctl -u warden-intel`.
+- **fail** when a configured list is no longer used: older than `max_age`, or
+  it does not load and there is no good copy. Rules that need it (such as
+  `intel-listed-ssh-bruteforce`) have stopped firing for its addresses.
+
+Your own lists take `name`, `url` (`https://` or `file://`), `format` (`plain`
+or `spamhaus-json`), `confidence`, `refresh`, `min_ratio`, `provider` and
+`licence_note`. A list that
 needs an account key takes `key_env` (the environment variable holding the key)
 and `key_header` (the request header it goes in); without the variable set,
 nothing is downloaded. Put the variable in the `warden-intel.service`

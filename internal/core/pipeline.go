@@ -224,6 +224,19 @@ func (p *Pipeline) edgeStats() EdgeStats {
 	return nil
 }
 
+// intelLists returns the enricher that reports IP list states, if any.
+func (p *Pipeline) intelLists() IntelLists {
+	if p == nil {
+		return nil
+	}
+	for _, en := range p.enrichers {
+		if s, ok := en.e.(IntelLists); ok {
+			return s
+		}
+	}
+	return nil
+}
+
 // Benign returns the warninglists addr is on, from every enricher that knows.
 func (p *Pipeline) Benign(addr netip.Addr) string {
 	if p == nil {

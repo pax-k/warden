@@ -29,7 +29,8 @@ Fields available to `match`, `when` and `group_by`: `kind`, `src_ip`, `user`,
 and whatever the parser sets (`service`, `status`, `path`, `method`,
 `ua`, `ua_class`, with GeoIP on `geo.country`, `geo.asn`, `geo.org`,
 `geo.hosting`, `geo.provider`, with the intel enrichers `intel.lists`,
-`intel.confidence`, `intel.benign`, and with `enricher.cdncheck` `cdn.kind`
+`intel.confidence`, `intel.count` (independent providers listing the address),
+`intel.benign`, `net.anon` (`tor` for a Tor exit), and with `enricher.cdncheck` `cdn.kind`
 (`waf`, `cdn`, `cloud`) and `cdn.provider`). Findings sent by EDR or SIEM
 integrations are events of kind `integration.finding` with `title`,
 `severity`, `integration` (the key name) and, when given, `host`, `ref`,

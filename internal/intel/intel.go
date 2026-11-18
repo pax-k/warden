@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -39,6 +40,12 @@ type List struct {
 	Licence    string        `yaml:"licence_note" json:"licence_note"`
 	MaxBytes   int64         `yaml:"max_bytes" json:"max_bytes"` // download size cap
 	MaxAge     time.Duration `yaml:"max_age" json:"max_age"`     // older copies are not used
+	// MinRatio is the shrink guard: a download with fewer than MinRatio
+	// times the previous copy's prefixes is refused (the previous copy
+	// stays), because a list that halves overnight is more often broken
+	// upstream than suddenly clean. 0 means DefaultMinRatio; lists whose
+	// previous copy had fewer than ShrinkMinPrev prefixes are not checked.
+	MinRatio float64 `yaml:"min_ratio" json:"min_ratio,omitempty"`
 	// KeyEnv names an environment variable holding the operator's API key
 	// for a keyed source; it is sent in the KeyHeader request header. The
 	// key never appears in config files, metadata or logs.
@@ -54,42 +61,91 @@ type List struct {
 	// NoRedistribute marks lists whose terms forbid passing them on: a feed
 	// set made from one is never served to other systems (decisions stream).
 	NoRedistribute bool `yaml:"no_redistribute" json:"no_redistribute,omitempty"`
+	// Provider groups lists that come from the same source (abuse.ch runs
+	// both feodo and threatfox): intel.count counts providers, not lists,
+	// so one provider's lists never corroborate each other. Empty means the
+	// list is its own provider.
+	Provider string `yaml:"provider" json:"provider,omitempty"`
+	// Anon, when set, makes the list a label instead of a reputation list:
+	// a hit sets net.anon=<Anon> (e.g. "tor") and is not in intel.lists,
+	// intel.confidence or intel.count. Anonymiser exits carry many people's
+	// traffic; being one is not hostile.
+	Anon string `yaml:"anon" json:"anon,omitempty"`
 }
+
+// ProviderName is the list's provider, or its name when it has none.
+func (l List) ProviderName() string {
+	if l.Provider != "" {
+		return l.Provider
+	}
+	return l.Name
+}
+
+// Shrink guard defaults (List.MinRatio).
+const (
+	DefaultMinRatio = 0.5
+	ShrinkMinPrev   = 100
+)
+
+// ErrShrunk marks a download refused by the shrink guard; `warden intel
+// update --allow-shrink` accepts it once.
+var ErrShrunk = errors.New("list shrank")
 
 // Builtin lists need no account or key. All are off until enabled in the
 // enricher.iplist config.
 var Builtin = []List{
 	{
 		Name: "spamhaus-drop", URL: "https://www.spamhaus.org/drop/drop_v4.json", Format: "spamhaus-json",
-		Refresh: 12 * time.Hour, Confidence: 3,
+		Refresh: 12 * time.Hour, Confidence: 3, Provider: "spamhaus",
 		Licence: "Spamhaus DROP (Don't Route Or Peer): netblocks hijacked or leased by criminals. Free to use; see https://www.spamhaus.org/drop/ and its terms. Fetch at most once an hour.",
 	},
 	{
 		Name: "spamhaus-drop-v6", URL: "https://www.spamhaus.org/drop/drop_v6.json", Format: "spamhaus-json",
-		Refresh: 12 * time.Hour, Confidence: 3,
+		Refresh: 12 * time.Hour, Confidence: 3, Provider: "spamhaus",
 		Licence: "Spamhaus DROP for IPv6; same terms as spamhaus-drop.",
 	},
 	{
 		Name: "feodo", URL: "https://feodotracker.abuse.ch/downloads/ipblocklist.txt", Format: "plain",
-		Refresh: 6 * time.Hour, Confidence: 3,
+		Refresh: 6 * time.Hour, Confidence: 3, Provider: "abuse.ch",
 		Licence: "abuse.ch Feodo Tracker botnet C2 servers, CC0 (https://feodotracker.abuse.ch/blocklist/).",
 	},
 	{
 		Name: "blocklist-de", URL: "https://lists.blocklist.de/lists/all.txt", Format: "plain",
-		Refresh: 6 * time.Hour, Confidence: 2,
+		Refresh: 6 * time.Hour, Confidence: 2, Provider: "blocklist.de",
 		Licence: "blocklist.de: addresses reported by fail2ban users for attacks in the last 48 hours. Free to use (https://www.blocklist.de). Noisier: confidence 2.",
+	},
+	{
+		Name: "cins-army", URL: "https://cinsscore.com/list/ci-badguys.txt", Format: "plain",
+		Refresh: 6 * time.Hour, Confidence: 2, Provider: "cins", NoRedistribute: true,
+		Licence: "CINS Army list (Sentinel IPS / Collective Intelligence Network Security): addresses seen attacking its sensors, about 15k. Free download; no licence is published, so it is not redistributed (https://cinsscore.com).",
+	},
+	{
+		Name: "et-compromised", URL: "https://rules.emergingthreats.net/blockrules/compromised-ips.txt", Format: "plain",
+		Refresh: 12 * time.Hour, Confidence: 2, Provider: "proofpoint-et", NoRedistribute: true,
+		Licence: "Proofpoint Emerging Threats compromised hosts: addresses known to be compromised and attacking. Free download from the ET Open rule server; no separate licence is published for the list, so it is not redistributed (https://rules.emergingthreats.net).",
+	},
+	{
+		Name: "greensnow", URL: "https://blocklist.greensnow.co/greensnow.txt", Format: "plain",
+		Refresh: 6 * time.Hour, Confidence: 2, Provider: "greensnow", NoRedistribute: true,
+		Licence: "GreenSnow: addresses seen brute-forcing or scanning (SSH, FTP, mail, web) on its sensors. Free download; no licence is published, so it is not redistributed (https://greensnow.co).",
+	},
+	// A label, not a reputation list: sets net.anon=tor.
+	{
+		Name: "tor-exits", URL: "https://check.torproject.org/torbulkexitlist", Format: "plain",
+		Refresh: 1 * time.Hour, Confidence: 0, Provider: "tor-project", Anon: "tor",
+		Licence: "Tor Project exit relay addresses (https://check.torproject.org/torbulkexitlist), public data from the Tor Project. Sets net.anon=tor, not intel.lists: a Tor exit carries many people's traffic, and the attacker's next attempt comes from another exit.",
 	},
 	// Keyed: these need the operator's own (free) account key.
 	{
 		Name: "threatfox", URL: "https://threatfox-api.abuse.ch/api/v1/", Format: "threatfox-json",
 		PostBody: `{"query":"get_iocs","days":1}`, KeyEnv: "THREATFOX_AUTH_KEY", KeyHeader: "Auth-Key",
-		Refresh: 6 * time.Hour, Confidence: 2,
+		Refresh: 6 * time.Hour, Confidence: 2, Provider: "abuse.ch",
 		Licence: "abuse.ch ThreatFox IOCs of the last day (IP and IP:port, mostly malware C2), CC0; needs a free abuse.ch Auth-Key in THREATFOX_AUTH_KEY (https://threatfox.abuse.ch).",
 	},
 	{
 		Name: "abuseipdb", URL: "https://api.abuseipdb.com/api/v2/blacklist?confidenceMinimum=90&plaintext", Format: "plain",
 		KeyEnv: "ABUSEIPDB_KEY", KeyHeader: "Key", NoRedistribute: true,
-		Refresh: 24 * time.Hour, Confidence: 2,
+		Refresh: 24 * time.Hour, Confidence: 2, Provider: "abuseipdb",
 		Licence: "AbuseIPDB blacklist (abuse confidence >= 90); needs your AbuseIPDB APIv2 key in ABUSEIPDB_KEY. Its terms forbid redistributing the list; the free plan allows a few downloads a day (https://www.abuseipdb.com).",
 	},
 }
@@ -118,6 +174,12 @@ func (l List) Defaults() List {
 				l.PostBody = b.PostBody
 			}
 			l.NoRedistribute = l.NoRedistribute || b.NoRedistribute
+			if l.Provider == "" {
+				l.Provider = b.Provider
+			}
+			if l.Anon == "" {
+				l.Anon = b.Anon
+			}
 			if l.KeyEnv == "" && l.KeyHeader == "" {
 				l.KeyEnv, l.KeyHeader = b.KeyEnv, b.KeyHeader
 			}
@@ -135,6 +197,9 @@ func (l List) Defaults() List {
 	if l.MaxAge == 0 {
 		l.MaxAge = 7 * 24 * time.Hour
 	}
+	if l.MinRatio == 0 {
+		l.MinRatio = DefaultMinRatio
+	}
 	return l
 }
 
@@ -142,6 +207,7 @@ var (
 	nameRE   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,40}$`)
 	envRE    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	headerRE = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+	labelRE  = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,40}$`)
 )
 
 // Validate checks a list after Defaults.
@@ -155,6 +221,8 @@ func (l List) Validate() error {
 		return fmt.Errorf("intel list %s: url must be http(s):// or file://", l.Name)
 	case l.Confidence < 0 || l.Confidence > 3:
 		return fmt.Errorf("intel list %s: confidence is 0-3", l.Name)
+	case l.MinRatio < 0 || l.MinRatio > 1:
+		return fmt.Errorf("intel list %s: min_ratio is between 0 and 1 (0.01 all but turns the shrink guard off)", l.Name)
 	case !validFormats[l.Format]:
 		return fmt.Errorf("intel list %s: format must be plain, spamhaus-json, threatfox-json, taxii, misp or auto", l.Name)
 	case l.Format == "taxii" && l.PostBody != "":
@@ -167,6 +235,10 @@ func (l List) Validate() error {
 		return fmt.Errorf("intel list %s: key_env must be an environment variable name", l.Name)
 	case l.KeyHeader != "" && !headerRE.MatchString(l.KeyHeader):
 		return fmt.Errorf("intel list %s: key_header must be a header name", l.Name)
+	case l.Provider != "" && !labelRE.MatchString(l.Provider):
+		return fmt.Errorf("intel list %s: provider must be lowercase letters, digits, dots and dashes", l.Name)
+	case l.Anon != "" && !labelRE.MatchString(l.Anon):
+		return fmt.Errorf("intel list %s: anon must be lowercase letters, digits, dots and dashes", l.Name)
 	}
 	return nil
 }
@@ -302,7 +374,7 @@ func Update(ctx context.Context, client *http.Client, dir string, lists []List, 
 	return UpdateSources(ctx, client, ListSources(dir, lists), now, force)
 }
 
-func updateOne(ctx context.Context, client *http.Client, dir string, l List, prev Meta, had bool, now time.Time) (int, error) {
+func updateOne(ctx context.Context, client *http.Client, dir string, l List, prev Meta, had, allowShrink bool, now time.Time) (int, error) {
 	if err := l.Validate(); err != nil {
 		return 0, err
 	}
@@ -325,6 +397,9 @@ func updateOne(ctx context.Context, client *http.Client, dir string, l List, pre
 	}
 	if len(prefixes) == 0 && had && prev.Prefixes > 0 {
 		return 0, fmt.Errorf("%s: download is empty but the last copy had %d entries; keeping it", l.Name, prev.Prefixes)
+	}
+	if ratio := l.MinRatio; !allowShrink && had && prev.Prefixes >= ShrinkMinPrev && ratio > 0 && float64(len(prefixes)) < ratio*float64(prev.Prefixes) {
+		return 0, fmt.Errorf("%s: %w from %d to %d prefixes (below min_ratio %.2f); keeping the last copy. If the source really shrank, run `warden intel update --allow-shrink` once, or lower min_ratio", l.Name, ErrShrunk, prev.Prefixes, len(prefixes), ratio)
 	}
 	var content bytes.Buffer
 	for _, p := range prefixes {
@@ -423,25 +498,55 @@ type loaded struct {
 
 // Hit is a lookup result.
 type Hit struct {
-	Lists      []string // sorted names
-	Confidence int      // highest of the lists hit
+	Lists      []string // reputation lists, sorted names
+	Confidence int      // highest of those lists
+	// Count is how many independent providers list the address: lists of
+	// one provider (feodo and threatfox, both abuse.ch) count once.
+	Count int
+	// Anon holds the labels of anonymiser lists (List.Anon, e.g. "tor")
+	// the address is on, sorted; they are not part of Lists or Count.
+	Anon []string
 }
 
-// Lookup reports which lists contain addr.
+// Lookup reports which lists contain addr. ok is true when any list,
+// reputation or anonymiser, does.
 func (s *Set) Lookup(addr netip.Addr) (Hit, bool) {
 	var h Hit
 	if s == nil {
 		return h, false
 	}
 	addr = addr.Unmap()
+	var providers map[string]bool
 	for _, l := range s.lists {
-		if l.set.Contains(addr) {
-			h.Lists = append(h.Lists, l.Name)
-			h.Confidence = max(h.Confidence, l.Confidence)
+		if !l.set.Contains(addr) {
+			continue
 		}
+		if l.Anon != "" {
+			if !slices.Contains(h.Anon, l.Anon) {
+				h.Anon = append(h.Anon, l.Anon)
+			}
+			continue
+		}
+		h.Lists = append(h.Lists, l.Name)
+		h.Confidence = max(h.Confidence, l.Confidence)
+		if providers == nil {
+			providers = map[string]bool{}
+		}
+		providers[l.ProviderName()] = true
 	}
-	return h, len(h.Lists) > 0
+	h.Count = len(providers)
+	sort.Strings(h.Anon)
+	return h, len(h.Lists) > 0 || len(h.Anon) > 0
 }
+
+// List states in ListStatus.
+const (
+	StateOK      = "ok"      // in use
+	StateMissing = "missing" // never downloaded
+	StateExpired = "expired" // older than max_age: not used
+	StateBroken  = "broken"  // does not load, and there is no last good copy
+	StateKept    = "kept"    // reload failed; the last good copy is still in use
+)
 
 // ListStatus describes one loaded (or missing) list.
 type ListStatus struct {
@@ -449,6 +554,9 @@ type ListStatus struct {
 	Prefixes int
 	Updated  time.Time
 	Problem  string // empty when in use
+	State    string // StateOK, StateMissing, …
+	Refresh  time.Duration
+	MaxAge   time.Duration
 }
 
 // Status lists every configured list and whether it is in use.
@@ -458,7 +566,7 @@ func (s *Set) Status() []ListStatus {
 	}
 	out := make([]ListStatus, 0, len(s.lists))
 	for _, l := range s.lists {
-		out = append(out, ListStatus{Name: l.Name, Prefixes: l.meta.Prefixes, Updated: l.meta.Updated})
+		out = append(out, ListStatus{Name: l.Name, Prefixes: l.meta.Prefixes, Updated: l.meta.Updated, State: StateOK, Refresh: l.Refresh, MaxAge: l.MaxAge})
 	}
 	return out
 }
@@ -473,14 +581,15 @@ func Load(dir string, lists []List, now time.Time, prev *Set) (*Set, []ListStatu
 	for _, l := range lists {
 		l = l.Defaults()
 		lp, _ := Paths(dir, l.Name)
-		st := ListStatus{Name: l.Name}
+		st := ListStatus{Name: l.Name, State: StateOK, Refresh: l.Refresh, MaxAge: l.MaxAge}
 		meta, ok := ReadMeta(dir, l.Name)
 		fi, err := os.Stat(lp)
 		switch {
 		case !ok || err != nil:
-			st.Problem = "not downloaded yet; run `warden intel update`"
+			st.Problem, st.State = "not downloaded yet; run `warden intel update`", StateMissing
 		case now.Sub(meta.Updated) > l.MaxAge:
-			st.Problem = fmt.Sprintf("last updated %s, older than max_age %s; not used", meta.Updated.Format(time.RFC3339), l.MaxAge)
+			st.Problem, st.State = fmt.Sprintf("last updated %s, older than max_age %s; not used", meta.Updated.Format(time.RFC3339), l.MaxAge), StateExpired
+			st.Updated = meta.Updated
 		}
 		if st.Problem != "" {
 			status = append(status, st)
@@ -498,9 +607,10 @@ func Load(dir string, lists []List, now time.Time, prev *Set) (*Set, []ListStatu
 			errs = append(errs, fmt.Errorf("%s: %w", l.Name, err))
 			if old := prev.find(l.Name); old != nil {
 				s.lists = append(s.lists, *old)
-				st.Problem = "reload failed, keeping the last good copy: " + err.Error()
+				st.Problem, st.State = "reload failed, keeping the last good copy: "+err.Error(), StateKept
+				st.Prefixes, st.Updated = old.meta.Prefixes, old.meta.Updated
 			} else {
-				st.Problem = "does not load: " + err.Error()
+				st.Problem, st.State = "does not load: "+err.Error(), StateBroken
 			}
 			status = append(status, st)
 			continue

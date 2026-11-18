@@ -31,23 +31,27 @@ interface Enrichment {
   lists: string[];
   listConfidence: number;
   benign: string[];
+  anon: string[];
 }
 
 function enrichment(events: Event[]): Enrichment {
-  const out: Enrichment = { lists: [], listConfidence: 0, benign: [] };
+  const out: Enrichment = { lists: [], listConfidence: 0, benign: [], anon: [] };
   const lists = new Set<string>();
   const benign = new Set<string>();
+  const anon = new Set<string>();
   for (const e of events) {
     const f = e.fields ?? {};
     if (f["geo.hosting"] === "true" && !out.hosting) out.hosting = f["geo.provider"] || "hosting network";
     if (f["cdn.kind"] && !out.edge) out.edge = { kind: f["cdn.kind"], provider: f["cdn.provider"] ?? "" };
     for (const l of (f["intel.lists"] ?? "").split(",")) if (l) lists.add(l);
     for (const l of (f["intel.benign"] ?? "").split(",")) if (l) benign.add(l);
+    for (const l of (f["net.anon"] ?? "").split(",")) if (l) anon.add(l);
     const c = Number(f["intel.confidence"]);
     if (c > out.listConfidence) out.listConfidence = c;
   }
   out.lists = [...lists].sort();
   out.benign = [...benign].sort();
+  out.anon = [...anon].sort();
   return out;
 }
 
@@ -86,6 +90,16 @@ function EnrichmentBadges({ en }: { en: Enrichment }) {
         >
           <span>
             <Badge className="border-destructive/40 bg-destructive/10 text-destructive">listed: {l}</Badge>
+          </span>
+        </Hint>
+      ))}
+      {en.anon.map((l) => (
+        <Hint
+          key={l}
+          text={`An anonymiser exit (net.anon=${l}): it carries other people's traffic, the real client is unknown, and the next attempt may come from another exit.`}
+        >
+          <span>
+            <Badge className="border-warn/40 bg-warn/10 text-warn">{l} exit</Badge>
           </span>
         </Hint>
       ))}

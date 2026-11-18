@@ -95,12 +95,17 @@ type NetworkFacts struct {
 	// Edge is "kind:provider" when the source is a CDN, WAF or cloud range
 	// (enricher.cdncheck), e.g. "waf:cloudflare".
 	Edge string `json:"edge,omitempty"`
+	// Anon names anonymiser networks the source exits from ("tor"), from
+	// enricher.iplist lists with an anon label: the real client is unknown
+	// and its next attempt may come from another exit.
+	Anon []string `json:"anon,omitempty"`
 }
 
 // IntelFacts come from the reputation and warninglist enrichers' fields.
 type IntelFacts struct {
 	Lists      []string `json:"lists,omitempty"`      // reputation lists the address is on
 	Confidence int      `json:"confidence,omitempty"` // highest confidence of those lists (0-3)
+	Count      int      `json:"count,omitempty"`      // most independent providers listing it at once (intel.count)
 	Benign     []string `json:"benign,omitempty"`     // warninglists: CDN, crawler or research scanner
 }
 
@@ -239,8 +244,8 @@ func Build(ctx context.Context, st Store, inc *model.Incident, now time.Time, pr
 		status                       = map[string]int{}
 		first, last, failSeen, okAft time.Time
 		net                          NetworkFacts
-		lists, benign                = map[string]bool{}, map[string]bool{}
-		intelConf                    int
+		lists, benign, anon          = map[string]bool{}, map[string]bool{}, map[string]bool{}
+		intelConf, intelCount        int
 		truncated                    bool
 	)
 	// Order matters for "success after failures": collect, then sort by time.
@@ -305,6 +310,14 @@ func Build(ctx context.Context, st Store, inc *model.Incident, now time.Time, pr
 		if c, err := strconv.Atoi(e.Fields["intel.confidence"]); err == nil {
 			intelConf = max(intelConf, c)
 		}
+		if c, err := strconv.Atoi(e.Fields["intel.count"]); err == nil {
+			intelCount = max(intelCount, c)
+		}
+		for a := range strings.SplitSeq(e.Fields["net.anon"], ",") {
+			if a != "" {
+				anon[a] = true
+			}
+		}
 		return true
 	})
 	if err != nil {
@@ -350,11 +363,14 @@ func Build(ctx context.Context, st Store, inc *model.Incident, now time.Time, pr
 		}
 	}
 	ev.Source = src
-	if net != (NetworkFacts{}) {
+	if len(anon) > 0 {
+		net.Anon = sorted(anon)
+	}
+	if net.Country != "" || net.ASN != "" || net.Org != "" || net.Hosting || net.Provider != "" || net.Edge != "" || len(net.Anon) > 0 {
 		ev.Network = &net
 	}
 	if len(lists) > 0 || len(benign) > 0 {
-		ev.Intel = &IntelFacts{Lists: sorted(lists), Confidence: intelConf, Benign: sorted(benign)}
+		ev.Intel = &IntelFacts{Lists: sorted(lists), Confidence: intelConf, Count: intelCount, Benign: sorted(benign)}
 		if len(ev.Intel.Lists) == 0 {
 			ev.Intel.Lists = nil
 		}

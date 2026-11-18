@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -45,8 +46,9 @@ func intelConfig(load func() (*config.Config, error)) (dir string, lists []intel
 
 // intelSources asks every configured module that implements intel.Provider
 // for the datasets `warden intel update` keeps current. dir, when set,
-// overrides where IP lists are written.
-func intelSources(load func() (*config.Config, error), dir string) ([]intel.Source, error) {
+// overrides where IP lists are written; allowShrink accepts lists the shrink
+// guard would refuse (intel.ListSource.AllowShrink).
+func intelSources(load func() (*config.Config, error), dir string, allowShrink bool) ([]intel.Source, error) {
 	cfg, err := load()
 	if err != nil {
 		return nil, err
@@ -66,8 +68,11 @@ func intelSources(load func() (*config.Config, error), dir string) ([]intel.Sour
 			return nil, fmt.Errorf("%s: %w", s.Module, err)
 		}
 		for _, src := range srcs {
-			if ls, ok := src.(intel.ListSource); ok && dir != "" {
-				ls.Dir = dir
+			if ls, ok := src.(intel.ListSource); ok {
+				if dir != "" {
+					ls.Dir = dir
+				}
+				ls.AllowShrink = allowShrink
 				src = ls
 			}
 			out = append(out, src)
@@ -78,18 +83,19 @@ func intelSources(load func() (*config.Config, error), dir string) ([]intel.Sour
 
 func intelCmd(load func() (*config.Config, error)) *cobra.Command {
 	var dir string
-	var force bool
+	var force, allowShrink bool
 	update := &cobra.Command{
 		Use:   "update",
 		Short: "Download the intel data the configured enrichers use (IP lists and more)",
 		Long: `Downloads every dataset the configured enrichers need (today the lists in
 enricher.iplist) whose refresh interval has passed (all of them with --force).
-Each is checked (it parses, stays under its size cap, and is not suddenly
-empty) and replaces the local copy atomically. A failed download keeps the
+Each is checked (it parses, stays under its size cap, is not suddenly empty,
+and has not shrunk below min_ratio of the last copy) and replaces the local
+copy atomically. A failed download keeps the
 previous copy. A running daemon picks new copies up within a few minutes. Run
 it hourly, e.g. with deploy/systemd/warden-intel.timer.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			srcs, err := intelSources(load, dir)
+			srcs, err := intelSources(load, dir, allowShrink)
 			if err != nil {
 				return err
 			}
@@ -115,6 +121,7 @@ it hourly, e.g. with deploy/systemd/warden-intel.timer.`,
 		},
 	}
 	update.Flags().StringVar(&dir, "dir", "", "directory to write to (default: from config)")
+	update.Flags().BoolVar(&allowShrink, "allow-shrink", false, "accept lists that shrank below their min_ratio (after checking the source really shrank)")
 	update.Flags().BoolVar(&force, "force", false, "download every list, even if it is fresh")
 
 	lists := &cobra.Command{
@@ -139,16 +146,20 @@ it hourly, e.g. with deploy/systemd/warden-intel.timer.`,
 				}
 			}
 			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			fmt.Fprintln(tw, "LIST\tENABLED\tCONFIDENCE\tLOCAL COPY\tLICENCE")
+			fmt.Fprintln(tw, "LIST\tENABLED\tCONFIDENCE\tPROVIDER\tLOCAL COPY\tLICENCE")
 			for _, l := range all {
 				l = l.Defaults()
 				local := "none"
 				if m, ok := intel.ReadMeta(dir, l.Name); ok {
 					local = fmt.Sprintf("%d prefixes, %s", m.Prefixes, m.Updated.Local().Format("2006-01-02 15:04"))
 				}
-				fmt.Fprintf(tw, "%s\t%v\t%d\t%s\t%s\n", l.Name, on[l.Name], l.Confidence, local, l.Licence)
+				conf := strconv.Itoa(l.Confidence)
+				if l.Anon != "" {
+					conf = "label net.anon=" + l.Anon
+				}
+				fmt.Fprintf(tw, "%s\t%v\t%s\t%s\t%s\t%s\n", l.Name, on[l.Name], conf, l.ProviderName(), local, l.Licence)
 			}
-			srcs, err := intelSources(load, "")
+			srcs, err := intelSources(load, "", false)
 			if err != nil {
 				return err
 			}
@@ -213,7 +224,12 @@ it hourly, e.g. with deploy/systemd/warden-intel.timer.`,
 				}
 				var parts []string
 				if hit, ok := set.Lookup(addr); ok {
-					parts = append(parts, fmt.Sprintf("listed: %s (confidence %d)", strings.Join(hit.Lists, ","), hit.Confidence))
+					if len(hit.Lists) > 0 {
+						parts = append(parts, fmt.Sprintf("listed: %s (confidence %d, %d independent)", strings.Join(hit.Lists, ","), hit.Confidence, hit.Count))
+					}
+					if len(hit.Anon) > 0 {
+						parts = append(parts, "anonymiser: "+strings.Join(hit.Anon, ","))
+					}
 				}
 				if b := wl.Benign(addr); len(b) > 0 {
 					parts = append(parts, "benign: "+strings.Join(b, ","))
