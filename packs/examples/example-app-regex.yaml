@@ -1,0 +1,78 @@
+# Example rule pack for an application's own login log, read with
+# parser.regex.
+#
+# parser.regex matches each line against named-capture patterns. Captures
+# named src_ip, user and time fill those event fields; any other capture
+# becomes a field. The first pattern that matches wins. Use the same patterns
+# in warden.yaml:
+#
+#   sources:
+#     - {name: myapp, module: source.file, tag: myapp, config: {paths: [/var/log/myapp/auth.log]}}
+#   parsers:
+#     - name: myapp
+#       module: parser.regex
+#       config: <the parser.config block below>
+#
+# Anchor each pattern (^…$) and keep src_ip in a fixed position, so text an
+# attacker controls (a user name) cannot move it: the sixth sample line below
+# tries to, and matches no pattern.
+pack:
+  id: example-app-regex
+  version: 1
+  description: Example - password guessing against an application's login (parser.regex)
+  mode: monitor
+
+threshold:
+  - id: example-app-login-guessing
+    description: Many failed logins to myapp from one address
+    match: { kind: auth.fail, service: myapp }
+    group_by: src_ip
+    count: 5
+    window: 10m
+    severity: high
+    propose: { kind: block_ip }
+    labels: { confidence: 2, spoofable: 0, attack: [T1110.001], attack_version: v19 }
+
+tests:
+  - name: guessing
+    log_type: myapp
+    parser:
+      module: parser.regex
+      config:
+        tags: [myapp]
+        patterns:
+          - name: failed
+            match: '^(?P<time>\S+) WARN login failed user="(?P<user>[^"]*)" ip=(?P<src_ip>[0-9a-fA-F.:]+)$'
+            kind: auth.fail
+            fields: { service: myapp }
+          - name: ok
+            match: '^(?P<time>\S+) INFO login ok user="(?P<user>[^"]*)" ip=(?P<src_ip>[0-9a-fA-F.:]+)$'
+            kind: auth.ok
+            fields: { service: myapp }
+    log: |
+      2026-11-19T10:00:01Z WARN login failed user="admin" ip=203.0.113.7
+      2026-11-19T10:00:02Z WARN login failed user="admin" ip=203.0.113.7
+      2026-11-19T10:00:03Z WARN login failed user="root" ip=203.0.113.7
+      2026-11-19T10:00:04Z WARN login failed user="test" ip=203.0.113.7
+      2026-11-19T10:00:05Z WARN login failed user="guest" ip=203.0.113.7
+      2026-11-19T10:00:06Z WARN login failed user="x\" ip=198.51.100.1" ip=203.0.113.7
+      2026-11-19T10:00:07Z INFO login ok user="alice" ip=198.51.100.20
+    expect:
+      rules: { example-app-login-guessing: 1 }
+      incidents: 1
+      keys: ["src_ip:203.0.113.7"]
+
+  - name: a user who mistyped once
+    log_type: myapp
+    parser:
+      module: parser.regex
+      config:
+        tags: [myapp]
+        patterns:
+          - match: '^(?P<time>\S+) WARN login failed user="(?P<user>[^"]*)" ip=(?P<src_ip>[0-9a-fA-F.:]+)$'
+            kind: auth.fail
+            fields: { service: myapp }
+    log: |
+      2026-11-19T10:00:01Z WARN login failed user="alice" ip=198.51.100.20
+    expect:
+      rules: {}
