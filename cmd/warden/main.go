@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -111,6 +112,11 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 			defer cancel()
 
 			if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
+				return err
+			}
+			// Created up front so the intel and geoip units can hide it
+			// (InaccessiblePaths ignores a path that does not exist yet).
+			if err := os.MkdirAll(filepath.Join(cfg.DataDir, "rules.d"), 0o750); err != nil {
 				return err
 			}
 			st, err := store.Open(filepath.Join(cfg.DataDir, "warden.db"), store.Options{})
@@ -253,9 +259,19 @@ func enforcerCmd(load func() (*config.Config, error)) *cobra.Command {
 			}
 			local.SetFeedCaps(enforcer.FeedCaps(cfg.Enforcer.Feeds))
 			go local.Run(ctx) // expires feed sets even if the daemon is gone
-			ln, err := enforcer.Listen(cfg.Enforcer.Socket, cfg.Enforcer.SocketGroup)
+			ln, err := enforcer.ListenPrivileged(cfg.Enforcer.Socket, cfg.Enforcer.SocketGroup)
 			if err != nil {
 				return err
+			}
+			uids, ok := enforcer.DefaultAllowedUIDs(cfg.Enforcer.AllowedUIDs, user.Lookup)
+			switch {
+			case len(cfg.Enforcer.AllowedUIDs) > 0:
+				log.Info("accepting root and allowed_uids", "uids", uids)
+			case ok:
+				log.Info("accepting root and the daemon user", "user", enforcer.DefaultDaemonUser, "uids", uids)
+			default:
+				log.Warn("no allowed_uids and no daemon user; any member of the socket group can call the enforcer",
+					"user", enforcer.DefaultDaemonUser, "group", cfg.Enforcer.SocketGroup)
 			}
 			// SIGHUP reloads never_touch and max_ttl (actuators need a restart).
 			hup := make(chan os.Signal, 1)
@@ -272,7 +288,7 @@ func enforcerCmd(load func() (*config.Config, error)) *cobra.Command {
 				}
 			}()
 			log.Info("enforcer listening", "socket", cfg.Enforcer.Socket)
-			return (&enforcer.Server{Local: local, Log: log, AllowedUIDs: cfg.Enforcer.AllowedUIDs}).Serve(ctx, ln)
+			return (&enforcer.Server{Local: local, Log: log, AllowedUIDs: uids}).Serve(ctx, ln)
 		},
 	}
 }

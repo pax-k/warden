@@ -36,6 +36,14 @@ RestrictNamespaces=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 ReadWritePaths=/run/warden
+RestrictSUIDSGID=yes
+ProtectKernelLogs=yes
+ProtectProc=invisible
+UMask=0077
+# A request can decode to far more memory than its size; bound the damage a
+# misbehaving peer can do to a root process.
+MemoryMax=512M
+TasksMax=64
 
 [Install]
 WantedBy=multi-user.target

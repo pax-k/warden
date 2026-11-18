@@ -126,7 +126,7 @@ policy:
 enforcer:
   socket: /run/warden/enforcer.sock
   socket_group: warden         # daemon user's group; socket is 0660
-  allowed_uids: []             # optionally restrict by peer uid (SO_PEERCRED) in addition to the group
+  allowed_uids: []             # peer uids (SO_PEERCRED) allowed besides root; empty = the `warden` user's uid
   embedded: false              # true runs it in-process (development only)
   on_unreachable: queue        # queue (retry automatic actions until queue_timeout) | drop
   queue_size: 100
