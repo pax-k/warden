@@ -32,7 +32,9 @@ Templates for the plan doc, strategy cards and issue bodies are in
   for temp files (zsh noclobber). `$MAIN` is the main checkout's root
   (`git rev-parse --path-format=absolute --git-common-dir`, minus `/.git`).
 - **Facts carry a source and a date.** A code fact has a `file:line` checked
-  on `origin/main`. An outside fact (licence, terms, API version, URL, data
+  on `origin/main`, or the command that measured it and its output
+  (`go list -deps ./internal/core | grep modules/` → nothing, YYYY-MM-DD).
+  Prefer a measurement to what a doc claims. An outside fact (licence, terms, API version, URL, data
   format) has a link and "checked YYYY-MM-DD". The blueprint's "external
   facts rechecked" gate compares against these later.
 - **The invariants are a filter, not a weight.** A strategy that breaks one
@@ -54,6 +56,11 @@ Restate the requirement in one sentence. Then look for it before planning it:
 - the "Out of scope" sections of plans and briefs, and "Not in vX.Y" lists;
 - open and closed issues: `gh issue list --state all --search "<keywords>" --limit 50`.
 
+Also name the open phases that will change the same area, from any plan or
+brief (a phase that removes the code this would check, or adds what this
+would build on). Each one goes into the framing as a dependency, an
+allowlist entry, or a reason to wait.
+
 Outcomes:
 - **Already planned:** say which phase and plan section. Offer to amend that
   section instead (tier "extend", stage 7 edits it). Stop if the user only
@@ -72,17 +79,26 @@ Pick one tier and say why in one line:
 | **extend** | Fits an existing plan's area | New or amended sections in that `*-plan.md`, its prefix letter |
 | **new** | A new area | A new `docs/<topic>-plan.md` with a new prefix letter |
 
-For **small**, the strategies in stage 4 are three short bullets each, the
-critique in stage 5 is skipped, and stage 7 writes only the issue.
+For **small**:
+- stage 2 runs directly, without agents: a few greps and measurements;
+- the strategies in stage 4 are three short bullets each, plus the
+  comparison table;
+- the critique in stage 5 is skipped;
+- stage 7 writes only the issue. It has no phase ID: title it with the
+  CLAUDE.md prefix for the work (`ci:`, `fix:`, `docs:`, `web:`) and what
+  it does, e.g. `ci: import-boundary test (internal/archtest)`.
 
 ## 2. Research
 
-Run three read-only `Explore` agents in parallel. Give each the one-sentence
+For tiers "extend" and "new", run three read-only `Explore` agents in
+parallel (small tier: see stage 1). Give each the one-sentence
 requirement and ask for findings as `fact | source | date or file:line`:
 
 - **Code:** what warden has today that this touches, the way the briefs'
   "Code facts" sections do: types, modules, config keys, store tables,
   metrics, the seams and hardcoded parts, with `file:line` on `origin/main`.
+  Measure where a command can answer it (`go list -deps`, a replay, a grep
+  count) and give the command with its output.
 - **Docs:** ADRs that bind it (and their status), the extensibility map's
   planned seams and "Keep hardcoded", failure-modes.md, phases in other
   plans that share files or groundwork, open questions already written down.

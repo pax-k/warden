@@ -60,8 +60,8 @@ off by default.>
 ## What warden has today
 
 <Facts from research, one bullet each, with `file:line` checked on
-origin/main (<short sha>, YYYY-MM-DD). Outside facts with link and
-"checked YYYY-MM-DD".>
+origin/main (<short sha>, YYYY-MM-DD), or the command that measured it and
+its output. Outside facts with link and "checked YYYY-MM-DD".>
 
 ## <X>1: <phase name>
 
@@ -121,7 +121,9 @@ licence recheck, or "none">.
 Plan: `docs/<topic>-plan.md#<anchor>` (branch `docs/<topic>` until it merges).
 ```
 
-For the **small** tier, add after the checklist:
+For the **small** tier, the title is `<prefix>: <what it does>` with a
+CLAUDE.md prefix (`ci:`, `fix:`, `docs:`, `web:`), not a phase ID. Add after
+the checklist:
 
 ```markdown
 Approach: <the chosen strategy in two sentences>. Not chosen: <A> (<why>),
