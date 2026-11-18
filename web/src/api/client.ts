@@ -5,6 +5,7 @@ import type {
   BacktestSummary,
   ConfigView,
   EventsPage,
+  EvidenceView,
   FeedStatus,
   Findings,
   GeoInfo,
@@ -99,6 +100,7 @@ export const api = {
   incidents: (f: { key?: string; state?: string; min_severity?: string; since?: string; limit?: number }) =>
     get<Incident[]>("/v1/incidents", f),
   incident: (id: string) => get<Incident>(`/v1/incidents/${encodeURIComponent(id)}`),
+  evidence: (id: string) => get<EvidenceView>(`/v1/incidents/${encodeURIComponent(id)}/evidence`),
   actions: (f: { status?: string; target?: string; incident?: string; limit?: number }) =>
     get<ActionRow[]>("/v1/actions", f),
   action: (id: string) => get<ActionRow>(`/v1/actions/${encodeURIComponent(id)}`),

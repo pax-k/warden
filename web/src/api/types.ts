@@ -7,6 +7,7 @@
 // RFC3339 strings; severities are names.
 
 import type { AuditSummary, Rate, WatchStatus } from "./gen/core";
+import type { Evidence } from "./gen/evidence";
 import type { Action, Event, Finding, Incident, Receipt, Severity } from "./gen/model";
 import type { ActionRow, Bucket, SourceStat } from "./gen/store";
 
@@ -24,11 +25,20 @@ export type {
 } from "./gen/core";
 export type { Outcome as SimOutcome, Result as SimResult } from "./gen/drafts";
 export type {
+  Evidence,
+  HistoryFacts,
+  IncidentFacts,
+  IntelFacts,
+  NetworkFacts,
+  SourceFacts,
+} from "./gen/evidence";
+export type {
   Action,
   Assessment,
   Event,
   Finding,
   Incident,
+  Labels,
   Proposal,
   Receipt,
   Severity,
@@ -60,6 +70,15 @@ export interface Findings {
   previous_run_id?: string;
   added?: Finding[];
   resolved?: Finding[];
+}
+
+/** GET /v1/incidents/{id}/evidence (ctl.EvidenceView). */
+export interface EvidenceView {
+  evidence: Evidence;
+  /** Identifies these facts; the analyst skips an incident whose hash is unchanged. */
+  hash: string;
+  /** Hash of the evidence the current assessment was made on, if any. */
+  assessed_hash?: string;
 }
 
 export interface EventsPage {

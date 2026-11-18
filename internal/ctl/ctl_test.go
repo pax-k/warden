@@ -154,6 +154,16 @@ func TestAPI(t *testing.T) {
 			t.Fatal("10.0.0.5 is in never_touch and should be reported as protected")
 		}
 
+		var evv ctl.EvidenceView
+		if code := get(t, srv, "/v1/incidents/"+ip.Incidents[0].ID+"/evidence", &evv); code != 200 || evv.Hash == "" ||
+			evv.Evidence == nil || evv.Evidence.Source == nil || evv.Evidence.Source.FailedLogins == "" ||
+			len(evv.Evidence.Incident.Rules) == 0 {
+			t.Fatalf("evidence: %d %+v", code, evv)
+		}
+		if code := get(t, srv, "/v1/incidents/nope/evidence", nil); code != 404 {
+			t.Fatalf("evidence for a missing incident = %d, want 404", code)
+		}
+
 		var row store.ActionRow
 		if code := get(t, srv, "/v1/actions/"+ip.Actions[0].ID, &row); code != 200 || row.ID != ip.Actions[0].ID {
 			t.Fatalf("action by id: %d", code)

@@ -49,6 +49,10 @@ export const useIncidents = (f: Parameters<typeof api.incidents>[0]) =>
 export const useIncident = (id: string) =>
   useQuery({ queryKey: ["incident", id], queryFn: () => api.incident(id) });
 
+/** The code-computed evidence the analyst judges (built on request, never stored). */
+export const useEvidence = (id: string) =>
+  useQuery({ queryKey: ["incident", id, "evidence"], queryFn: () => api.evidence(id) });
+
 export const useActions = (f: Parameters<typeof api.actions>[0]) =>
   useQuery({ queryKey: ["actions", f], queryFn: () => api.actions(f), placeholderData: keepPreviousData });
 
