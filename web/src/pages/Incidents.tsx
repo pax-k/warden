@@ -24,7 +24,7 @@ import {
   StatusBadge,
   TimeAgo,
 } from "../components/kit";
-import { clockTime, fullTime, ipFromKey, severityRank } from "../lib/format";
+import { clockTime, dayClock, fullTime, ipFromKey, severityRank } from "../lib/format";
 
 export interface IncidentSearch {
   state?: string;
@@ -301,7 +301,7 @@ export function EventLines({ events, cited }: { events: Event[]; cited?: Set<str
           )}
         >
           <time className="tnum mono text-faint" title={fullTime(e.time)}>
-            {e.time.slice(5, 10)} {clockTime(e.time)}
+            {dayClock(e.time)}
           </time>
           <span className="mono truncate">{e.kind}</span>
           <span className="mono break-all whitespace-pre-wrap text-muted-foreground">{e.raw}</span>

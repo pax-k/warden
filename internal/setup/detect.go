@@ -44,6 +44,8 @@ var privateRanges = []Seed{
 	{netip.MustParsePrefix("10.0.0.0/8"), "private network (RFC 1918)"},
 	{netip.MustParsePrefix("172.16.0.0/12"), "private network (RFC 1918)"},
 	{netip.MustParsePrefix("192.168.0.0/16"), "private network (RFC 1918)"},
+	{netip.MustParsePrefix("100.64.0.0/10"), "shared address space (CGNAT, Tailscale)"},
+	{netip.MustParsePrefix("fc00::/7"), "private network (IPv6 ULA, includes the v6 metadata service)"},
 	{netip.MustParsePrefix("169.254.169.254/32"), "cloud metadata service"},
 }
 

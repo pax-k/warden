@@ -20,7 +20,7 @@ export function System() {
     <div className="mx-auto flex max-w-[1300px] flex-col gap-3">
       <PageHeader
         title="System"
-        sub="What is loaded and how it is configured. Read-only: change the config file and restart to alter it."
+        sub="What is loaded and how it is configured. Policy reloads with systemctl reload warden; other settings need a restart. Pack and feed modes are changed on the Rules page."
       />
       {dropped.length > 0 && (
         <div role="alert" className="rounded-xl bg-warn/10 px-4 py-3 text-[#f5d77a]">
@@ -215,6 +215,7 @@ function ruleConditions(r: PolicyRule): string[] {
   if (r.spoofable) out.push(`spoofable ${r.spoofable}`);
   if (r.attack) out.push(`attack ${r.attack}`);
   if (r.edge) out.push(`edge ${r.edge}`);
+  if (r.kev !== undefined) out.push(r.kev ? "known exploited CVE" : "no known exploited CVE");
   return out;
 }
 

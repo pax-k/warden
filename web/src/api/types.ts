@@ -144,6 +144,8 @@ export interface PolicyRule {
   attack?: string;
   /** Glob over the target's CDN/WAF edge, "kind:provider". */
   edge?: string;
+  /** Labels name a CVE that CISA lists as known exploited (true) or none that is (false). */
+  kev?: boolean;
   decide: string;
 }
 

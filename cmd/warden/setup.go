@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/core"
 	"github.com/pax-k/warden/internal/ctl"
 	"github.com/pax-k/warden/internal/setup"
@@ -76,7 +77,7 @@ Every flag has an environment variable, for unattended installs:
 			var token string
 			if web {
 				t := setup.NewToken()
-				added, err := setup.SetEnv(sys, envFile, "WARDEN_WEB_TOKEN", t)
+				added, err := setup.SetEnv(sys, envFile, config.DefaultWebTokenEnv, t)
 				if err != nil {
 					return err
 				}

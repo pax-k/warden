@@ -81,7 +81,7 @@ func newWebServer(cfg *config.Config, api http.Handler, log *slog.Logger, token 
 		return nil, fmt.Errorf("web.listen is set but $%s is empty: put a long random login token there (e.g. `openssl rand -hex 24`)", cfg.Web.TokenEnv)
 	}
 	return web.New(web.Options{
-		Listen: cfg.Web.Listen, Token: token, AllowRemote: cfg.Web.AllowRemote, Hosts: cfg.Web.Hosts,
+		Listen: cfg.Web.Listen, Token: token, TokenEnv: cfg.Web.TokenEnv, AllowRemote: cfg.Web.AllowRemote, Hosts: cfg.Web.Hosts,
 		API: api, Log: log.With("component", "web"),
 	})
 }

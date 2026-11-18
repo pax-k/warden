@@ -92,25 +92,30 @@ sshd idents (add `sshd-auth` for OpenSSH 10,
 ### Defaults that are wrong or mislead today
 
 - `policy.max_ttl` above 30d silently becomes **7d**, while the enforcer clamps
-  the same value to 30d. It should clamp to 30d or be rejected ✔
+  the same value to 30d ✔ **Fixed:** capped at 30d, as docs/policy.md says
   ([policy.go:86](../internal/policy/policy.go)).
 - Setting `policy.escalation` for any kind drops the built-in `block_ip`
   ladder, because the defaults apply only when the whole map is nil ✔
-  ([policy.go:89](../internal/policy/policy.go)). Merge per kind.
+  ([policy.go:89](../internal/policy/policy.go)). **Fixed:** defaults apply
+  per kind; `block_ip: []` turns escalation off.
 - `rate_limit.max_actions: 0` cannot mean "none", because 0 becomes 60
   ([policy.go:80](../internal/policy/policy.go)).
 - A built-in intel list cannot be set to confidence 0, because 0 reads as
   unset ([intel.go:167](../internal/intel/intel.go)).
 - The comment `daily_token_budget … 0 = no cap` is wrong: 0 becomes 2M ✔
   ([warden.example.yaml:188](../deploy/warden.example.yaml), [config.go](../internal/config/config.go)).
+  **Fixed:** the comments now say a negative value means no cap, which is
+  what the code does.
 - The default `rule:*` → `auto` rule has no confidence floor ✔
   ([render.go:147](../internal/setup/render.go), example.yaml:114). With
-  enforce on, `http-4xx-flood` (confidence 1) auto-bans. Suggest
-  `confidence: ">=2"`.
+  enforce on, `http-4xx-flood` (confidence 1) auto-bans. **Fixed:** a rule
+  before it sends `rule:*` proposals with `confidence: "<2"` to `ask`.
+  Rules without labels still match the `auto` rule, so approved drafts keep
+  blocking as ADR 0005 says.
 - The example `never_touch` leaves out 169.254.169.254, which `warden init`
   seeds. The init seed itself leaves out fc00::/7, 100.64.0.0/10 (CGNAT and
   Tailscale) and the v6 IMDS address
-  ([detect.go:43](../internal/setup/detect.go)).
+  ([detect.go:43](../internal/setup/detect.go)). **Fixed** in both.
 - The 32 MiB RPC frame cap is fixed, while `enforcer.feeds` caps can be
   raised in config. Derive the cap from the configured feed caps
   ([rpc.go:36](../internal/enforcer/rpc.go)).
@@ -138,15 +143,16 @@ variables that config names (`api_key_env`, `token_env`, `key_env`,
 `url_env`). Keep env that narrow. The gaps are wiring bugs, not missing
 variables:
 
-- **`warden-intel.service` has no `EnvironmentFile`** ✔. `THREATFOX_AUTH_KEY`
-  and `ABUSEIPDB_KEY` never reach `intel update`, so the keyed lists always
-  fail. Add `EnvironmentFile=-/etc/warden/warden.env` (warden.service:17 has
-  one).
-- `warden init` always writes `WARDEN_WEB_TOKEN`, even when `web.token_env`
-  names a different variable ✔ ([setup.go:79](../cmd/warden/setup.go)). The
-  login page also shows the hardcoded name
-  ([Login.tsx:48](../web/src/pages/Login.tsx)). `/api/session` should return
-  the configured name.
+- ~~`warden-intel.service` has no `EnvironmentFile`~~ Not a bug. The intel
+  keys are kept out of `warden.env` on purpose: they go in a `systemctl edit
+  warden-intel.service` drop-in, so the daemon never sees them
+  ([install.md](install.md), "Keys are read by `warden intel update` only").
+  Pointing the unit at `warden.env` would hand the daemon's secrets to the
+  downloader.
+- `warden init` and the login page each hardcoded `WARDEN_WEB_TOKEN`. The
+  rendered config sets the same name, so they agreed, but nothing tied them
+  together. **Fixed:** they use `config.DefaultWebTokenEnv`, and
+  `/api/session` returns the configured `token_env` for the login hint.
 - Add `WARDEN_CONFIG` as the fallback for `--config`
   ([main.go:70](../cmd/warden/main.go)). This helps containers and the VM lab.
 - The binary path in the systemd units (`/usr/local/bin`) and in the package
@@ -161,7 +167,7 @@ Approve and reject, unban, pack mode, feed mode, rule reload, drafts,
 watches (pause, notify, delete), keys, run audit, and chat. Nothing in policy
 can be written. The System page header ("Read-only: change the config file and
 restart") is wrong twice: policy reloads on SIGHUP, and packs and feeds can be
-changed live ✔ ([System.tsx:23](../web/src/pages/System.tsx)).
+changed live ✔ ([System.tsx:23](../web/src/pages/System.tsx)). **Fixed.**
 
 ### Tier 1: make editable (overlay model above)
 
@@ -184,7 +190,8 @@ Exporters, chat, web, metrics, integrations, `store.drop_*`,
 `trusted_proxies`, `log_level` ([routes.go:403-430](../internal/ctl/routes.go)).
 Also ✔ `policyRuleView` leaves out the `kev` matcher, so a KEV-only rule shows
 as matching more than it does ([routes.go:380](../internal/ctl/routes.go)),
-which is exactly what its own comment warns against.
+which is exactly what its own comment warns against. **Fixed**, with a test
+that every `policy.Match` field reaches the view.
 
 ### Stay file-only
 
@@ -211,11 +218,11 @@ stream update types, chat stop reasons, the chat 8000-character limit, the
 
 | | Bug | Where |
 |---|---|---|
-| ✔ | A threshold rule with `count` above 1024 can never fire: each key keeps at most 1024 entries, and validation doesn't reject it | [window.go:32](../modules/detector/internal/window/window.go), [threshold.go:329](../modules/detector/threshold/threshold.go) |
-| ✔ | Temporal rule state has no size limit when `max_keys` is 0, which is the default and always the case for pack rules. Ordered state is never swept | [threshold.go:653,619](../modules/detector/threshold/threshold.go), [packs.go:337](../internal/packs/packs.go) |
-| ✔ | The critical `cve-probe-answered` signal also fires on 3xx, so catch-all redirects raise false criticals | [pathprobe.go:289](../modules/detector/pathprobe/pathprobe.go) |
-| ✔ | The intel timer (`hourly` plus a 20m random delay) combined with the strict `< Refresh` skip makes the 1h tor-exits list skip every other run | [warden-intel.timer](../deploy/systemd/warden-intel.timer), [source.go:67](../internal/intel/source.go) |
-| ✔ | The Events and incident log tables take MM-DD from the server's timestamp text but hh:mm in browser local time, so rows near midnight can show the wrong date | [Events.tsx:47](../web/src/pages/Events.tsx), Incidents.tsx:304 |
+| ✔ fixed | A threshold rule with `count` above 1024 can never fire: each key keeps at most 1024 entries, and validation doesn't reject it | [window.go:32](../modules/detector/internal/window/window.go), [threshold.go:329](../modules/detector/threshold/threshold.go) |
+| ✔ fixed | Temporal rule state has no size limit when `max_keys` is 0, which is the default and always the case for pack rules. Ordered state is never swept | [threshold.go:653,619](../modules/detector/threshold/threshold.go), [packs.go:337](../internal/packs/packs.go) |
+| ✔ fixed | The critical `cve-probe-answered` signal also fires on 3xx, so catch-all redirects raise false criticals | [pathprobe.go:289](../modules/detector/pathprobe/pathprobe.go) |
+| ✔ fixed | The intel timer (`hourly` plus a 20m random delay) combined with the strict `< Refresh` skip makes the 1h tor-exits list skip every other run | [warden-intel.timer](../deploy/systemd/warden-intel.timer), [source.go:67](../internal/intel/source.go) |
+| ✔ fixed | The Events and incident log tables take MM-DD from the server's timestamp text but hh:mm in browser local time, so rows near midnight can show the wrong date | [Events.tsx:47](../web/src/pages/Events.tsx), Incidents.tsx:304 |
 | | journald: an entry over 1 MiB stops the scanner, and `cmd.Wait` then blocks forever | [journald.go:115,140](../modules/source/journald/journald.go) |
 | | The fixture incident window is hardcoded to 1h instead of following `correlation.window` | [fixtures.go:35](../internal/packs/fixtures.go) |
 | | The triage events query uses `time.Now()`, not the injected clock, which breaks replay | [triage.go:147](../modules/analyst/internal/triage/triage.go) |
@@ -224,9 +231,10 @@ stream update types, chat stop reasons, the chat 8000-character limit, the
 
 ## Suggested order
 
-1. **E0-sized fixes** (before v0.3.0): the ✔ bugs, the intel `EnvironmentFile`,
-   the init and login token name, the max_ttl clamp, the escalation merge, the
-   example-config comments, and the `kev` view.
+1. **E0-sized fixes** (before v0.3.0): done on `v0.3/config-fixes`, except
+   the RPC frame cap (it sits on the enforcer's privilege boundary, so it
+   gets its own change), `max_actions: 0` and intel confidence 0 (both need
+   a "set vs. unset" type change).
 2. **Config keys** in section 1, together with the module that owns them,
    plus a test that `configView` lists every config field.
 3. **Policy overlay and editor in the UI** (tier 1, policy rows): the first

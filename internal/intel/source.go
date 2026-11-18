@@ -64,8 +64,8 @@ func UpdateSources(ctx context.Context, client *http.Client, srcs []Source, now 
 			continue
 		}
 		seen[s.Name()] = true
-		if last, ok := s.LastUpdate(); ok && !force && now.Sub(last) < s.Refresh() {
-			res.Skipped = "fresh until " + last.Add(s.Refresh()).Format(time.RFC3339)
+		if last, ok := s.LastUpdate(); ok && !force && now.Sub(last) < s.Refresh()-dueSlack(s.Refresh()) {
+			res.Skipped = "fresh until " + last.Add(s.Refresh()-dueSlack(s.Refresh())).Format(time.RFC3339)
 			out = append(out, res)
 			continue
 		}
@@ -73,6 +73,13 @@ func UpdateSources(ctx context.Context, client *http.Client, srcs []Source, now 
 		out = append(out, res)
 	}
 	return out
+}
+
+// dueSlack is how early a source counts as due. The timer starts runs a
+// little more or less than an hour apart (and a download takes time), so
+// without it a list refreshed every hour would skip every other run.
+func dueSlack(refresh time.Duration) time.Duration {
+	return min(refresh/10, 5*time.Minute)
 }
 
 // ListSource is an IP list stored as <dir>/<name>.txt plus metadata.

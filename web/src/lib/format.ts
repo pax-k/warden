@@ -52,6 +52,13 @@ export function clockTime(iso: string): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+/** Month-day and clock time, both in the browser's timezone ("11-18 23:59:58"). */
+export function dayClock(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${clockTime(iso)}`;
+}
+
 export function shortDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";

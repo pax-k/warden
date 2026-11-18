@@ -76,6 +76,13 @@ export async function request<T>(method: string, path: string, params?: Params, 
 
 const get = <T>(path: string, params?: Params) => request<T>("GET", path, params);
 
+export interface Session {
+  authenticated: boolean;
+  ui: boolean;
+  /** The environment variable the login token comes from (web.token_env). */
+  token_env?: string;
+}
+
 export interface EventFilter {
   src_ip?: string;
   user?: string;
@@ -89,7 +96,7 @@ export interface EventFilter {
 }
 
 export const api = {
-  session: () => get<{ authenticated: boolean; ui: boolean }>("/session"),
+  session: () => get<Session>("/session"),
   login: (token: string) => request<{ authenticated: boolean }>("POST", "/login", undefined, { token }),
   logout: () => request<unknown>("POST", "/logout"),
 

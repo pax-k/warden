@@ -41,6 +41,9 @@ type Options struct {
 	Listen string
 	// Token is the shared secret users log in with.
 	Token string
+	// TokenEnv names the variable the token comes from; the login page shows
+	// it so the operator knows where to look. It is not secret.
+	TokenEnv string
 	// AllowRemote permits a non-loopback listen address and any Host header.
 	// Only sensible behind a TLS-terminating reverse proxy.
 	AllowRemote bool
@@ -144,7 +147,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"authenticated": s.authenticated(r), "ui": s.assets != nil})
+		writeJSON(w, http.StatusOK, map[string]any{"authenticated": s.authenticated(r), "ui": s.assets != nil, "token_env": s.opt.TokenEnv})
 	})
 	api := http.StripPrefix("/api", s.opt.API)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {

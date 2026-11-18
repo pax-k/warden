@@ -83,6 +83,12 @@ func TestCVEProbe(t *testing.T) {
 			t.Fatal("a query-string match is not an answered probe")
 		}
 	}
+	// A redirect (catch-all 301/302) is not answered either.
+	for _, s := range d.Observe(req("198.51.100.5", "/vendor/acme/upload.php", "302", 5)) {
+		if s.RuleID == "nuclei-cves-cve-probe-answered" {
+			t.Fatal("a 302 is not an answered CVE probe")
+		}
+	}
 	// 404: no answered signal.
 	for _, s := range d.Observe(req("198.51.100.3", "/vendor/acme/upload.php", "404", 3)) {
 		if s.RuleID == "nuclei-cves-cve-probe-answered" {

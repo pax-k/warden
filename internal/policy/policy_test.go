@@ -314,3 +314,36 @@ func TestSoarNeedsNamedRule(t *testing.T) {
 		t.Fatalf("rules unaffected: %s", d.Verdict)
 	}
 }
+
+// A max_ttl above the hard cap is capped (as the enforcer does), not reset
+// to the 7-day default.
+func TestMaxTTLCapped(t *testing.T) {
+	c := &Config{MaxTTL: 60 * 24 * time.Hour}
+	c.ApplyDefaults()
+	if c.MaxTTL != HardMaxTTL {
+		t.Fatalf("max_ttl 60d became %s, want %s", c.MaxTTL, HardMaxTTL)
+	}
+	c = &Config{}
+	c.ApplyDefaults()
+	if c.MaxTTL != 7*24*time.Hour {
+		t.Fatalf("default max_ttl %s", c.MaxTTL)
+	}
+}
+
+// Configuring escalation for another kind keeps the block_ip ladder; an
+// explicit empty list turns it off.
+func TestEscalationDefaultsPerKind(t *testing.T) {
+	c := &Config{Escalation: map[model.ActionKind][]time.Duration{"block_user": {time.Hour}}}
+	c.ApplyDefaults()
+	if got := c.Escalation[model.ActBlockIP]; len(got) != 3 || got[2] != 7*24*time.Hour {
+		t.Fatalf("block_ip ladder %v, want the default", got)
+	}
+	if got := c.Escalation["block_user"]; len(got) != 1 {
+		t.Fatalf("configured ladder changed: %v", got)
+	}
+	c = &Config{Escalation: map[model.ActionKind][]time.Duration{model.ActBlockIP: {}}}
+	c.ApplyDefaults()
+	if got := c.Escalation[model.ActBlockIP]; len(got) != 0 {
+		t.Fatalf("explicit empty ladder became %v", got)
+	}
+}

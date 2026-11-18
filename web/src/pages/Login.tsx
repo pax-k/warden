@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { api } from "../api/client";
 import { Button, inputClass } from "../components/kit";
 
-export function Login({ onDone }: { onDone: () => void }) {
+export function Login({ onDone, tokenEnv }: { onDone: () => void; tokenEnv?: string }) {
   const [token, setToken] = useState("");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -45,7 +45,7 @@ export function Login({ onDone }: { onDone: () => void }) {
           className={`${inputClass} w-full`}
         />
         <p className="mt-2 text-[12px] text-faint">
-          The value of <code>WARDEN_WEB_TOKEN</code> in the daemon's environment.
+          The value of <code>{tokenEnv || "WARDEN_WEB_TOKEN"}</code> in the daemon's environment.
         </p>
         {error && (
           <div role="alert" className="mt-3 text-destructive">

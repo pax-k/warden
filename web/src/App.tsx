@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { api, setUnauthorizedHandler } from "./api/client";
+import { api, type Session, setUnauthorizedHandler } from "./api/client";
 import { StreamProvider } from "./api/stream";
 import { useChat } from "./components/Chat";
 import { AskContext } from "./components/chat-context";
@@ -19,15 +19,18 @@ export function RootLayout() {
   });
 
   useEffect(() => {
-    setUnauthorizedHandler(() => qc.setQueryData(["session"], { authenticated: false, ui: true }));
+    setUnauthorizedHandler(() =>
+      qc.setQueryData<Session>(["session"], (old) => ({ ui: true, ...old, authenticated: false })),
+    );
   }, [qc]);
 
   if (session.isLoading) return <Spinner label="Connecting" />;
   if (!session.data?.authenticated) {
     return (
       <Login
+        tokenEnv={session.data?.token_env}
         onDone={() => {
-          qc.setQueryData(["session"], { authenticated: true, ui: true });
+          qc.setQueryData<Session>(["session"], (old) => ({ ui: true, ...old, authenticated: true }));
           qc.invalidateQueries();
         }}
       />
@@ -35,7 +38,11 @@ export function RootLayout() {
   }
   return (
     <StreamProvider>
-      <Authed onLogout={() => qc.setQueryData(["session"], { authenticated: false, ui: true })} />
+      <Authed
+        onLogout={() =>
+          qc.setQueryData<Session>(["session"], (old) => ({ ui: true, ...old, authenticated: false }))
+        }
+      />
     </StreamProvider>
   );
 }

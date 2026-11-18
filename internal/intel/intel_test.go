@@ -200,6 +200,11 @@ func (f *fakeSource) Update(context.Context, *http.Client, time.Time) (Result, e
 func TestUpdateSources(t *testing.T) {
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	fresh := &fakeSource{name: "fresh", last: now.Add(-time.Minute)}
+	// Updated a little under an hour ago (the timer runs about hourly): due.
+	nearly := &fakeSource{name: "nearly", last: now.Add(-59*time.Minute - 30*time.Second)}
+	if r := UpdateSources(context.Background(), nil, []Source{nearly}, now, false); r[0].Skipped != "" || nearly.updates != 1 {
+		t.Fatalf("a 1h source updated 59.5m ago was skipped: %+v", r[0])
+	}
 	due := &fakeSource{name: "due", last: now.Add(-2 * time.Hour)}
 	never := &fakeSource{name: "never"}
 	dup := &fakeSource{name: "due"}

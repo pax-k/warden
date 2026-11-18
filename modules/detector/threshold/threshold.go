@@ -49,6 +49,10 @@ const (
 	TypeMatch           = "match"
 )
 
+// MaxCount is the highest count a rule may set. The window keeps up to
+// count entries per key, so this bounds memory per key.
+const MaxCount = 100_000
+
 // Propose describes the action a rule suggests when it fires.
 type Propose struct {
 	Kind   model.ActionKind `yaml:"kind"`
@@ -190,8 +194,12 @@ func NewDetector(rules []Rule, maxKeys int) (*Detector, error) {
 	for i := range rules {
 		r := rules[i]
 		_ = r.validate()
+		// The same key cap bounds the window and the temporal state.
 		r.maxK = maxKeys
-		r.win = window.New(r.span(), maxKeys)
+		if r.maxK <= 0 {
+			r.maxK = window.DefaultMaxKeys
+		}
+		r.win = window.New(r.span(), r.maxK, r.Count)
 		byID[r.ID] = &r
 		d.rules = append(d.rules, &r)
 	}
@@ -329,6 +337,9 @@ func (r *Rule) validate() error {
 		if r.Count <= 0 {
 			return fail("count must be > 0")
 		}
+		if r.Count > MaxCount {
+			return fail("count must be <= %d", MaxCount)
+		}
 		if len(r.Match) == 0 && r.When == "" && len(r.Rules) == 0 {
 			return fail("needs match, when or rules")
 		}
@@ -351,6 +362,9 @@ func (r *Rule) validate() error {
 		}
 		if r.Count < 0 {
 			return fail("count must be >= 0")
+		}
+		if r.Count > MaxCount {
+			return fail("count must be <= %d", MaxCount)
 		}
 	default:
 		return fail("unknown type %q", k)
@@ -590,7 +604,10 @@ func (r *Rule) observeOrdered(e *model.Event, ev *env) *model.Signal {
 		r.win.Add(key, e.Time, "", 1, e.ID, false)
 		return nil
 	}
-	st := r.orderedState(key)
+	st := r.orderedState(key, e.Time)
+	if st == nil {
+		return nil // shed load rather than grow unbounded
+	}
 	if j == 1 {
 		if r.win.Score(key, e.Time, false) < need {
 			return nil
@@ -616,15 +633,25 @@ func (r *Rule) observeOrdered(e *model.Event, ev *env) *model.Signal {
 	return r.signal(e, key, fmt.Sprintf("%s: %s after %d matching events from %s=%s within %s", r.ID, what, score, r.GroupBy, vals, r.span()), ids)
 }
 
-func (r *Rule) orderedState(key string) *temporalState {
+// orderedState returns key's state, or nil when the rule already tracks
+// maxK keys. Like the temporal state it is swept once it goes quiet.
+func (r *Rule) orderedState(key string, now time.Time) *temporalState {
 	if r.tmp == nil {
 		r.tmp = map[string]*temporalState{}
 	}
+	r.ops++
+	if r.ops%4096 == 0 || len(r.tmp) >= r.maxK {
+		r.sweep(now)
+	}
 	st := r.tmp[key]
 	if st == nil {
+		if len(r.tmp) >= r.maxK {
+			return nil
+		}
 		st = &temporalState{seen: make([]time.Time, len(r.steps))}
 		r.tmp[key] = st
 	}
+	st.last = now
 	return st
 }
 
@@ -650,7 +677,7 @@ func (r *Rule) observeTemporal(e *model.Event, ev *env) *model.Signal {
 	}
 	st := r.tmp[key]
 	if st == nil {
-		if r.maxK > 0 && len(r.tmp) >= r.maxK {
+		if len(r.tmp) >= r.maxK {
 			return nil // shed load rather than grow unbounded
 		}
 		st = &temporalState{seen: make([]time.Time, len(r.steps))}

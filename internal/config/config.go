@@ -112,7 +112,8 @@ type Metrics struct {
 type Chat struct {
 	ModuleSpec `yaml:",inline"`
 	Enabled    bool `yaml:"enabled"`
-	// DailyTokenBudget caps input+output tokens per UTC day; 0 means no cap.
+	// DailyTokenBudget caps input+output tokens per UTC day. Unset or 0 means
+	// the default (2,000,000); a negative value means no cap.
 	DailyTokenBudget int `yaml:"daily_token_budget"`
 	// MaxTurns bounds model calls per operator message.
 	MaxTurns int `yaml:"max_turns"`
@@ -134,6 +135,9 @@ type Web struct {
 	// where source addresses are. A City-level database also enables the map.
 	GeoIPDB string `yaml:"geoip_db"`
 }
+
+// DefaultWebTokenEnv is the variable web.token_env names by default.
+const DefaultWebTokenEnv = "WARDEN_WEB_TOKEN"
 
 // Rules configures rule packs.
 type Rules struct {
@@ -284,7 +288,7 @@ func (c *Config) applyDefaults() {
 		c.Chat.Timeout = 5 * time.Minute
 	}
 	if c.Web.TokenEnv == "" {
-		c.Web.TokenEnv = "WARDEN_WEB_TOKEN"
+		c.Web.TokenEnv = DefaultWebTokenEnv
 	}
 	c.Policy.ApplyDefaults()
 }
