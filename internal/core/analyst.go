@@ -112,6 +112,9 @@ func (r *analystRunner) handle(ctx context.Context, id string) {
 		e.log.Error("analyst: load incident", "id", id, "err", err)
 		return
 	}
+	// Events are written in batches; make sure the ones that triggered this
+	// incident are in the store before computing evidence from it.
+	e.store.Flush()
 	ev, err := evidence.Build(ctx, e.store, inc, e.clock.Now(), e.protected)
 	if err != nil {
 		e.log.Error("analyst: evidence", "id", id, "err", err)
@@ -209,6 +212,7 @@ func (t *toolbox) Evidence(ctx context.Context, inc *model.Incident) (string, er
 	if t.ev != nil && t.ev.Incident.Key == inc.Key {
 		return t.ev.JSON(), nil
 	}
+	t.e.store.Flush()
 	ev, err := evidence.Build(ctx, t.e.store, inc, t.e.clock.Now(), t.e.protected)
 	if err != nil {
 		return "", err

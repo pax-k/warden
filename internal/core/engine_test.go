@@ -226,3 +226,22 @@ func TestAnalystSkipsUnchangedEvidence(t *testing.T) {
 		t.Fatalf("changed evidence should be assessed: %v", analystCalls)
 	}
 }
+
+// Regression: the analyst must see the event that triggered the incident,
+// even though events are written to the store asynchronously in batches.
+func TestEvidenceIncludesTriggeringEvent(t *testing.T) {
+	ctx := context.Background()
+	analystCalls = nil
+	e, st, _ := newTestEngine(t, cfgYAML+"analyst: {enabled: true, module: analyst.counting, min_severity: high}\n")
+	bruteforce(ctx, e, "198.51.100.71", 3)
+	e.process(ctx, model.RawRecord{Tag: "sshd", Line: "Nov 18 10:00:09 h sshd[1]: Accepted password for root from 198.51.100.71 port 1 ssh2"})
+	// No st.Flush() here on purpose.
+	incs, _ := st.ListIncidents(ctx, "src_ip:198.51.100.71", time.Time{}, 1)
+	if len(incs) != 1 {
+		t.Fatalf("want 1 incident, got %d", len(incs))
+	}
+	e.analyst.handle(ctx, incs[0].ID)
+	if len(analystCalls) != 1 || !strings.Contains(analystCalls[0], `"success_after_failures": true`) {
+		t.Fatalf("evidence missed the triggering event: %v", analystCalls)
+	}
+}

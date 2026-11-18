@@ -86,3 +86,18 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Fatal("state round trip")
 	}
 }
+
+func TestFlushAfterCloseReturns(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "w.db"), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	done := make(chan struct{})
+	go func() { s.Flush(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Flush blocked after Close")
+	}
+}
