@@ -226,13 +226,33 @@ func TestAuditDiff(t *testing.T) {
 	}
 }
 
+func TestAuditSummaryKept(t *testing.T) {
+	ctx := context.Background()
+	e, _, _ := newTestEngine(t, cfgYAML+"auditors: [{module: auditor.fake, name: fake}]\n"+
+		"analyst: {enabled: true, module: analyst.counting}\naudit: {summarize: true}\n")
+	if n, err := e.LastAuditNote(ctx); err != nil || n != nil {
+		t.Fatalf("before any audit: %+v %v", n, err)
+	}
+	fakeFindings = []model.Finding{{CheckID: "a", Severity: model.SevHigh, Title: "A"}}
+	r, err := e.RunAudit(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := e.LastAuditNote(ctx)
+	if err != nil || n == nil || n.RunID != r.RunID || n.Summary != "1 findings; fix A first" || n.By != "analyst.counting" {
+		t.Fatalf("kept summary: %+v %v (run %s)", n, err, r.RunID)
+	}
+}
+
 // countingAnalyst records what it was asked.
 type countingAnalyst struct{}
 
 var analystCalls []string // evidence JSON seen per call
 
 func (countingAnalyst) Provision(context.Context, module.Deps, module.Config) error { return nil }
-func (countingAnalyst) Summarize(context.Context, []model.Finding) (string, error)  { return "", nil }
+func (countingAnalyst) Summarize(_ context.Context, fs []model.Finding) (string, error) {
+	return fmt.Sprintf("%d findings; fix %s first", len(fs), fs[0].Title), nil
+}
 func (countingAnalyst) Assess(ctx context.Context, inc *model.Incident, tb module.Toolbox) (*model.Assessment, error) {
 	ev, err := tb.Evidence(ctx, inc)
 	if err != nil {

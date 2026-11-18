@@ -16,6 +16,16 @@ export interface AuditResult {
   resolved: Finding[];
   summary?: string;
 }
+/**
+ * AuditNote is the analyst's summary of an audit run, kept (in the store's
+ * state table) so the dashboard can show it with that run's findings.
+ */
+export interface AuditNote {
+  run_id: string;
+  summary: string;
+  by: string; // analyst module
+  time: string /* RFC3339 */;
+}
 
 //////////
 // source: bus.go

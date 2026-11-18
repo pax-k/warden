@@ -6,12 +6,13 @@
 // (response envelopes built from maps). Durations are nanoseconds; times are
 // RFC3339 strings; severities are names.
 
-import type { AuditSummary, Rate, WatchStatus } from "./gen/core";
+import type { AuditNote, AuditSummary, Rate, WatchStatus } from "./gen/core";
 import type { Evidence } from "./gen/evidence";
 import type { Action, Event, Finding, Incident, Receipt, Severity } from "./gen/model";
 import type { ActionRow, Bucket, SourceStat } from "./gen/store";
 
 export type {
+  AuditNote,
   AuditResult,
   AuditSummary,
   BacktestSummary,
@@ -70,6 +71,8 @@ export interface Findings {
   previous_run_id?: string;
   added?: Finding[];
   resolved?: Finding[];
+  /** The analyst's summary of this run (audit.summarize), when there is one. */
+  summary?: AuditNote;
 }
 
 /** GET /v1/incidents/{id}/evidence (ctl.EvidenceView). */

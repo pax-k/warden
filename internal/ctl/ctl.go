@@ -116,6 +116,10 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 			return
 		}
 		out := map[string]any{"run_id": run, "findings": emptyIfNil(fs)}
+		// The analyst's summary, only when it belongs to this run.
+		if n, err := e.LastAuditNote(r.Context()); err == nil && n != nil && run != "" && n.RunID == run {
+			out["summary"] = n
+		}
 		if run != "" {
 			if prevRun, prev, err := st.LatestFindings(r.Context(), run); err == nil && prevRun != "" {
 				added, resolved := report.DiffFindings(prev, fs)
