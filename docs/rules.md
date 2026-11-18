@@ -27,8 +27,12 @@ so rules translate to and from Sigma with little change.
 Fields available to `match`, `when` and `group_by`: `kind`, `src_ip`, `user`,
 `source`, and whatever the parser sets (`service`, `status`, `path`, `method`,
 `ua`, `ua_class`, with GeoIP on `geo.country`, `geo.asn`, `geo.org`,
-`geo.hosting`, and with the intel enrichers `intel.lists`, `intel.confidence`,
-`intel.benign`). In `when`, a field with a dot or dash in its name is read as
+`geo.hosting`, `geo.provider`, with the intel enrichers `intel.lists`,
+`intel.confidence`, `intel.benign`, and with `enricher.cdncheck` `cdn.kind`
+(`waf`, `cdn`, `cloud`) and `cdn.provider`). Findings sent by EDR or SIEM
+integrations are events of kind `integration.finding` with `title`,
+`severity`, `integration` (the key name) and, when given, `host`, `ref`,
+`src_ip` and `user`; see [install.md](install.md#integrations-soar-edr-and-siem-with-scoped-keys). In `when`, a field with a dot or dash in its name is read as
 `fields["geo.country"]`; the others are also available by name (`status`).
 
 ## Types
@@ -95,6 +99,8 @@ labels: { confidence: 3, spoofable: 0, attack: [T1110.001, T1078], attack_versio
   addresses are higher.
 - `attack`: MITRE ATT&CK technique ids, with `attack_version` naming the
   ATT&CK release they come from.
+- `cve`: the CVE ids a request probed for. Path-probe patterns set it per
+  pattern (see [CVE path packs](#cve-path-packs-from-nuclei-templates)).
 
 Labels travel with signals, proposals and incidents (merged: highest
 confidence and spoofability, union of techniques), appear in the evidence the
@@ -112,7 +118,8 @@ policy:
 ```
 
 `confidence` and `spoofable` take `>=`, `<=`, `>`, `<`, `=` or a plain number.
-A proposal without labels matches no rule that has a label condition.
+A proposal without labels matches no rule that has a label condition. Every
+policy matcher and the order of checks are in [policy.md](policy.md).
 
 ## Tests
 

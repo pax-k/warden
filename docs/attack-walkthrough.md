@@ -4,8 +4,8 @@ What warden does at each stage of an attack on a server, and where it stops.
 Each step names the part of warden that does the work: rules (detectors),
 rule packs, policy, the enforcer, the analyst, and audits.
 
-Marked *(v0.2)*: rule packs, monitor mode and backtests, which are being
-built for v0.2 ([plan](rule-packs-plan.md)). Everything else exists today.
+Everything below exists today unless it says *planned*. How each proposal
+becomes a ban, a question or a dry run is in [policy.md](policy.md).
 
 ## 1. Before anything is disclosed: background noise and posture
 
@@ -20,6 +20,8 @@ sites, tools announcing themselves as `sqlmap` or `nuclei`.
 | A scanner announces itself in the User-Agent | `http-scanner-ua` fires on the first request | parser (`ua_class`) → rules |
 | Repeat visitors | Each new ban for the same address is longer (1h, then 24h, then 7d by default) | policy (escalation) |
 | Traffic from rented servers | Events carry `geo.hosting=true` and the network owner, so rules can be stricter for hosting networks | enricher (GeoIP) |
+| Known-bad networks and botnet servers | With reputation lists on (Spamhaus DROP, Feodo, blocklist.de, ThreatFox, AbuseIPDB), one request or two failed logins are enough; a list you promote as a **feed set** is dropped in nftables before it does anything | enrichers (intel) → rules; feed sets |
+| Probes for specific CVEs | The shipped `nuclei-cves` pack recognises paths from about 3,000 Nuclei CVE templates and labels the signal with the CVE ids | rule pack → evidence |
 | Weak configuration | Nightly audits: SSH password login, unexpected listening ports, kernel settings, setuid files, pending security updates; the report shows what changed | audits |
 
 Bans expire on their own, and addresses in `never_touch` (yours) are never
@@ -33,10 +35,12 @@ pattern.
 
 | What happens | What warden does | Part |
 |---|---|---|
-| A detection for the new pattern is written | Ship it as a **rule pack**: one YAML file with metadata and rules, dropped into the rules directory and loaded without a restart *(v0.2)* | rule packs |
-| You don't know yet whether the rule is too broad | New packs start in **monitor** mode: they decide as if enforcing, but only record "would have blocked" *(v0.2)* | rule packs → policy |
-| Were we probed already? | On load, the pack is **backtested** against the last days of stored events: how many sources it would have matched, and whether any are on your never-touch list *(v0.2)* | backtest |
-| The rule looks right | **Promote** it in the dashboard; from then on it blocks *(v0.2)* | operator |
+| A detection for the new pattern is written | Ship it as a **rule pack**: one YAML file with metadata, rules and tests, dropped into the rules directory and loaded without a restart. For CVEs with Nuclei templates, `warden packs gen nuclei` regenerates the CVE pack from a newer templates release | rule packs |
+| You don't know yet whether the rule is too broad | New packs start in **monitor** mode: they decide as if enforcing, but only record "would have blocked" | rule packs → policy |
+| Were we probed already? | On load, the pack is **backtested** against the last days of stored events: how many sources it would have matched, and whether any are on your never-touch list | backtest |
+| The rule looks right | **Promote** it in the dashboard; from then on it blocks | operator |
+| Is it exploited in the wild? | With `enricher.cve`, the incident's evidence shows whether the probed CVE is on CISA's KEV list and its EPSS score, and a policy rule can block KEV probes at once (`kev: true`) | enricher (CVE) → policy |
+| Are we vulnerable? | If the server answers a CVE path with 2xx, `nuclei-cves-cve-probe-answered` raises a critical incident; the nightly audit names the CVEs each pending update fixes, known exploited ones first | rules; audits |
 | The chat agent spots the pattern first | It can draft a rule, which is simulated against stored events and waits for your approval; it cannot load or promote anything itself | chat agent → drafts |
 
 warden reads logs, so it sees the request line, status and user agent, but
@@ -55,8 +59,17 @@ body needs the web server to log it, an edge WAF, or a fix in the application.
 | The enforcer is down or the store is slow | Automatic bans are queued and applied when the enforcer answers again (or fail with an alert after 15 minutes); events are dropped and counted rather than blocking log reading, with an alert past a threshold. See [failure modes](failure-modes.md) | failure handling |
 
 Behind a CDN or load balancer the server sees the edge's addresses, so an
-nftables ban would block the CDN, not the attacker. Blocking there has to
-happen in the proxy or at the edge (planned, R9).
+nftables ban would block the CDN, not the attacker. warden recognises CDN and
+WAF edges (`enricher.cdncheck`) and refuses to ban them, and health warns when
+most web traffic arrives through one. To block the client behind the edge,
+point an existing CrowdSec bouncer for your proxy or CDN (nginx, Traefik,
+Caddy, HAProxy, Cloudflare) at warden's decisions stream
+([install.md](install.md#integrations-soar-edr-and-siem-with-scoped-keys));
+reading the client address from forwarding headers is planned (R9).
+
+Other security tools can feed warden too: a SOAR playbook can propose bans and
+an EDR or SIEM can send findings over the integrations listener with a scoped
+key; both go through the same policy and never act on their own.
 
 ## 4. If the attack lands
 

@@ -1,6 +1,6 @@
 # Plan: learning from YARA, OpenCTI, osquery and friends
 
-Status: I1–I3 shipped in v0.2.0 (2026-11-18, #38–#40); I4–I10 planned. Phases are marked I1…I10. They extend the
+Status: I1–I3 shipped in v0.2.0 (2026-11-18, #38–#40); I4 merged for v0.3 (#75); I5–I10 planned. Phases are marked I1…I10. They extend the
 [rule packs plan](rule-packs-plan.md) (R…) and the
 [decision-models plan](decision-models-plan.md) (P…), and do not replace them.
 ProjectDiscovery tools (cdncheck, Nuclei, vulnx) have their own plan,
@@ -29,7 +29,7 @@ starts in monitor mode (rule packs plan).
 | **osquery** | **Integrate as an optional source** | tail its differential results log; warden never depends on it |
 | **Wazuh SCA / Velociraptor artifacts** | **Copy ideas** | declarative "check packs" for auditors, with preconditions and parameters |
 | **Nuclei templates / OWASP CRS** | **Use as content and test traffic** | seed path-probe packs; generate replay corpora |
-| **cdncheck** (ProjectDiscovery) | **Integrate its data** | CDN / WAF / cloud CIDRs as `cdn.*` fields; never ban a CDN edge; warn when behind a CDN ([I11](projectdiscovery-plan.md#i11-enrichercdncheck-v02-more-signal)) |
+| **cdncheck** (ProjectDiscovery) | **Integrate its data** | CDN / WAF / cloud CIDRs as `cdn.*` fields; never ban a CDN edge; warn when behind a CDN ([I11](projectdiscovery-plan.md#i11-enrichercdncheck-v03-threat-intel-merged-74)) |
 | **Nuclei CVE templates, KEV / EPSS, vulnx** | **Integrate as content and evidence** | generated CVE path pack, "probe answered 200" rule, KEV / EPSS facts ([I12, I13](projectdiscovery-plan.md)) |
 | **nuclei scanner** | **Integrate, out of the daemon** | allowlisted self-scan job ([I14](projectdiscovery-plan.md#i14-warden-scan-exposure-a-self-scan-with-nuclei-v05-files-and-host-state)) |
 | Falco / Tetragon / Tracee | Design reference for v0.7 eBPF | lists, macros, exceptions, maturity tags, monitor/enforce modes |
@@ -280,7 +280,7 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
   - `never_touch` is unchanged and still checked twice.
   - Every suppression is logged and counted.
 
-### I4: feed-driven set blocking (v0.3 Threat intel, ADR 0007)
+### I4: feed-driven set blocking (v0.3 Threat intel, ADR 0007; merged, #75)
 
 - Pre-emptive blocking of whole lists (not per-event bans): action kind
   `block_set` with the list id, content hash and expiry. The enforcer loads it

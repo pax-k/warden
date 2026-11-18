@@ -108,12 +108,17 @@ Moved to later milestones: `enricher.cdncheck` (I11, #64), keyed intel sources (
 traffic for `make corpus` (#47) to v0.3; more parsers (#51) to v0.4;
 `source.falco` (#55) to v0.5.
 
-### v0.3 Threat intel
+### v0.3 Threat intel — in progress
 
 Goal: consume and contribute threat intelligence without letting a feed ban
 anything the operator has not promoted.
 
-- **I4** (#42) Feed-driven set blocking: action kind `block_set` (list id, content
+Merged to `main` (unreleased, see [CHANGELOG](../CHANGELOG.md) and the
+[milestone brief](milestones/v0.3-threat-intel.md)): I4, I11, I12, I13
+(without `intel.vulnx` and Ubuntu data), X3, X1, keyed sources (#44) and the
+CRS corpus (#47). Still to come: X2, Sigma import, I5, I6.
+
+- ✅ **I4** (#42, PR #75) Feed-driven set blocking: action kind `block_set` (list id, content
   hash, expiry) loaded into an nftables interval set by atomic swap;
   never-touch checked by **prefix overlap** in daemon and enforcer; size caps;
   feeds start in monitor ("would have dropped N") and the operator promotes
@@ -129,26 +134,29 @@ anything the operator has not promoted.
 - **Sigma import** (#46): `warden rules import sigma`, an offline converter for
   `product: linux` (sshd, auth, syslog) and `category: webserver`, with a
   field-mapping file. Output is a normal pack (tests, backtest, monitor).
-- **I11** (#64) `enricher.cdncheck`: ProjectDiscovery cdncheck's CDN / WAF / cloud
+- ✅ **I11** (#64, PR #74) `enricher.cdncheck`: ProjectDiscovery cdncheck's CDN / WAF / cloud
   CIDR data (MIT; embedded snapshot, refreshed by `warden intel update`, not the
   Go library) sets `cdn.kind` and `cdn.provider`. A built-in policy rule
   denies `block_ip` on a CDN or WAF edge, and a health finding warns when most web
   traffic arrives through a CDN while `trusted_proxies` is unset (bans would
   miss the attacker). Shares I3's prefix set (`internal/intel`).
-- **I12** (#65) Nuclei CVE path pack: `warden packs gen nuclei`, an offline generator
+- ✅ **I12** (#65, PR #76) Nuclei CVE path pack: `warden packs gen nuclei`, an offline generator
   that turns HTTP CVE templates from a pinned nuclei-templates release (MIT)
   into a path-probe pack with `cve` labels, filtering out paths that are too
   generic or match the benign corpus. `detector.pathprobe` gets an Aho-Corasick
   matcher and `cve` / `ref` fields. A new `cve-probe-answered` rule: CVE probe
   plus 2xx status → critical, notify. Ships in monitor; each templates release
   is a new pack version.
-- **I13** (#66) CVE exploitability: `warden intel update` loads CISA KEV and FIRST
+- ✅ **I13** (#66, PRs #77, #79) CVE exploitability: `warden intel update` loads CISA KEV and FIRST
   EPSS (no key) into a `cve_intel` table. Evidence shows KEV / EPSS for
   CVE-labelled signals, and policy can match `kev`. `auditor.updates` maps pending
   updates to CVEs with distro data (dnf updateinfo; Debian tracker / Ubuntu
   OSV, not CPE) and flags KEV fixes. Optional `intel.vulnx` with the
   operator's ProjectDiscovery key backs an analyst / chat tool, `cve_info`.
-- **X1** (#48) Decisions stream: read-only, applied bans and feed sets only,
+  *As shipped:* KEV and EPSS live in the intel data directory, read by
+  `enricher.cve`; `cve_info` uses them; dnf and the Debian Security Tracker
+  map updates to CVEs. `intel.vulnx` and Ubuntu OSV are not done.
+- ✅ **X1** (#48, PR #84) Decisions stream: read-only, applied bans and feed sets only,
   wire-compatible with the CrowdSec bouncer API subset so existing nginx /
   Traefik / Caddy / HAProxy / Cloudflare bouncers block in the proxy. Own
   listener, loopback by default. [ADR 0008](adr/0008-deployment-model-and-integrations.md).
@@ -157,13 +165,14 @@ anything the operator has not promoted.
   `exporter.http` (Splunk HEC, Elastic bulk, Sentinel presets),
   `exporter.syslog` (RFC 5424 / CEF). Incidents, decisions, findings and bans by
   default; raw events opt-in.
-- **X3** (#50) Scoped integration keys (`decisions:read`, `proposals:write`,
+- ✅ **X3** (#50, PR #82) Scoped integration keys (`decisions:read`, `proposals:write`,
   `findings:write`), separate from the operator login token. SOAR proposals
   are attributed to `soar:<key>` and are `ask` unless a policy rule matches
-  them explicitly.
-- Keyed reputation sources (#44): ThreatFox, AbuseIPDB with the operator's
+  them explicitly. *As shipped:* `proposals:write` and `findings:write` are
+  served on `integrations.listen`; `decisions:read` serves X1's decisions stream.
+- ✅ Keyed reputation sources (#44, PR #80): ThreatFox, AbuseIPDB with the operator's
   own key, through `warden intel update` like the built-in lists.
-- CRS regression traffic (#47) in `make corpus`, attack and benign requests
+- ✅ CRS regression traffic (#47, PR #71) in `make corpus`, attack and benign requests
   apart, so the corpus also measures false positives.
 
 ### v0.4 Adaptive
