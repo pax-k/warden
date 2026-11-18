@@ -170,3 +170,18 @@ func TestIntelAndLabels(t *testing.T) {
 		t.Fatalf("labels: %+v", e.Incident)
 	}
 }
+
+func TestEdgeFact(t *testing.T) {
+	ctx := context.Background()
+	st := open(t)
+	ip := "104.16.1.1"
+	st.AppendEvent(ev(ip, model.KindHTTPRequest, "", time.Minute, map[string]string{"status": "404", "cdn.kind": "waf", "cdn.provider": "cloudflare"}))
+	st.Flush()
+	e, err := Build(ctx, st, incident("src_ip:"+ip, "http-path-probe"), t0.Add(31*time.Minute), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Network == nil || e.Network.Edge != "waf:cloudflare" {
+		t.Fatalf("network: %+v", e.Network)
+	}
+}

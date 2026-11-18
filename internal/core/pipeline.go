@@ -146,6 +146,45 @@ type BenignLookup interface {
 	Benign(addr netip.Addr) []string
 }
 
+// EdgeLookup is implemented by enrichers that know CDN/WAF edges
+// (enricher.cdncheck).
+type EdgeLookup interface {
+	Edge(addr netip.Addr) string
+}
+
+// Edge returns "kind:provider" when addr is a CDN or WAF edge.
+func (p *Pipeline) Edge(addr netip.Addr) string {
+	if p == nil {
+		return ""
+	}
+	for _, en := range p.enrichers {
+		if l, ok := en.e.(EdgeLookup); ok {
+			if s := l.Edge(addr); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+// EdgeStats is implemented by enrichers that count how much web traffic
+// arrives through CDN or WAF edges.
+type EdgeStats interface {
+	EdgeShare() (share float64, provider string, total int)
+}
+
+func (p *Pipeline) edgeStats() EdgeStats {
+	if p == nil {
+		return nil
+	}
+	for _, en := range p.enrichers {
+		if s, ok := en.e.(EdgeStats); ok {
+			return s
+		}
+	}
+	return nil
+}
+
 // Benign returns the warninglists addr is on, from every enricher that knows.
 func (p *Pipeline) Benign(addr netip.Addr) string {
 	if p == nil {

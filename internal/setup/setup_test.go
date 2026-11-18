@@ -23,6 +23,7 @@ import (
 	_ "github.com/pax-k/warden/modules/auditor/updates"
 	_ "github.com/pax-k/warden/modules/detector/pathprobe"
 	_ "github.com/pax-k/warden/modules/detector/threshold"
+	_ "github.com/pax-k/warden/modules/enricher/cdncheck"
 	_ "github.com/pax-k/warden/modules/enricher/geoip"
 	_ "github.com/pax-k/warden/modules/enricher/warninglist"
 	_ "github.com/pax-k/warden/modules/notifier/stdout"

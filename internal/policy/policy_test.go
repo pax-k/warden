@@ -185,3 +185,42 @@ func TestBenignTargetNeedsConfidentRule(t *testing.T) {
 		t.Fatalf("never_touch: %s", d.Verdict)
 	}
 }
+
+func TestEdgeTargetDenied(t *testing.T) {
+	c := cfg(t, ModeEnforce)
+	p := model.Proposal{Kind: model.ActBlockIP, Target: "104.16.1.1", By: "rule:ssh-bruteforce", TTL: time.Hour, Labels: &model.Labels{Confidence: 3}}
+	edge := State{Edge: "waf:cloudflare"}
+	if d := c.Decide(p, edge); d.Verdict != model.VerdictDeny || !strings.Contains(d.Reason, EdgeReason) || !strings.Contains(d.Reason, "waf:cloudflare") {
+		t.Fatalf("edge block must be denied with the reason: %s (%s)", d.Verdict, d.Reason)
+	}
+	if d := c.Decide(p, State{}); d.Verdict != model.VerdictAuto {
+		t.Fatalf("non-edge target changed: %s", d.Verdict)
+	}
+	// Notify proposals are not blocks.
+	if d := c.Decide(model.Proposal{Kind: model.ActNotify, Target: "104.16.1.1", By: "rule:x"}, edge); strings.Contains(d.Reason, EdgeReason) {
+		t.Fatal("notify must not be denied as an edge block")
+	}
+	// An operator rule that names edges explicitly lets the block through.
+	allow := &Config{Mode: ModeEnforce, Default: model.VerdictDeny, Rules: []Rule{
+		{Match: Match{Kind: "block_ip", Edge: "waf:cloudflare"}, Decide: model.VerdictAsk},
+		{Match: Match{Kind: "block_ip"}, Decide: model.VerdictAuto},
+	}}
+	allow.ApplyDefaults()
+	if err := allow.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if d := allow.Decide(p, edge); d.Verdict != model.VerdictAsk {
+		t.Fatalf("explicit edge rule: %s (%s)", d.Verdict, d.Reason)
+	}
+	// The same rule does not match other edges or ordinary addresses.
+	if d := allow.Decide(p, State{Edge: "cdn:fastly"}); d.Verdict != model.VerdictDeny {
+		t.Fatalf("other edge: %s (%s)", d.Verdict, d.Reason)
+	}
+	if d := allow.Decide(p, State{}); d.Verdict != model.VerdictAuto {
+		t.Fatalf("ordinary address must skip the edge rule: %s (%s)", d.Verdict, d.Reason)
+	}
+	bad := &Config{Mode: ModeEnforce, Default: model.VerdictAsk, Rules: []Rule{{Match: Match{Edge: "waf:["}, Decide: model.VerdictAsk}}}
+	if bad.Validate() == nil {
+		t.Fatal("bad edge glob accepted")
+	}
+}
