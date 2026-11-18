@@ -176,3 +176,53 @@ func TestAuditDiff(t *testing.T) {
 		t.Fatalf("report body:\n%s", r2.Report.Body)
 	}
 }
+
+// countingAnalyst records what it was asked.
+type countingAnalyst struct{}
+
+var analystCalls []string // evidence JSON seen per call
+
+func (countingAnalyst) Provision(context.Context, module.Deps, module.Config) error { return nil }
+func (countingAnalyst) Summarize(context.Context, []model.Finding) (string, error)  { return "", nil }
+func (countingAnalyst) Assess(ctx context.Context, inc *model.Incident, tb module.Toolbox) (*model.Assessment, error) {
+	ev, err := tb.Evidence(ctx, inc)
+	if err != nil {
+		return nil, err
+	}
+	analystCalls = append(analystCalls, ev)
+	return &model.Assessment{Verdict: "malicious", Confidence: 0.9, Summary: "ok"}, nil
+}
+
+func init() { module.Register("analyst.counting", func() module.Module { return countingAnalyst{} }) }
+
+func TestAnalystSkipsUnchangedEvidence(t *testing.T) {
+	ctx := context.Background()
+	analystCalls = nil
+	e, st, _ := newTestEngine(t, cfgYAML+"analyst: {enabled: true, module: analyst.counting, min_severity: high}\n")
+	bruteforce(ctx, e, "198.51.100.70", 4)
+	st.Flush()
+	incs, _ := st.ListIncidents(ctx, "src_ip:198.51.100.70", time.Time{}, 1)
+	if len(incs) != 1 {
+		t.Fatalf("want 1 incident, got %d", len(incs))
+	}
+	id := incs[0].ID
+	e.analyst.handle(ctx, id)
+	if len(analystCalls) != 1 || !strings.Contains(analystCalls[0], `"failed_logins": "4"`) {
+		t.Fatalf("first assessment should see the evidence: %v", analystCalls)
+	}
+	inc, _ := st.GetIncident(ctx, id)
+	if inc.Assessment == nil || inc.Assessment.EvidenceHash == "" {
+		t.Fatalf("assessment should record the evidence hash: %+v", inc.Assessment)
+	}
+	e.analyst.handle(ctx, id) // nothing new
+	if len(analystCalls) != 1 {
+		t.Fatalf("unchanged evidence was assessed again (%d calls)", len(analystCalls))
+	}
+	// New events change the evidence: assessed again.
+	e.process(ctx, model.RawRecord{Tag: "sshd", Line: "Nov 18 10:00:09 h sshd[1]: Accepted password for root from 198.51.100.70 port 1 ssh2"})
+	st.Flush()
+	e.analyst.handle(ctx, id)
+	if len(analystCalls) != 2 || !strings.Contains(analystCalls[1], `"success_after_failures": true`) {
+		t.Fatalf("changed evidence should be assessed: %v", analystCalls)
+	}
+}

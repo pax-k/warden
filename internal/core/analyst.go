@@ -5,12 +5,15 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"net/netip"
 	"os"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/pax-k/warden/internal/evidence"
+	"github.com/pax-k/warden/internal/policy"
 	"github.com/pax-k/warden/internal/report"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
@@ -107,16 +110,27 @@ func (r *analystRunner) handle(ctx context.Context, id string) {
 		e.log.Error("analyst: load incident", "id", id, "err", err)
 		return
 	}
+	ev, err := evidence.Build(ctx, e.store, inc, e.clock.Now(), e.protected)
+	if err != nil {
+		e.log.Error("analyst: evidence", "id", id, "err", err)
+		return
+	}
+	if inc.Assessment != nil && inc.Assessment.EvidenceHash == ev.Hash {
+		e.Metrics.Inc("warden_analyst_skipped_unchanged_total")
+		e.log.Info("analyst skipped: evidence unchanged since the last assessment", "incident", id)
+		return
+	}
 	actx, cancel := context.WithTimeout(ctx, e.cfg.Analyst.Timeout)
 	defer cancel()
 	start := time.Now()
-	as, err := r.a.Assess(actx, inc, &toolbox{e: e})
+	as, err := r.a.Assess(actx, inc, &toolbox{e: e, ev: ev})
 	e.Metrics.Inc(fmt.Sprintf(`warden_analyst_calls_total{ok="%t"}`, err == nil))
 	if err != nil {
 		e.log.Error("analyst failed", "incident", id, "err", err)
 		return
 	}
 	sanitizeAssessment(as, "analyst:"+r.name, e.clock.Now())
+	as.EvidenceHash = ev.Hash
 	e.log.Info("analyst assessed", "incident", id, "verdict", as.Verdict, "confidence", as.Confidence, "took", time.Since(start))
 
 	e.mu.Lock()
@@ -173,7 +187,30 @@ func sanitizeAssessment(a *model.Assessment, by string, now time.Time) {
 }
 
 // toolbox is the read-only view handed to the analyst.
-type toolbox struct{ e *Engine }
+type toolbox struct {
+	e  *Engine
+	ev *evidence.Evidence // precomputed for the incident being assessed
+}
+
+// Evidence implements module.Toolbox.
+func (t *toolbox) Evidence(ctx context.Context, inc *model.Incident) (string, error) {
+	if t.ev != nil && t.ev.Incident.Key == inc.Key {
+		return t.ev.JSON(), nil
+	}
+	ev, err := evidence.Build(ctx, t.e.store, inc, t.e.clock.Now(), t.e.protected)
+	if err != nil {
+		return "", err
+	}
+	return ev.JSON(), nil
+}
+
+// protected reports whether addr is in never_touch.
+func (e *Engine) protected(addr netip.Addr) bool {
+	e.mu.Lock()
+	pol := e.pol
+	e.mu.Unlock()
+	return policy.Protected(addr, pol.Prefixes())
+}
 
 func (t *toolbox) QueryEvents(ctx context.Context, q module.EventQuery) ([]model.Event, error) {
 	if q.Limit <= 0 || q.Limit > 200 {
