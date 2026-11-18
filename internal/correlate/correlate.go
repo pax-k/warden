@@ -45,6 +45,7 @@ func (c *Correlator) Add(s model.Signal) Result {
 			Updated:  now,
 			Severity: s.Severity,
 			State:    model.IncidentOpen,
+			Labels:   (*model.Labels)(nil).Merge(s.Labels),
 		}
 		inc.Signals = append(inc.Signals, s)
 		c.open[s.Key] = inc
@@ -55,6 +56,7 @@ func (c *Correlator) Add(s model.Signal) Result {
 		inc.Signals = append(inc.Signals, s)
 	}
 	inc.Updated = now
+	inc.Labels = inc.Labels.Merge(s.Labels)
 	inc.Severity = max(inc.Severity, s.Severity, escalate(inc))
 	return Result{Incident: inc, Escalated: inc.Severity > prev, PrevSeverity: prev}
 }

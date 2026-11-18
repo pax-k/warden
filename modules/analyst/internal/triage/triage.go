@@ -117,7 +117,7 @@ const SampleCount = 3
 func Prompt(ctx context.Context, tb module.Toolbox, inc *model.Incident) string {
 	evJSON, _ := tb.Evidence(ctx, inc)
 	var samples []model.Event
-	if ip, ok := strings.CutPrefix(inc.Key, "src_ip:"); ok {
+	if ip, ok := model.KeyField(inc.Key, "src_ip"); ok {
 		samples, _ = tb.QueryEvents(ctx, module.EventQuery{SrcIP: ip, Since: inc.Opened.Add(-time.Hour), Limit: SampleCount})
 	}
 	return RenderIncident(inc, evJSON, samples)

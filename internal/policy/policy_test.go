@@ -107,3 +107,44 @@ func TestMonitorMode(t *testing.T) {
 		t.Fatalf("never_touch must deny in monitor too: %+v", d)
 	}
 }
+
+func TestLabelMatch(t *testing.T) {
+	c := &Config{
+		Mode: ModeEnforce,
+		Rules: []Rule{
+			{Match: Match{Kind: "block_ip", Spoofable: ">=2"}, Decide: model.VerdictDeny},
+			{Match: Match{Kind: "block_ip", Confidence: "<2"}, Decide: model.VerdictAsk},
+			{Match: Match{Kind: "block_ip", Attack: "T1110*"}, Decide: model.VerdictAuto},
+		},
+		Default: model.VerdictDryRun,
+	}
+	c.ApplyDefaults()
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	p := func(l *model.Labels) model.Proposal {
+		return model.Proposal{Kind: model.ActBlockIP, Target: "198.51.100.9", By: "rule:x", Labels: l}
+	}
+	for _, tt := range []struct {
+		name string
+		l    *model.Labels
+		want model.Verdict
+	}{
+		{"no labels match no label rule", nil, model.VerdictDryRun},
+		{"spoofable", &model.Labels{Confidence: 3, Spoofable: 2, Attack: []string{"T1110.001"}}, model.VerdictDeny},
+		{"low confidence", &model.Labels{Confidence: 1, Attack: []string{"T1110.001"}}, model.VerdictAsk},
+		{"attack glob", &model.Labels{Confidence: 3, Attack: []string{"T1595", "T1110.003"}}, model.VerdictAuto},
+		{"other technique", &model.Labels{Confidence: 3, Attack: []string{"T1595"}}, model.VerdictDryRun},
+	} {
+		if got := c.Decide(p(tt.l), State{}).Verdict; got != tt.want {
+			t.Errorf("%s: got %s, want %s", tt.name, got, tt.want)
+		}
+	}
+	for _, bad := range []string{">=4", "high", "=>2"} {
+		c := &Config{Mode: ModeEnforce, Default: model.VerdictAsk, Rules: []Rule{{Match: Match{Confidence: bad}, Decide: model.VerdictAsk}}}
+		c.ApplyDefaults()
+		if err := c.Validate(); err == nil {
+			t.Errorf("confidence %q accepted", bad)
+		}
+	}
+}
