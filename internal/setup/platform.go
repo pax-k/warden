@@ -82,7 +82,7 @@ func NetNS(s System, p inventory.Platform) Probe {
 	}
 	var veth, other []string
 	for _, a := range addrs {
-		if a.IP.IsLoopback() || slices.Contains(veth, a.Iface) || slices.Contains(other, a.Iface) {
+		if a.IP.IsLoopback() || a.Iface == "lo" || slices.Contains(veth, a.Iface) || slices.Contains(other, a.Iface) {
 			continue
 		}
 		idx, err1 := s.readFile(filepath.Join("/sys/class/net", a.Iface, "ifindex"))
