@@ -135,6 +135,21 @@ incidents + operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
 - **Feed sets** (`block_set`) start in monitor, check never-touch by prefix overlap
   in both processes, and expire with their feed.
 
+## Planned: deployment model and SIEM / SOAR / EDR
+
+See [ADR 0008](adr/0008-deployment-model-and-integrations.md) (proposed).
+warden stays out of the traffic path. It changes state in datapaths that already
+exist and hands conclusions to other tools.
+
+```
+                      ┌─ enforcer ─► nftables sets (kernel)
+daemon ─ decisions ───┤
+                      └─ decisions stream (bouncer API) ─► nginx / Traefik / Caddy / edge bouncers
+daemon ─ store cursor ─► Exporters (OTLP, HTTP: HEC / Elastic / Sentinel, syslog) ─► SIEM   [OCSF]
+SOAR ─ proposals:write ─► policy.Decide (by: soar:<key>, ask unless matched)
+EDR  ─ findings:write ─► untrusted events ─► correlation
+```
+
 ## Dashboard and chat agent
 
 See [ADR 0005](adr/0005-web-ui-and-chat-agent.md).

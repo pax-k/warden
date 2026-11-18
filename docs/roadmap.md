@@ -3,7 +3,9 @@
 > Milestones v0.2–v1.0 include the phases of the
 > [decision-models plan](decision-models-plan.md) (marked P0a…P5), the
 > [rule packs plan](rule-packs-plan.md) (marked R0…R10) and the
-> [integrations plan](integrations-plan.md) (marked I1…I10).
+> [integrations plan](integrations-plan.md) (marked I1…I10). X1…X4 come from
+> [ADR 0008](adr/0008-deployment-model-and-integrations.md) (deployment model,
+> SIEM / SOAR / EDR).
 >
 > **Renumbered on 2026-11-18.** Two new milestones were added (v0.3 Threat intel and
 > v0.5 Files and host state), so later milestones moved: Adaptive v0.3 → v0.4,
@@ -110,6 +112,19 @@ anything the operator has not promoted.
 - **Sigma import:** `warden rules import sigma`, an offline converter for
   `product: linux` (sshd, auth, syslog) and `category: webserver`, with a
   field-mapping file. Output is a normal pack (tests, backtest, monitor).
+- **X1** Decisions stream: read-only, applied bans and feed sets only,
+  wire-compatible with the CrowdSec bouncer API subset so existing nginx /
+  Traefik / Caddy / HAProxy / Cloudflare bouncers block in the proxy. Own
+  listener, loopback by default. [ADR 0008](adr/0008-deployment-model-and-integrations.md).
+- **X2** `Exporter` module kind for SIEMs: store cursor (at least once,
+  never blocks the pipeline), OCSF with an ECS mapping; `exporter.otlp`,
+  `exporter.http` (Splunk HEC, Elastic bulk, Sentinel presets),
+  `exporter.syslog` (RFC 5424 / CEF). Incidents, decisions, findings and bans by
+  default; raw events opt-in.
+- **X3** Scoped integration keys (`decisions:read`, `proposals:write`,
+  `findings:write`), separate from the operator login token. SOAR proposals
+  are attributed to `soar:<key>` and are `ask` unless a policy rule matches
+  them explicitly.
 
 ### v0.4 Adaptive
 
@@ -174,6 +189,11 @@ entries and units — and tie it back to the traffic that caused it.
 - Agent drafts rules into a review queue.
 
 ### v0.7 eBPF
+
+- **X4** EDR coexistence: fingerprinting and audit record EDR agents
+  that are present; warden's eBPF sensors stay off by default when one is found;
+  authenticated webhook source for EDR alerts (untrusted, correlation only).
+  [ADR 0008](adr/0008-deployment-model-and-integrations.md).
 
 - `source.ebpf` (cilium/ebpf) for exec/connect/file; `kill_proc` and cgroup
   egress isolation actuators.
