@@ -213,6 +213,7 @@ On a `release/vX.Y.0` branch:
 
 - **Kick-off:** `/milestone vX.Y` runs Steps 0–2 and stops for your approval of the brief and gates.
 - **One session per phase.** After the brief is approved, each wave's phases can run in parallel sessions, each in its own worktree on its own `vX.Y/<id>` branch, with the brief and its plan section as the whole prompt. Phases that touch the same files run one after another.
+- **A phase end to end:** `/phase <ID>` runs Step 3 for one phase, and `/phase` with no ID picks the next unblocked one from the brief. It stops for you three times: the plan, the push, and the merge. `/phase --wave` starts a session per unblocked phase of the current wave. CI and review go through `/pr-review`, which runs the checks locally and posts a `local-ci` status on the PR.
 - **Resume:** a new session reads the brief first, then `gh issue view N`, then the plan section. Old threads are not needed.
 - **Approvals stay with you:** accepting ADRs, merging, tagging, promoting packs or feeds out of monitor, and anything that pushes.
 
