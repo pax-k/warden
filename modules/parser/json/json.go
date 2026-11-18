@@ -162,7 +162,9 @@ func (p *Parser) count(reason string) {
 
 // Parse implements module.Parser.
 func (p *Parser) Parse(r *model.RawRecord) ([]model.Event, error) {
-	if !p.ready {
+	// Untagged records reach every parser without Accepts (the pipeline's
+	// fallback), so routing is checked here too.
+	if !p.Accepts(r) {
 		return nil, nil
 	}
 	line := strings.TrimSpace(r.Line)
@@ -244,4 +246,3 @@ func lookup(v any, p path) (string, bool) {
 	}
 	return "", false
 }
-

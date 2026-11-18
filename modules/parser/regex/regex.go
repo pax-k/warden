@@ -163,7 +163,10 @@ func (p *Parser) name() string {
 
 // Parse implements module.Parser.
 func (p *Parser) Parse(r *model.RawRecord) ([]model.Event, error) {
-	if len(p.pats) == 0 {
+	// The pipeline offers untagged records to every parser without asking
+	// Accepts, so routing is checked here too: a line from another program
+	// must never match these patterns.
+	if !p.Accepts(r) {
 		return nil, nil
 	}
 	if len(r.Line) > mapping.MaxLine {
@@ -209,7 +212,6 @@ func (p *Parser) Parse(r *model.RawRecord) ([]model.Event, error) {
 			p.count(string(problem))
 			return nil, nil
 		}
-		ev.Raw = r.Line
 		return []model.Event{ev}, nil
 	}
 	return nil, nil

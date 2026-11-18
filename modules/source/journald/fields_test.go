@@ -24,7 +24,7 @@ func TestFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	line := []byte(`{"MESSAGE":"Process 42 (nginx) dumped core.","SYSLOG_IDENTIFIER":"systemd-coredump","UNIT":"nginx.service","COREDUMP_EXE":[47,117,115,114],"COREDUMP_SIGNAL_NAME":"SIGSEGV","_COMM":"systemd-coredum"}`)
+	line := []byte(`{"MESSAGE":"Process 42 (nginx) dumped core.","SYSLOG_IDENTIFIER":"systemd-coredump","UNIT":"nginx.service","COREDUMP_EXE":[47,117,115,114],"COREDUMP_SIGNAL_NAME":["SIGSEGV","SIGABRT"],"_COMM":"systemd-coredum"}`)
 	var e entry
 	if err := json.Unmarshal(line, &e); err != nil {
 		t.Fatal(err)

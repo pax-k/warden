@@ -83,10 +83,13 @@ func TestCaddy(t *testing.T) {
 	if got := e.Time.UTC(); got.Unix() != 1763546400 || got.Nanosecond() < 249_000_000 || got.Nanosecond() > 251_000_000 {
 		t.Errorf("time %s", got)
 	}
+	if evs, _ := p.Parse(&model.RawRecord{Line: caddyLine}); len(evs) != 0 {
+		t.Error("untagged record parsed (pipeline fallback must not bypass routing)")
+	}
 	hostile := []struct{ line, drop string }{
-		{`{"logger":"http.log.error","request":{"remote_ip":"203.0.113.7"}}`, ""},       // filtered by match
-		{`{"logger":"http.log.access","request":{"remote_ip":"evil"}}`, "bad_src_ip"},     // never attributed
-		{`{"logger":"http.log.access","request":{}}`, "no_src_ip"},                        // http.req needs an address
+		{`{"logger":"http.log.error","request":{"remote_ip":"203.0.113.7"}}`, ""},          // filtered by match
+		{`{"logger":"http.log.access","request":{"remote_ip":"evil"}}`, "bad_src_ip"},      // never attributed
+		{`{"logger":"http.log.access","request":{}}`, "no_src_ip"},                         // http.req needs an address
 		{`{"logger":"http.log.access","request":{"remote_ip":["203.0.113.7"]`, "bad_json"}, // truncated
 		{`not json at all`, ""},
 		{`{"logger":"http.log.access","pad":"` + strings.Repeat("x", 70<<10) + `"}`, "too_long"},

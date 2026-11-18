@@ -93,6 +93,16 @@ func TestParse(t *testing.T) {
 	if p.Accepts(&model.RawRecord{Tag: "nginx"}) {
 		t.Error("other tag accepted")
 	}
+	// The pipeline's fallback calls Parse on untagged records without
+	// Accepts: a matching line from elsewhere must still be refused.
+	for _, r := range []*model.RawRecord{
+		{Line: "2026-11-19T10:00:00Z login failed user=root ip=203.0.113.7"},
+		{Line: "2026-11-19T10:00:00Z login failed user=root ip=203.0.113.7", Meta: map[string]string{"ident": "other"}},
+	} {
+		if evs, _ := p.Parse(r); len(evs) != 0 {
+			t.Errorf("unrouted record parsed: %+v", r)
+		}
+	}
 }
 
 func TestSyslogAndIdents(t *testing.T) {
