@@ -23,8 +23,8 @@ type RuleDraft struct {
 	YAML      string          `json:"yaml"`
 	Rationale string          `json:"rationale,omitempty"`
 	By        string          `json:"by"`
-	Status    string          `json:"status"`
-	Result    json.RawMessage `json:"result"`
+	Status    string          `json:"status" tstype:"'draft' | 'approved' | 'rejected' | 'retired'"`
+	Result    json.RawMessage `json:"result" tstype:"SimResult"`
 	Created   time.Time       `json:"created"`
 	Decided   *time.Time      `json:"decided,omitempty"`
 }

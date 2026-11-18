@@ -228,6 +228,8 @@ export function useChat(): ChatController {
                       tone: "muted",
                     },
                   ];
+                if (ev.stop === "cancelled")
+                  return [...cur, { kind: "note", key: `ln${stamp}`, text: "Stopped.", tone: "muted" }];
                 if (ev.stop === "refusal")
                   return [
                     ...cur,
@@ -274,6 +276,16 @@ export function useChat(): ChatController {
     [busy, convId, qc, remember],
   );
 
+  // Stop asks the server to cancel, so the model call ends too; if that
+  // request fails, dropping the connection has the same effect.
+  const stop = useCallback(() => {
+    if (!convId) {
+      abort.current?.abort();
+      return;
+    }
+    chatApi.cancel(convId).catch(() => abort.current?.abort());
+  }, [convId]);
+
   const reset = useCallback(() => {
     abort.current?.abort();
     loaded.current = undefined;
@@ -305,7 +317,7 @@ export function useChat(): ChatController {
       page={page}
       provider={info.data?.provider}
       onSend={(t) => send(t, page)}
-      onStop={() => abort.current?.abort()}
+      onStop={stop}
       onNew={reset}
       onDiscard={discard}
       onClose={() => setOpen(false)}

@@ -93,6 +93,7 @@ See [docs/install.md](docs/install.md) and the hardened units in `deploy/systemd
 - [Architecture](docs/architecture.md)
 - [Roadmap](docs/roadmap.md)
 - [Plan: decision models and baselines](docs/decision-models-plan.md)
+- [Plan: rule packs, profiles and container coverage](docs/rule-packs-plan.md)
 - [ADRs](docs/adr/)
 
 ## License

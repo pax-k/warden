@@ -104,6 +104,9 @@ type Web struct {
 	AllowRemote bool `yaml:"allow_remote"`
 	// Hosts are extra Host header values to accept (reverse-proxy names).
 	Hosts []string `yaml:"hosts"`
+	// GeoIPDB is an optional MaxMind-format (.mmdb) database used to show
+	// where source addresses are. A City-level database also enables the map.
+	GeoIPDB string `yaml:"geoip_db"`
 }
 
 // Config is the whole file.

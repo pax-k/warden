@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -80,6 +81,13 @@ func (s *Service) Register(mux *http.ServeMux) {
 		err := st.DeleteConversation(r.Context(), r.PathValue("id"))
 		writeJSON(w, map[string]bool{"deleted": err == nil}, err)
 	})
+	mux.HandleFunc("POST /v1/chat/conversations/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := st.GetConversation(r.Context(), r.PathValue("id")); err != nil {
+			writeJSON(w, nil, err)
+			return
+		}
+		writeJSON(w, map[string]bool{"cancelled": s.Cancel(r.PathValue("id"))}, nil)
+	})
 	mux.HandleFunc("POST /v1/chat/conversations/{id}/messages", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Text    string       `json:"text"`
@@ -125,7 +133,12 @@ func (s *Service) stream(w http.ResponseWriter, r *http.Request, convID, text st
 		return
 	}
 	if r.Context().Err() != nil {
-		return // the operator stopped the answer; nothing to report
+		return // the browser went away; nobody to report to
+	}
+	if errors.Is(err, context.Canceled) {
+		// Stopped through the cancel endpoint: tell the open stream.
+		emit(Event{Type: "done", Stop: "cancelled"})
+		return
 	}
 	if code := statusOf(err); code >= 500 {
 		s.log.Warn("chat turn failed", "conversation", convID, "err", err)

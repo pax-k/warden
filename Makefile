@@ -3,7 +3,7 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev
 LDFLAGS  := -s -w -X main.version=$(VERSION)
 export CGO_ENABLED=0
 
-.PHONY: build build-ui web web-check dev dev-claude test vet lint cross itest smoke replay clean
+.PHONY: build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke replay clean
 
 build:
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/warden
@@ -16,6 +16,15 @@ web:
 build-ui: web
 	go build -trimpath -tags ui -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/warden
 
+# Regenerate the dashboard's TypeScript types from the Go structs (tygo.yaml).
+TYGO := github.com/gzuidhof/tygo@v0.2.21
+gen-types:
+	go run $(TYGO) generate
+
+# Fails when web/src/api/gen is out of date with the Go structs.
+check-types: gen-types
+	git diff --exit-code -- web/src/api/gen
+
 web-check:
 	cd web && pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck && pnpm test
 
@@ -23,6 +32,14 @@ web-check:
 dev: build-ui
 	./$(BIN) replay -c testdata/dev.yaml --now 2026-11-18T12:00:00Z --serve 127.0.0.1:9478 \
 		testdata/auth.log testdata/access.log:nginx testdata/auth-repeat.log:sshd
+
+# A real daemon tailing tmp/dev/*.log while a script appends synthetic attack
+# traffic, so the dashboard updates live. Dry-run actuator; nothing is blocked.
+dev-live: build-ui
+	mkdir -p tmp/dev
+	@echo "dashboard: http://127.0.0.1:9478  (login token: $${WARDEN_WEB_TOKEN:-local-dev-token-0123456789})"
+	WARDEN_WEB_TOKEN=$${WARDEN_WEB_TOKEN:-local-dev-token-0123456789} sh -c \
+		'scripts/dev-traffic.sh tmp/dev & trap "kill $$!" EXIT INT TERM; ./$(BIN) daemon -c testdata/dev.yaml'
 
 # Same, with the real chat agent. Needs ANTHROPIC_API_KEY (read from .env if present).
 dev-claude: build-ui

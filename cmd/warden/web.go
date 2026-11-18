@@ -11,6 +11,7 @@ import (
 	"github.com/pax-k/warden/internal/core"
 	"github.com/pax-k/warden/internal/ctl"
 	"github.com/pax-k/warden/internal/drafts"
+	"github.com/pax-k/warden/internal/geo"
 	"github.com/pax-k/warden/internal/web"
 )
 
@@ -31,7 +32,17 @@ func apiHandler(ctx context.Context, cfg *config.Config, e *core.Engine, log *sl
 			register = svc.Register
 		}
 	}
-	return ctl.Handler(e, register, ds.Register)
+	var gdb *geo.DB
+	if cfg.Web.GeoIPDB != "" {
+		db, err := geo.Open(cfg.Web.GeoIPDB)
+		if err != nil {
+			log.Error("geoip lookups disabled", "err", err)
+		} else {
+			gdb = db
+			log.Info("geoip database loaded", "type", db.Type())
+		}
+	}
+	return ctl.Handler(e, register, ds.Register, geo.Register(gdb))
 }
 
 // newWebServer builds the dashboard server over an API handler.

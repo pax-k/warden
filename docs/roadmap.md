@@ -1,7 +1,8 @@
 # Roadmap
 
 > Milestones v0.2–v1.0 include the phases of the
-> [decision-models plan](decision-models-plan.md) (marked P0a…P5).
+> [decision-models plan](decision-models-plan.md) (marked P0a…P5) and the
+> [rule packs plan](rule-packs-plan.md) (marked R0…R10).
 
 ## v0.1 (MVP)
 
@@ -44,6 +45,19 @@ LLM-drafted rules behind a review queue were pulled forward; see ADR 0005.)
 - **P0b** Evidence builder: incident → trusted facts (counts, distinct users,
   success after fail, first seen, path classes, UA class, ASN/hosting from the
   enricher). The analyst reads evidence; raw lines become quoted extras.
+- **R0** Docs: where warden fits (fail2ban, CrowdSec, Falco, edge WAF) and an
+  attack walkthrough; bans cover Docker-published ports, not yet behind a CDN.
+- **R1** Rule packs: one YAML file with metadata (id, version, references,
+  mode, expiry) and rules for `threshold` and `pathprobe`; path-probe defaults
+  move into a built-in pack; loaded from `rules.d/`.
+- **R2** Hot reload of rules (file watch, SIGHUP, `ctl rules reload`); old
+  set kept on error; reloads recorded.
+- **R3** Monitor mode per pack/rule, backtest on load against stored events,
+  "would have blocked N" and Promote in the dashboard.
+- **R4** `ua_class` in `parser.nginx` (scanner / tool / bot / browser /
+  empty); scanner UA fires on the first request; feeds P0b.
+- **R5** Failure behaviour as settings (enforcer unreachable, bad pack,
+  store full), each with a metric and a health tile.
 
 ### v0.3 Adaptive
 
@@ -60,6 +74,14 @@ LLM-drafted rules behind a review queue were pulled forward; see ADR 0005.)
   operator labels) through analysts (Qwen3.5-9B, Foundation-Sec-8B,
   RedSage-8B, Claude; Jev opt-in) and forecasters (Go vs TSFM). Reports
   accuracy, false-positive rate, calibration, latency, cost.
+- **R6** `warden init`: fingerprint the host, pick profiles (ssh, nginx,
+  wordpress, docker…), merge them (maps deep, scalars override, lists
+  append), propose a config in dry-run; `warden config explain`.
+- **R7** Container logs through the Docker journald driver; container name on
+  events and incidents; parser chosen per container.
+- **R8** Container posture audit (privileged, caps, root, Docker socket mounts,
+  `0.0.0.0` ports) as a separate root one-shot job without network; ADR 0006
+  amends ADR 0002.
 
 ### v0.4 Autonomous agent
 
@@ -80,6 +102,8 @@ LLM-drafted rules behind a review queue were pulled forward; see ADR 0005.)
 
 - `source.ebpf` (cilium/ebpf) for exec/connect/file; `kill_proc` and cgroup
   egress isolation actuators.
+- **R9** Blocking behind a CDN: `trusted_proxies` for the real client IP and
+  an nginx / Caddy deny-map actuator in the enforcer (not an inline proxy).
 - Forecasters on eBPF series (egress, process rates).
 
 ### v0.6 Hardening as code
@@ -93,3 +117,5 @@ LLM-drafted rules behind a review queue were pulled forward; see ADR 0005.)
 - Cross-host forecasting; anonymised cross-host summaries (same attack on
   several hosts within an hour).
 - Answer cache keyed on bucketed evidence.
+- **R10** Signed rule feeds (minisign / Sigstore), always starting in
+  monitor; distributed by warden-hub.

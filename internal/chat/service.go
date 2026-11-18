@@ -124,7 +124,7 @@ type Service struct {
 	watches WatchCreator
 
 	mu   sync.Mutex
-	busy map[string]bool
+	busy map[string]context.CancelFunc // conversations with an answer in flight
 }
 
 // New provisions the configured chat module.
@@ -142,7 +142,7 @@ func NewWith(e *core.Engine, p module.Chat, name string, cfg config.Chat, log *s
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &Service{e: e, p: p, name: name, cfg: cfg, log: log, busy: map[string]bool{}, index: map[string]*tool{}}
+	s := &Service{e: e, p: p, name: name, cfg: cfg, log: log, busy: map[string]context.CancelFunc{}, index: map[string]*tool{}}
 	s.tools = append(readTools(), proposeTools()...)
 	s.tools = append(s.tools, extraTools()...)
 	for i := range s.tools {
@@ -243,12 +243,14 @@ func (s *Service) Send(ctx context.Context, convID, text string, page *PageConte
 	if _, err := st.GetConversation(ctx, convID); err != nil {
 		return err
 	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	s.mu.Lock()
-	if s.busy[convID] {
+	if _, running := s.busy[convID]; running {
 		s.mu.Unlock()
 		return ErrBusy
 	}
-	s.busy[convID] = true
+	s.busy[convID] = stop
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -338,6 +340,18 @@ func (s *Service) Send(ctx context.Context, convID, text string, page *PageConte
 	}
 	emit(Event{Type: "done", Stop: "turn_limit"})
 	return nil
+}
+
+// Cancel stops the answer in flight for a conversation, if there is one. The
+// stored history stays valid: tool calls already requested still get results.
+func (s *Service) Cancel(convID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stop, ok := s.busy[convID]
+	if ok {
+		stop()
+	}
+	return ok
 }
 
 func (s *Service) runTool(ctx context.Context, c module.ChatToolCall, writes *int) (toolResult, error) {

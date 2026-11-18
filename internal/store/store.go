@@ -385,9 +385,9 @@ func (s *Store) GetAction(ctx context.Context, id string) (model.Action, *model.
 
 // ActionRow is an action with its receipt and decision reason.
 type ActionRow struct {
-	model.Action
-	Decision string         `json:"decision"`
-	Receipt  *model.Receipt `json:"receipt,omitempty"`
+	model.Action `tstype:",extends"`
+	Decision     string         `json:"decision"`
+	Receipt      *model.Receipt `json:"receipt,omitempty"`
 }
 
 // ListActions returns actions filtered by status ("" for all), newest first.

@@ -1,7 +1,25 @@
-# Config for `make dev` and the dashboard end-to-end tests: like replay.yaml,
-# but only SSH rules act on their own, so web-scanner bans wait for approval
-# and the approvals queue has something in it.
+# Development config, used two ways:
+#
+#   make dev        replays the sample logs and serves the dashboard over the
+#                   result (sources and enforcer below are replaced by replay)
+#   make dev-live   runs a real daemon that tails tmp/dev/*.log while
+#                   scripts/dev-traffic.sh appends synthetic attack traffic
+#
+# Only SSH rules act on their own here, so web-scanner bans wait for approval
+# and the approvals queue has something in it. Nothing is ever really blocked:
+# the enforcer is embedded and uses the dry-run actuator.
 host: dev
+data_dir: tmp/dev/data
+ctl_socket: tmp/dev/ctl.sock
+sources:
+  - name: auth
+    module: source.file
+    tag: sshd
+    config: { path: tmp/dev/auth.log }
+  - name: nginx
+    module: source.file
+    tag: nginx
+    config: { path: tmp/dev/access.log }
 parsers:
   - module: parser.sshd
   - module: parser.nginx
@@ -13,15 +31,23 @@ detectors:
 correlation:
   window: 1h
 policy:
-  mode: enforce          # replay always uses the dry-run actuator
+  mode: enforce          # safe: the actuator below only records
   never_touch: [10.0.0.0/8, 192.0.2.10]
   rules:
     - match: { kind: block_ip, by: "rule:ssh-*", max_ttl: 24h }
       decide: auto
   default: ask
 enforcer:
+  embedded: true         # development only: no privilege separation
   actuators:
     - module: actuator.dryrun
+notifiers:
+  - module: notifier.stdout
+web:
+  listen: 127.0.0.1:9478
+  # A made-up database that places the documentation ranges at arbitrary
+  # cities so the map has something to show (internal/geo/devdb).
+  geoip_db: testdata/dev-geo.mmdb
 # The offline provider needs no API key: it runs a fixed script through the
 # real tool loop. Use chat.anthropic (and ANTHROPIC_API_KEY) for real answers.
 chat:

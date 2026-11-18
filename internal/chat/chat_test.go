@@ -282,10 +282,17 @@ func TestSendGuards(t *testing.T) {
 		if err := svc.Send(ctx, conv.ID, "second", nil, nop); !errors.Is(err, chat.ErrBusy) {
 			t.Fatalf("want ErrBusy, got %v", err)
 		}
-		cancel() // the operator stops the answer
+		// The operator stops the answer through the service, not by dropping the request.
+		if !svc.Cancel(conv.ID) {
+			t.Fatal("Cancel found nothing to stop")
+		}
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Fatalf("cancelled send: %v", err)
 		}
+		if svc.Cancel(conv.ID) {
+			t.Fatal("Cancel reported a running answer after it stopped")
+		}
+		cancel()
 
 		// Budget: tokens already spent today block further calls.
 		close(p.block)
@@ -500,6 +507,73 @@ func TestDraftAndWatchToolsOnlyCreateRecords(t *testing.T) {
 		}
 		if kinds["rule_draft"] != 1 || kinds["watch"] != 1 {
 			t.Errorf("cards: %v", kinds)
+		}
+	})
+}
+
+func TestCancelEndpointStopsTheStream(t *testing.T) {
+	withEngine(t, nil, func(e *core.Engine) {
+		p := &scripted{block: make(chan struct{}), entered: make(chan struct{}, 1)}
+		svc := chat.NewWith(e, p, "test", chatCfg(), nil)
+		srv := httptest.NewServer(ctl.Handler(e, svc.Register))
+		defer srv.Close()
+		conv, _ := svc.Create(context.Background())
+		base := srv.URL + "/v1/chat/conversations/" + conv.ID
+
+		post := func(url, body string) map[string]any {
+			resp, err := http.Post(url, "application/json", strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			var v map[string]any
+			_ = json.NewDecoder(resp.Body).Decode(&v)
+			v["_status"] = resp.StatusCode
+			return v
+		}
+		if v := post(base+"/cancel", ""); v["cancelled"] != false {
+			t.Fatalf("cancel with nothing running: %v", v)
+		}
+		if v := post(srv.URL+"/v1/chat/conversations/nope/cancel", ""); v["_status"] != 404 {
+			t.Fatalf("cancel unknown conversation: %v", v)
+		}
+
+		got := make(chan string, 1)
+		go func() {
+			resp, err := http.Post(base+"/messages", "application/json", strings.NewReader(`{"text":"hi"}`))
+			if err != nil {
+				got <- "error: " + err.Error()
+				return
+			}
+			defer resp.Body.Close()
+			b := new(strings.Builder)
+			sc := bufio.NewScanner(resp.Body)
+			for sc.Scan() {
+				b.WriteString(sc.Text())
+			}
+			got <- b.String()
+		}()
+		select {
+		case <-p.entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("provider was never called")
+		}
+		if v := post(base+"/cancel", ""); v["cancelled"] != true {
+			t.Fatalf("cancel: %v", v)
+		}
+		select {
+		case body := <-got:
+			if !strings.Contains(body, `"stop":"cancelled"`) {
+				t.Fatalf("stream should end with a cancelled marker, got %q", body)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("stream did not end after cancel")
+		}
+		// The conversation is usable again and its history is intact.
+		close(p.block)
+		p.turns = []module.ChatResponse{{Stop: module.ChatStopEnd, Text: "ok"}}
+		if err := svc.Send(context.Background(), conv.ID, "again", nil, func(chat.Event) {}); err != nil {
+			t.Fatal(err)
 		}
 	})
 }

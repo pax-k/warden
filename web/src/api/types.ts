@@ -1,105 +1,39 @@
-// Wire types of the control API. These mirror the JSON produced by pkg/model,
-// internal/store and internal/core. Durations are nanoseconds; times are
+// Wire types of the control API.
+//
+// Everything a Go struct serializes is generated from that struct into ./gen
+// (see tygo.yaml; `make gen-types`). This file re-exports those under the
+// names the app uses and adds the few shapes that handlers assemble by hand
+// (response envelopes built from maps). Durations are nanoseconds; times are
 // RFC3339 strings; severities are names.
 
-export type Severity = "info" | "low" | "medium" | "high" | "critical";
+import type { AuditSummary, Rate, WatchStatus } from "./gen/core";
+import type { Action, Event, Finding, Incident, Receipt, Severity } from "./gen/model";
+import type { ActionRow, Bucket, SourceStat } from "./gen/store";
+
+export type { AuditResult, AuditSummary, Rate, RuleStatus, Status } from "./gen/core";
+export type { Outcome as SimOutcome, Result as SimResult } from "./gen/drafts";
+export type {
+  Action,
+  Assessment,
+  Event,
+  Finding,
+  Incident,
+  Proposal,
+  Receipt,
+  Severity,
+  Signal,
+  Verdict,
+} from "./gen/model";
+export type { ActionRow, Bucket, Conversation, RuleDraft, SourceStat, WatchQuery } from "./gen/store";
+
+export type ActionStatus = Action["status"];
+export type IncidentState = Incident["state"];
+/** A watch as listed by the API: the stored watch plus its current count. */
+export type Watch = WatchStatus;
+
 export const SEVERITIES: Severity[] = ["info", "low", "medium", "high", "critical"];
 
-export interface Event {
-  id: string;
-  time: string;
-  source: string;
-  kind: string;
-  src_ip?: string;
-  user?: string;
-  fields?: Record<string, string>;
-  raw: string;
-}
-
-export interface Proposal {
-  kind: string;
-  target: string;
-  ttl: number;
-  reason: string;
-  by: string;
-}
-
-export interface Signal {
-  id: string;
-  time: string;
-  rule_id: string;
-  severity: Severity;
-  key: string;
-  summary: string;
-  event_ids?: string[];
-  proposes?: Proposal[];
-}
-
-export interface Assessment {
-  by: string;
-  time: string;
-  verdict: "malicious" | "suspicious" | "benign" | "unknown";
-  confidence: number;
-  summary: string;
-  proposals?: Proposal[];
-}
-
-export type IncidentState = "open" | "actioned" | "closed";
-
-export interface Incident {
-  id: string;
-  key: string;
-  opened: string;
-  updated: string;
-  severity: Severity;
-  state: IncidentState;
-  signals: Signal[] | null;
-  assessment?: Assessment;
-}
-
-export type ActionStatus =
-  | "pending"
-  | "applied"
-  | "dryrun"
-  | "denied"
-  | "rejected"
-  | "reverted"
-  | "expired"
-  | "failed";
-
-export interface Action {
-  id: string;
-  incident_id?: string;
-  kind: string;
-  target: string;
-  ttl: number;
-  reason: string;
-  by: string;
-  status: ActionStatus;
-  created: string;
-}
-
-export interface Receipt {
-  action_id: string;
-  kind: string;
-  target: string;
-  applied: string;
-  expires: string;
-}
-
-export interface ActionRow extends Action {
-  decision: string;
-  receipt?: Receipt;
-}
-
-export interface Finding {
-  auditor: string;
-  check_id: string;
-  severity: Severity;
-  title: string;
-  detail?: string;
-  remediation?: string;
-}
+// --- Response envelopes assembled in internal/ctl (not Go structs). ---
 
 export interface Findings {
   run_id: string;
@@ -109,37 +43,9 @@ export interface Findings {
   resolved?: Finding[];
 }
 
-export interface AuditResult {
-  RunID: string;
-  Findings: Finding[] | null;
-  Added: Finding[] | null;
-  Resolved: Finding[] | null;
-  Summary: string;
-}
-
-export interface Status {
-  host: string;
-  mode: "enforce" | "dryrun";
-  uptime: string;
-  sources: string[] | null;
-  analyst: boolean;
-  version?: string;
-  now: string;
-  replay?: boolean;
-  counts: Record<string, number>;
-  counters: Record<string, number>;
-  incidents_correlating: number;
-}
-
 export interface EventsPage {
   events: Event[];
   next_cursor?: string;
-}
-
-export interface Bucket {
-  time: string;
-  total: number;
-  counts: Record<string, number>;
 }
 
 export interface Histogram {
@@ -149,30 +55,19 @@ export interface Histogram {
   buckets: Bucket[];
 }
 
-export interface SourceStat {
-  src_ip: string;
-  count: number;
-  kinds: number;
-  first: string;
-  last: string;
-}
-
 export interface TopStats {
   since: string;
   sources: SourceStat[];
   kinds: Record<string, number>;
 }
 
-export interface RuleStatus {
-  id: string;
-  detector?: string;
-  description?: string;
-  severity: Severity;
-  summary: string;
-  proposes?: string;
-  yaml?: string;
-  hits: number;
-  last_fired?: string;
+/** Where an address is, when a GeoIP database is configured. */
+export interface GeoInfo {
+  country?: string;
+  country_name?: string;
+  city?: string;
+  lat?: number;
+  lon?: number;
 }
 
 export interface IpSummary {
@@ -223,74 +118,11 @@ export interface ConfigView {
   reporting: { alert_min_severity: Severity; digest_every: number };
 }
 
-export interface Rate {
-  seconds: number;
-  events: Record<string, number>;
-  total: number;
-}
-
+/** Live updates: the bus's Update with its payload typed per kind. */
 export type Update =
   | { type: "event"; time: string; data: Event }
   | { type: "incident"; time: string; data: Incident }
   | { type: "action"; time: string; data: Action }
   | { type: "rate"; time: string; data: Rate }
-  | {
-      type: "audit";
-      time: string;
-      data: { run_id: string; findings: number; added: number; resolved: number };
-    }
+  | { type: "audit"; time: string; data: AuditSummary }
   | { type: "bans_changed" | "rules" | "lagged" | "watch"; time: string; data?: unknown };
-
-export interface SimOutcome {
-  target: string;
-  time: string;
-  verdict: "auto" | "ask" | "deny" | "dryrun";
-  ttl: number;
-  reason: string;
-}
-
-export interface SimResult {
-  since: string;
-  until: string;
-  events_scanned: number;
-  truncated?: boolean;
-  fires: number;
-  distinct_keys: number;
-  top_keys: { key: string; fires: number }[];
-  first_fire?: string;
-  last_fire?: string;
-  would_block: number;
-  would_ask: number;
-  would_deny: number;
-  outcomes: SimOutcome[];
-  policy_mode: string;
-  proposes?: string;
-}
-
-export interface RuleDraft {
-  id: string;
-  rule_id: string;
-  yaml: string;
-  rationale?: string;
-  by: string;
-  status: "draft" | "approved" | "rejected" | "retired";
-  result: SimResult;
-  created: string;
-  decided?: string;
-}
-
-export interface Watch {
-  id: string;
-  name: string;
-  query: { kind?: string; src_ip?: string; user?: string; text?: string };
-  window: number;
-  threshold: number;
-  severity: Severity;
-  notify: boolean;
-  enabled: boolean;
-  by: string;
-  created: string;
-  last_fired?: string;
-  last_count: number;
-  current: number;
-}

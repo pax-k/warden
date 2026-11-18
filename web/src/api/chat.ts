@@ -1,5 +1,8 @@
 import type { PageContext } from "../components/chat-context";
 import { ApiError, request } from "./client";
+import type { Card } from "./gen/chat";
+import type { ChatToolCall as ToolCall } from "./gen/module";
+import type { Conversation } from "./gen/store";
 
 export interface ChatInfo {
   enabled: boolean;
@@ -8,23 +11,9 @@ export interface ChatInfo {
   daily_token_budget?: number;
 }
 
-export interface Conversation {
-  id: string;
-  title: string;
-  created: string;
-  updated: string;
-}
-
-export interface Card {
-  type: "action" | "rule_draft" | "watch";
-  id: string;
-}
-
-export interface ToolCall {
-  id: string;
-  name: string;
-  input: unknown;
-}
+export type { Card } from "./gen/chat";
+export type { ChatToolCall as ToolCall } from "./gen/module";
+export type { Conversation } from "./gen/store";
 
 export interface ToolResultView {
   call_id: string;
@@ -59,6 +48,7 @@ export const chatApi = {
   get: (id: string) =>
     request<{ conversation: Conversation; messages: ChatRow[] }>("GET", `/v1/chat/conversations/${id}`),
   remove: (id: string) => request<unknown>("DELETE", `/v1/chat/conversations/${id}`),
+  cancel: (id: string) => request<{ cancelled: boolean }>("POST", `/v1/chat/conversations/${id}/cancel`),
 };
 
 /**

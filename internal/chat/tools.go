@@ -25,7 +25,7 @@ const (
 // Card points the UI at a stored record created by a tool call. The UI
 // renders it from that record, never from model-written text.
 type Card struct {
-	Type string `json:"type"` // "action" | "rule_draft" | "watch"
+	Type string `json:"type" tstype:"'action' | 'rule_draft' | 'watch'"`
 	ID   string `json:"id"`
 }
 

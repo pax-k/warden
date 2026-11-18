@@ -64,9 +64,9 @@ func (e *Engine) ReloadPolicy(p policy.Config) {
 
 // RuleStatus is a rule plus how often it fired recently.
 type RuleStatus struct {
-	module.RuleInfo
-	Hits     int        `json:"hits"`
-	LastFire *time.Time `json:"last_fired,omitempty"`
+	module.RuleInfo `tstype:",extends"`
+	Hits            int        `json:"hits"`
+	LastFire        *time.Time `json:"last_fired,omitempty"`
 }
 
 // Rules lists the loaded rules with hit counts since a time.

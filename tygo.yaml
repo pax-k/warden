@@ -1,0 +1,65 @@
+# TypeScript types for the dashboard, generated from the Go structs that the
+# control API serializes. Run `make gen-types`; CI fails if the output is stale.
+packages:
+  - path: github.com/pax-k/warden/pkg/model
+    output_path: web/src/api/gen/model.ts
+    exclude_files: [id.go, severity.go]
+    enum_style: union
+    frontmatter: |
+      // Severities are integers in Go and names on the wire (MarshalText).
+      export type Severity = "info" | "low" | "medium" | "high" | "critical";
+    type_mappings: &common
+      time.Time: string /* RFC3339 */
+      time.Duration: number /* nanoseconds */
+      netip.Addr: string
+      json.RawMessage: unknown
+
+  - path: github.com/pax-k/warden/pkg/module
+    output_path: web/src/api/gen/module.ts
+    include_files: [module.go, chat.go]
+    frontmatter: |
+      import type { ActionKind, Severity } from "./model";
+    type_mappings:
+      <<: *common
+      model.Severity: Severity
+      model.ActionKind: ActionKind
+
+  - path: github.com/pax-k/warden/internal/store
+    output_path: web/src/api/gen/store.ts
+    include_files: [store.go, store_web.go, store_chat.go, store_drafts.go, store_watches.go]
+    frontmatter: |
+      import type { Result as SimResult } from "./drafts";
+      import type { Action, Receipt, Severity } from "./model";
+    type_mappings:
+      <<: *common
+      model.Action: Action
+      model.Receipt: Receipt
+      model.Severity: Severity
+
+  - path: github.com/pax-k/warden/internal/core
+    output_path: web/src/api/gen/core.ts
+    include_files: [bus.go, status.go, watch.go, audit.go]
+    frontmatter: |
+      import type { Finding } from "./model";
+      import type { RuleInfo } from "./module";
+      import type { Watch } from "./store";
+    type_mappings:
+      <<: *common
+      model.Finding: Finding
+      model.Report: unknown
+      module.RuleInfo: RuleInfo
+      store.Watch: Watch
+
+  - path: github.com/pax-k/warden/internal/drafts
+    output_path: web/src/api/gen/drafts.ts
+    include_files: [sim.go]
+    frontmatter: |
+      import type { Verdict } from "./model";
+    type_mappings:
+      <<: *common
+      model.Verdict: Verdict
+
+  - path: github.com/pax-k/warden/internal/chat
+    output_path: web/src/api/gen/chat.ts
+    include_files: [service.go, tools.go]
+    type_mappings: *common

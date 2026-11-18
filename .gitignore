@@ -16,3 +16,4 @@ node_modules/
 
 # local secrets
 .env
+/tmp/

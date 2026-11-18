@@ -118,6 +118,7 @@ web:
   token_env: WARDEN_WEB_TOKEN  # login token, at least 16 characters; set it in warden.env
   # allow_remote: false        # true only behind a TLS-terminating reverse proxy
   # hosts: [warden.example.com]  # extra Host header values to accept (the proxy's name)
+  # geoip_db: /var/lib/warden/GeoLite2-City.mmdb  # optional: countries, and a map with a City-level database
 
 # --- Chat agent in the dashboard (optional, off by default). It reads warden's
 # state and can propose blocks, draft rules and create watches; every proposal

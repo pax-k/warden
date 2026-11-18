@@ -24,6 +24,7 @@ jobs:
         with: { version: 10 }
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml }
+      - run: make check-types
       - run: make web-check
       - run: make build-ui
       - run: go vet -tags ui ./internal/web/

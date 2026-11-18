@@ -24,8 +24,8 @@ var ErrInvalid = errors.New("invalid")
 
 // WatchStatus is a watch plus how many events match right now.
 type WatchStatus struct {
-	store.Watch
-	Current int `json:"current"`
+	store.Watch `tstype:",extends"`
+	Current     int `json:"current"`
 }
 
 func watchQuery(w store.Watch, now time.Time) module.EventQuery {

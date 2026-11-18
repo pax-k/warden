@@ -6,7 +6,6 @@ package model
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/netip"
 	"time"
 )
@@ -59,46 +58,6 @@ func (e *Event) Field(name string) string {
 	return e.Fields[name]
 }
 
-// Severity of a signal, incident or finding.
-type Severity int
-
-const (
-	SevInfo Severity = iota
-	SevLow
-	SevMedium
-	SevHigh
-	SevCritical
-)
-
-var sevNames = []string{"info", "low", "medium", "high", "critical"}
-
-func (s Severity) String() string {
-	if s < 0 || int(s) >= len(sevNames) {
-		return "unknown"
-	}
-	return sevNames[s]
-}
-
-// ParseSeverity accepts the names returned by String.
-func ParseSeverity(s string) (Severity, bool) {
-	for i, n := range sevNames {
-		if n == s {
-			return Severity(i), true
-		}
-	}
-	return 0, false
-}
-
-func (s Severity) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
-func (s *Severity) UnmarshalText(b []byte) error {
-	v, ok := ParseSeverity(string(b))
-	if !ok {
-		return fmt.Errorf("unknown severity %q", b)
-	}
-	*s = v
-	return nil
-}
-
 // Signal is a detector hit.
 type Signal struct {
 	ID       string     `json:"id"`
@@ -111,7 +70,9 @@ type Signal struct {
 	Proposes []Proposal `json:"proposes,omitempty"`
 }
 
-// IncidentState is the lifecycle of an incident.
+// IncidentState is the lifecycle of an incident. The tstype tag on
+// Incident.State lists these values for the dashboard's generated types; keep
+// it in step when adding one.
 type IncidentState string
 
 const (
@@ -127,7 +88,7 @@ type Incident struct {
 	Opened     time.Time     `json:"opened"`
 	Updated    time.Time     `json:"updated"`
 	Severity   Severity      `json:"severity"`
-	State      IncidentState `json:"state"`
+	State      IncidentState `json:"state" tstype:"'open' | 'actioned' | 'closed'"`
 	Signals    []Signal      `json:"signals"`
 	Assessment *Assessment   `json:"assessment,omitempty"`
 }
@@ -167,7 +128,9 @@ type Decision struct {
 	Proposal Proposal      `json:"proposal"`
 }
 
-// ActionStatus tracks an action through its life.
+// ActionStatus tracks an action through its life. The tstype tag on
+// Action.Status lists these values for the dashboard's generated types; keep it
+// in step when adding one.
 type ActionStatus string
 
 const (
@@ -190,7 +153,7 @@ type Action struct {
 	TTL        time.Duration `json:"ttl"`
 	Reason     string        `json:"reason"`
 	By         string        `json:"by"`
-	Status     ActionStatus  `json:"status"`
+	Status     ActionStatus  `json:"status" tstype:"'pending' | 'applied' | 'dryrun' | 'denied' | 'rejected' | 'reverted' | 'expired' | 'failed'"`
 	Created    time.Time     `json:"created"`
 }
 
