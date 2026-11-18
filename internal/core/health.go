@@ -51,7 +51,7 @@ func (e *Engine) RegisterHealth(component string, fn func() HealthItem) {
 
 // Health reports every component's state.
 func (e *Engine) Health() Health {
-	items := []HealthItem{e.enforcerHealth(), e.eventsHealth(), e.analystHealth(), e.sourcesHealth()}
+	items := []HealthItem{e.enforcerHealth(), e.eventsHealth(), e.analystHealth(), e.sourcesHealth(), e.detectorsHealth()}
 	e.healthMu.Lock()
 	names := make([]string, 0, len(e.healthFns))
 	for n := range e.healthFns {
@@ -71,6 +71,36 @@ func (e *Engine) Health() Health {
 		}
 	}
 	return h
+}
+
+// shedWarnFor is how long the detectors item stays warn after a key was shed.
+const shedWarnFor = 10 * time.Minute
+
+// detectorsHealth warns while rules are shedding keys at their cap: a flood
+// of distinct sources has filled them and new sources go undetected.
+func (e *Engine) detectorsHealth() HealthItem {
+	it := HealthItem{Component: "detectors", Status: HealthOK}
+	var total uint64
+	var rules []string
+	for k, v := range e.Metrics.Snapshot() {
+		if strings.HasPrefix(k, "warden_detector_keys_shed_total") && v > 0 {
+			total += v
+			rules = append(rules, strings.TrimSuffix(strings.TrimPrefix(k, `warden_detector_keys_shed_total{rule="`), `"}`))
+		}
+	}
+	now := e.clock.Now()
+	e.healthMu.Lock()
+	if total > e.shedSeen {
+		e.shedSeen, e.shedAt = total, now
+	}
+	at := e.shedAt
+	e.healthMu.Unlock()
+	if !at.IsZero() && now.Sub(at) < shedWarnFor {
+		sort.Strings(rules)
+		it.Status, it.Since = HealthWarn, &at
+		it.Reason = "rules at their key cap are ignoring new sources: " + strings.Join(rules, ", ")
+	}
+	return it
 }
 
 // sourcesHealth warns when a log source stopped while the daemon runs: its

@@ -10,19 +10,34 @@ type entry struct {
 }
 
 type bucket struct {
-	entries  []entry
+	entries []entry
+	// sum is the running total of entries' weights (sum mode).
+	sum int
+	// vals maps each live value to the time of its newest entry (distinct
+	// mode). An entry whose time differs from vals[val] is stale: a newer
+	// entry for the same value replaced it.
+	vals     map[string]time.Time
 	last     time.Time
 	firedAt  time.Time
 	eventIDs []string
 }
 
 // Windows tracks events per key over a sliding duration. Not concurrency-safe.
+//
+// Every operation is O(1) amortized: the score is kept as it changes, and a
+// full map at the key cap is swept at most once per sweepGap instead of on
+// every Add.
 type Windows struct {
 	dur       time.Duration
 	maxKeys   int
 	maxPerKey int
 	keys      map[string]*bucket
 	ops       int
+	lastSweep time.Time
+	shed      uint64
+	// OnShed, when set, is called each time a new key is refused because
+	// the map is full (detectors count it on /metrics).
+	OnShed func()
 }
 
 // DefaultMaxKeys is the key cap when the caller gives none.
@@ -42,56 +57,98 @@ func New(dur time.Duration, maxKeys, need int) *Windows {
 	return &Windows{dur: dur, maxKeys: maxKeys, maxPerKey: max(need, DefaultMaxPerKey), keys: map[string]*bucket{}}
 }
 
+// sweepGap is how long a full map waits between sweeps. Sweeping finds
+// nothing to delete while every key is live, so sweeping on every Add only
+// burns CPU on the hot path; new keys are shed in between.
+func (w *Windows) sweepGap() time.Duration { return max(w.dur/16, time.Second) }
+
+// trim drops b's entries older than cut and keeps the score in step.
+func (b *bucket) trim(cut time.Time) {
+	i := 0
+	for i < len(b.entries) && b.entries[i].t.Before(cut) {
+		e := b.entries[i]
+		if b.vals != nil {
+			if vt, ok := b.vals[e.val]; ok && vt.Equal(e.t) {
+				delete(b.vals, e.val)
+			}
+		} else {
+			b.sum -= e.weight
+		}
+		i++
+	}
+	b.entries = b.entries[i:]
+}
+
+// compact drops stale distinct entries once they outnumber the live ones.
+func (b *bucket) compact() {
+	if len(b.entries) <= 2*len(b.vals)+64 {
+		return
+	}
+	keep := make([]entry, 0, len(b.vals))
+	seen := make(map[string]bool, len(b.vals))
+	for i := len(b.entries) - 1; i >= 0; i-- { // newest first
+		e := b.entries[i]
+		if vt, ok := b.vals[e.val]; ok && vt.Equal(e.t) && !seen[e.val] {
+			seen[e.val] = true
+			keep = append(keep, e)
+		}
+	}
+	for i, j := 0, len(keep)-1; i < j; i, j = i+1, j-1 {
+		keep[i], keep[j] = keep[j], keep[i]
+	}
+	b.entries = keep
+}
+
 // Add records a value with weight for key at time t and returns the current
 // score: the sum of weights, or the number of distinct values if distinct is set.
 func (w *Windows) Add(key string, t time.Time, val string, weight int, eventID string, distinct bool) int {
 	w.ops++
-	if w.ops%4096 == 0 || len(w.keys) >= w.maxKeys {
+	full := len(w.keys) >= w.maxKeys
+	if w.ops%4096 == 0 || (full && (w.lastSweep.IsZero() || t.Sub(w.lastSweep) >= w.sweepGap())) {
 		w.sweep(t)
 	}
 	b := w.keys[key]
 	if b == nil {
 		if len(w.keys) >= w.maxKeys {
+			w.shed++
+			if w.OnShed != nil {
+				w.OnShed()
+			}
 			return 0 // shed load rather than grow unbounded
 		}
 		b = &bucket{}
+		if distinct {
+			b.vals = map[string]time.Time{}
+		}
 		w.keys[key] = b
 	}
-	cut := t.Add(-w.dur)
-	i := 0
-	for i < len(b.entries) && b.entries[i].t.Before(cut) {
-		i++
-	}
-	b.entries = b.entries[i:]
+	b.trim(t.Add(-w.dur))
+	recorded := false
 	if distinct {
-		// Keep one entry per value, the newest. Otherwise repeats of one
+		if b.vals == nil {
+			b.vals = map[string]time.Time{}
+		}
+		// One live entry per value, the newest; otherwise repeats of one
 		// value could fill the key and keep new values from being counted.
-		for j := range b.entries {
-			if b.entries[j].val == val {
-				b.entries = append(b.entries[:j], b.entries[j+1:]...)
-				break
-			}
+		if _, ok := b.vals[val]; ok || len(b.vals) < w.maxPerKey {
+			b.vals[val] = t
+			b.entries = append(b.entries, entry{t: t, val: val, weight: weight})
+			b.compact()
+			recorded = true
 		}
-	}
-	if len(b.entries) < w.maxPerKey {
+	} else if len(b.entries) < w.maxPerKey {
 		b.entries = append(b.entries, entry{t: t, val: val, weight: weight})
-		if eventID != "" && len(b.eventIDs) < 50 {
-			b.eventIDs = append(b.eventIDs, eventID)
-		}
+		b.sum += weight
+		recorded = true
+	}
+	if recorded && eventID != "" && len(b.eventIDs) < 50 {
+		b.eventIDs = append(b.eventIDs, eventID)
 	}
 	b.last = t
 	if distinct {
-		seen := map[string]bool{}
-		for _, e := range b.entries {
-			seen[e.val] = true
-		}
-		return len(seen)
+		return len(b.vals)
 	}
-	sum := 0
-	for _, e := range b.entries {
-		sum += e.weight
-	}
-	return sum
+	return b.sum
 }
 
 // Score returns key's current score at time t (as Add would, but without
@@ -103,6 +160,15 @@ func (w *Windows) Score(key string, t time.Time, distinct bool) int {
 		return 0
 	}
 	cut := t.Add(-w.dur)
+	if b.vals != nil {
+		n := 0
+		for _, vt := range b.vals {
+			if !vt.Before(cut) {
+				n++
+			}
+		}
+		return n
+	}
 	seen := map[string]bool{}
 	sum := 0
 	for _, e := range b.entries {
@@ -141,10 +207,15 @@ func (w *Windows) Fire(key string, t time.Time) ([]string, bool) {
 	ids := b.eventIDs
 	b.eventIDs = nil
 	b.entries = b.entries[:0]
+	b.sum = 0
+	if b.vals != nil {
+		clear(b.vals)
+	}
 	return ids, true
 }
 
 func (w *Windows) sweep(now time.Time) {
+	w.lastSweep = now
 	for k, b := range w.keys {
 		if now.Sub(b.last) > w.dur && now.Sub(b.firedAt) > w.dur {
 			delete(w.keys, k)
@@ -154,3 +225,6 @@ func (w *Windows) sweep(now time.Time) {
 
 // Len returns the number of tracked keys.
 func (w *Windows) Len() int { return len(w.keys) }
+
+// Shed returns how many new keys were refused because the map was full.
+func (w *Windows) Shed() uint64 { return w.shed }

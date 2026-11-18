@@ -58,6 +58,7 @@ type PackDetector struct {
 func (e *Engine) SetPacks(dets []PackDetector, modes map[string]string, info []PackInfo) {
 	nd := make([]namedDetector, 0, len(dets))
 	for _, d := range dets {
+		e.countShed(d.Detector)
 		nd = append(nd, namedDetector{d.Name, d.Detector})
 	}
 	m := make(map[string]string, len(modes))

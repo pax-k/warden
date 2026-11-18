@@ -108,6 +108,10 @@ type Engine struct {
 	alerted     map[string]time.Time
 	healthMu    sync.Mutex
 	healthFns   map[string]func() HealthItem
+	// shedSeen/shedAt: the shed-key total last seen and when it grew
+	// (detectorsHealth; guarded by healthMu).
+	shedSeen uint64
+	shedAt   time.Time
 	// stoppedSources: source name -> when its Run returned before shutdown.
 	stoppedSources sync.Map
 	inject         injector // integration findings into the raw queue
@@ -529,9 +533,18 @@ func (e *Engine) rateLoop(ctx context.Context) {
 	}
 }
 
+// countShed wires a detector built outside Provision (rule packs, approved
+// drafts) to the engine's metrics, so keys it sheds are counted.
+func (e *Engine) countShed(d module.Detector) {
+	if c, ok := d.(interface{ CountShed(module.Deps) }); ok {
+		c.CountShed(module.Deps{Count: e.Metrics.Add})
+	}
+}
+
 // AddDetector attaches a detector to the running pipeline (used for approved
 // rule drafts). It fails if a detector of that name is already attached.
 func (e *Engine) AddDetector(name string, d module.Detector) error {
+	e.countShed(d)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var cur []namedDetector
