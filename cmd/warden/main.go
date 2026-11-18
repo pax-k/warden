@@ -499,7 +499,7 @@ line several times, e.g. to see a "5 failures in 10m" rule fire.`,
 		},
 	}
 	coverage.Flags().BoolVar(&strict, "strict", false, "exit non-zero when a rule has no test")
-	rules.AddCommand(test, list, coverage)
+	rules.AddCommand(test, list, coverage, importCmd())
 	return rules
 }
 

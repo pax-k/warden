@@ -8,6 +8,7 @@ import (
 
 	"github.com/pax-k/warden/internal/packs"
 	"github.com/pax-k/warden/internal/packs/gen/nuclei"
+	"github.com/pax-k/warden/internal/packs/gen/sigma"
 )
 
 func packsCmd() *cobra.Command {
@@ -52,5 +53,55 @@ read, never run.
 	g.AddCommand(gen)
 	c := &cobra.Command{Use: "packs", Short: "Rule pack tools"}
 	c.AddCommand(g)
+	return c
+}
+
+// importCmd is `warden rules import sigma`.
+func importCmd() *cobra.Command {
+	var out, id, mapping string
+	var propose bool
+	sig := &cobra.Command{
+		Use:   "sigma PATH",
+		Short: "Convert Sigma rules (a file or directory) into a rule pack (offline)",
+		Long: `Converts Sigma detection and correlation rules for category webserver and
+product linux (service sshd, auth or syslog) into a warden rule pack in monitor
+mode. A detection becomes a threshold rule whose "when" is the Sigma condition;
+correlation rules become event_count, value_count, temporal or temporal_ordered
+rules. Field names are mapped (see --mapping). Anything that cannot be
+translated faithfully (keyword searches, unmapped fields, unsupported
+modifiers or log sources) is reported and left out, never guessed.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			m, err := sigma.LoadMapping(mapping)
+			if err != nil {
+				return err
+			}
+			res, err := sigma.Convert(args[0], sigma.Options{PackID: id, Mapping: m, Propose: propose})
+			if err != nil {
+				return err
+			}
+			w := cmd.OutOrStdout()
+			for _, s := range res.Skipped {
+				fmt.Fprintf(w, "skipped  %s: %s: %s\n", s.File, s.Rule, s.Reason)
+			}
+			if res.Pack == nil {
+				return fmt.Errorf("no rule could be converted (%d skipped)", len(res.Skipped))
+			}
+			if _, err := packs.Parse(res.Pack, out, false); err != nil {
+				return fmt.Errorf("converted pack does not validate (a converter bug, please report): %w", err)
+			}
+			if err := os.WriteFile(out, res.Pack, 0o644); err != nil {
+				return err
+			}
+			fmt.Fprintf(w, "converted %d rules, skipped %d; wrote %s (mode monitor: backtest it with warden rules test --pack %s)\n", len(res.Converted), len(res.Skipped), out, out)
+			return nil
+		},
+	}
+	sig.Flags().StringVar(&out, "out", "sigma-import.yaml", "pack file to write")
+	sig.Flags().StringVar(&id, "id", "sigma-import", "pack id")
+	sig.Flags().StringVar(&mapping, "mapping", "", "YAML field mapping merged over the defaults: {webserver: {sigma-field: warden-field}, linux: {...}}")
+	sig.Flags().BoolVar(&propose, "propose", false, "detections propose block_ip on src_ip (default: alert only)")
+	c := &cobra.Command{Use: "import", Short: "Convert rules from other formats into a pack"}
+	c.AddCommand(sig)
 	return c
 }

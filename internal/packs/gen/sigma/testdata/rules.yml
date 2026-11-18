@@ -1,0 +1,80 @@
+title: Webshell Upload Probe
+id: 11111111-0000-0000-0000-000000000001
+name: webshell_probe
+status: test
+level: high
+tags: [attack.t1505.003, attack.persistence]
+logsource: {category: webserver}
+detection:
+  selection:
+    cs-method: POST
+    cs-uri-stem|endswith: ['.php', '.jsp']
+    cs-uri-query|contains|all: ['cmd=', 'exec']
+  filter_health:
+    cs-uri-stem: '/health*'
+  condition: selection and not filter_health
+---
+title: Scanner Keywords
+id: 11111111-0000-0000-0000-000000000002
+level: medium
+logsource: {category: webserver}
+detection:
+  keywords: ['union select', 'wp-config.php.bak*']
+  condition: keywords
+---
+title: Many Webshell Probes
+id: 11111111-0000-0000-0000-000000000003
+level: critical
+correlation:
+  type: event_count
+  rules: [webshell_probe]
+  group-by: [c-ip]
+  timespan: 5m
+  condition: {gte: 3}
+---
+title: Probe Then Success
+level: critical
+correlation:
+  type: temporal_ordered
+  rules: [webshell_probe, 11111111-0000-0000-0000-000000000002]
+  group-by: [c-ip]
+  timespan: 1h
+---
+title: Distinct Stems
+level: high
+correlation:
+  type: value_count
+  rules: [webshell_probe]
+  group-by: [c-ip]
+  timespan: 10m
+  condition: {gte: 4, field: cs-uri-stem}
+---
+title: Keyword Syslog
+logsource: {product: linux, service: syslog}
+detection:
+  keywords: ['segfault']
+  condition: keywords
+---
+title: CIDR Filter
+logsource: {category: webserver}
+detection:
+  sel: {c-ip|cidr: '10.0.0.0/8'}
+  condition: sel
+---
+title: Unknown Field
+logsource: {category: webserver}
+detection:
+  sel: {cs-cookie|contains: 'x'}
+  condition: sel
+---
+title: Aggregation
+logsource: {category: webserver}
+detection:
+  sel: {sc-status: 404}
+  condition: sel | count() by c-ip > 10
+---
+title: Windows Process
+logsource: {product: windows, category: process_creation}
+detection:
+  sel: {Image|endswith: '\cmd.exe'}
+  condition: sel
