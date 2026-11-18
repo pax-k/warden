@@ -57,7 +57,9 @@ enrichers:
   # `warden intel lists` shows each list's licence.
   # - module: enricher.iplist
   #   config:
-  #     lists: [spamhaus-drop, spamhaus-drop-v6, feodo]   # also: blocklist-de (noisier)
+  #     lists: [spamhaus-drop, spamhaus-drop-v6, feodo]   # also: blocklist-de (noisier),
+  #     # threatfox and abuseipdb (need your key in THREATFOX_AUTH_KEY / ABUSEIPDB_KEY
+  #     # in warden-intel.service's environment)
   #     # your own: - { name: my-list, url: https://example.org/bad.txt, confidence: 2, licence_note: "..." }
   #     # keyed: - { name: my-feed, url: https://example.org/feed.txt, key_env: MY_FEED_KEY, key_header: Auth-Key }
   #     # feed set (ADR 0007): drop the whole list once promoted (`warden ctl feeds promote feodo`):

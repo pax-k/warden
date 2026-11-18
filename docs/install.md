@@ -293,6 +293,15 @@ with `intel.lists` and `intel.confidence`. Built-in lists need no account:
 | `spamhaus-drop`, `spamhaus-drop-v6` | Spamhaus DROP: netblocks run by criminals | 3 |
 | `feodo` | abuse.ch Feodo Tracker botnet C2 servers (CC0) | 3 |
 | `blocklist-de` | addresses fail2ban users reported in the last 48h | 2 |
+| `threatfox` | abuse.ch ThreatFox IP IOCs of the last day (mostly malware C2); **needs your free abuse.ch Auth-Key** in `THREATFOX_AUTH_KEY` | 2 |
+| `abuseipdb` | AbuseIPDB blacklist (abuse confidence ≥ 90); **needs your AbuseIPDB APIv2 key** in `ABUSEIPDB_KEY`; its terms forbid redistributing it, and the free plan allows a few downloads a day (refresh is 24h) | 2 |
+
+Keys are read by `warden intel update` only, from the environment of
+`warden-intel.service`; the daemon never sees them:
+
+```bash
+sudo systemctl edit warden-intel.service   # add: [Service] Environment=THREATFOX_AUTH_KEY=…
+```
 
 Enable the lists you want in the config, then download them and keep them
 current. The timer runs hourly; each list is only fetched when its refresh

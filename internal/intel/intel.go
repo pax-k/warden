@@ -33,7 +33,7 @@ import (
 type List struct {
 	Name       string        `yaml:"name" json:"name"`
 	URL        string        `yaml:"url" json:"url"`
-	Format     string        `yaml:"format" json:"format"`         // plain | spamhaus-json | auto (default)
+	Format     string        `yaml:"format" json:"format"`         // plain | spamhaus-json | threatfox-json | auto (default)
 	Refresh    time.Duration `yaml:"refresh" json:"refresh"`       // how often `intel update` downloads it
 	Confidence int           `yaml:"confidence" json:"confidence"` // 0-3: how sure a listed address is hostile
 	Licence    string        `yaml:"licence_note" json:"licence_note"`
@@ -48,6 +48,9 @@ type List struct {
 	// mode, and once an operator promotes it, its addresses are dropped by the
 	// enforcer. Off by default: a list is evidence only.
 	BlockSet bool `yaml:"block_set" json:"block_set,omitempty"`
+	// PostBody, when set, is sent as a JSON POST instead of a GET (APIs
+	// such as ThreatFox's).
+	PostBody string `yaml:"post_body" json:"post_body,omitempty"`
 }
 
 // Builtin lists need no account or key. All are off until enabled in the
@@ -73,6 +76,19 @@ var Builtin = []List{
 		Refresh: 6 * time.Hour, Confidence: 2,
 		Licence: "blocklist.de: addresses reported by fail2ban users for attacks in the last 48 hours. Free to use (https://www.blocklist.de). Noisier: confidence 2.",
 	},
+	// Keyed: these need the operator's own (free) account key.
+	{
+		Name: "threatfox", URL: "https://threatfox-api.abuse.ch/api/v1/", Format: "threatfox-json",
+		PostBody: `{"query":"get_iocs","days":1}`, KeyEnv: "THREATFOX_AUTH_KEY", KeyHeader: "Auth-Key",
+		Refresh: 6 * time.Hour, Confidence: 2,
+		Licence: "abuse.ch ThreatFox IOCs of the last day (IP and IP:port, mostly malware C2), CC0; needs a free abuse.ch Auth-Key in THREATFOX_AUTH_KEY (https://threatfox.abuse.ch).",
+	},
+	{
+		Name: "abuseipdb", URL: "https://api.abuseipdb.com/api/v2/blacklist?confidenceMinimum=90&plaintext", Format: "plain",
+		KeyEnv: "ABUSEIPDB_KEY", KeyHeader: "Key",
+		Refresh: 24 * time.Hour, Confidence: 2,
+		Licence: "AbuseIPDB blacklist (abuse confidence >= 90); needs your AbuseIPDB APIv2 key in ABUSEIPDB_KEY. Its terms forbid redistributing the list; the free plan allows a few downloads a day (https://www.abuseipdb.com).",
+	},
 }
 
 // Defaults fills unset fields from the built-in list of the same name and
@@ -94,6 +110,12 @@ func (l List) Defaults() List {
 			}
 			if l.Licence == "" {
 				l.Licence = b.Licence
+			}
+			if l.PostBody == "" {
+				l.PostBody = b.PostBody
+			}
+			if l.KeyEnv == "" && l.KeyHeader == "" {
+				l.KeyEnv, l.KeyHeader = b.KeyEnv, b.KeyHeader
 			}
 		}
 	}
@@ -129,8 +151,10 @@ func (l List) Validate() error {
 		return fmt.Errorf("intel list %s: url must be http(s):// or file://", l.Name)
 	case l.Confidence < 0 || l.Confidence > 3:
 		return fmt.Errorf("intel list %s: confidence is 0-3", l.Name)
-	case l.Format != "auto" && l.Format != "plain" && l.Format != "spamhaus-json":
-		return fmt.Errorf("intel list %s: format must be plain, spamhaus-json or auto", l.Name)
+	case l.Format != "auto" && l.Format != "plain" && l.Format != "spamhaus-json" && l.Format != "threatfox-json":
+		return fmt.Errorf("intel list %s: format must be plain, spamhaus-json, threatfox-json or auto", l.Name)
+	case l.PostBody != "" && !json.Valid([]byte(l.PostBody)):
+		return fmt.Errorf("intel list %s: post_body must be JSON", l.Name)
 	case (l.KeyEnv == "") != (l.KeyHeader == ""):
 		return fmt.Errorf("intel list %s: key_env and key_header go together", l.Name)
 	case l.KeyEnv != "" && !envRE.MatchString(l.KeyEnv):
@@ -146,6 +170,9 @@ func (l List) Validate() error {
 // comments, and anything after the first field is ignored. Spamhaus JSON is
 // one object per line with a "cidr" field.
 func Parse(r io.Reader, format string) ([]netip.Prefix, error) {
+	if format == "threatfox-json" {
+		return parseThreatFox(r)
+	}
 	br := bufio.NewReader(r)
 	if format == "" || format == "auto" {
 		format = "plain"
@@ -303,9 +330,16 @@ func fetch(ctx context.Context, client *http.Client, l List) ([]byte, error) {
 		}
 		r = f
 	} else {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, l.URL, nil)
+		method, reqBody := http.MethodGet, io.Reader(nil)
+		if l.PostBody != "" {
+			method, reqBody = http.MethodPost, strings.NewReader(l.PostBody)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, l.URL, reqBody)
 		if err != nil {
 			return nil, err
+		}
+		if l.PostBody != "" {
+			req.Header.Set("Content-Type", "application/json")
 		}
 		req.Header.Set("User-Agent", "warden-intel/1 (+https://github.com/pax-k/warden)")
 		if l.KeyEnv != "" {
@@ -502,4 +536,43 @@ func loadFile(name string) (*netipx.IPSet, error) {
 		b.AddPrefix(p)
 	}
 	return b.IPSet()
+}
+
+// parseThreatFox reads a ThreatFox API answer ({"query_status":"ok",
+// "data":[{"ioc":"1.2.3.4:443","ioc_type":"ip:port"},…]}); only IP IOCs count.
+func parseThreatFox(r io.Reader) ([]netip.Prefix, error) {
+	var doc struct {
+		Status string `json:"query_status"`
+		Data   []struct {
+			IOC  string `json:"ioc"`
+			Type string `json:"ioc_type"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r, 256<<20)).Decode(&doc); err != nil {
+		return nil, fmt.Errorf("not a ThreatFox API answer: %w", err)
+	}
+	if doc.Status != "ok" && doc.Status != "no_result" {
+		return nil, fmt.Errorf("ThreatFox query_status %q", doc.Status)
+	}
+	var b netipx.IPSetBuilder
+	for _, d := range doc.Data {
+		ioc := d.IOC
+		switch d.Type {
+		case "ip:port":
+			if i := strings.LastIndexByte(ioc, ':'); i > 0 {
+				ioc = strings.Trim(ioc[:i], "[]")
+			}
+		case "ip":
+		default:
+			continue
+		}
+		if p, err := parsePrefix(ioc); err == nil {
+			b.AddPrefix(p)
+		}
+	}
+	set, err := b.IPSet()
+	if err != nil {
+		return nil, err
+	}
+	return set.Prefixes(), nil
 }
