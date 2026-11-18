@@ -84,7 +84,7 @@ if has '^rules/|^packs/'; then
     [[ -f $f && $f == *.yaml ]] || continue
     run "rules test $f" ./bin/warden rules test --pack "$f" --fixtures
   done < <(grep -E '^(rules|packs)/.*\.yaml$' <<<"$changed")
-  run "rules coverage" ./bin/warden rules coverage
+  run "rules coverage" ./bin/warden rules coverage -c testdata/dev.yaml
 fi
 
 if has '^internal/intel/|^modules/enricher/|^scripts/check-sources\.sh$'; then
