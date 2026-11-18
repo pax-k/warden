@@ -106,6 +106,18 @@ func (e *Enricher) Provision(_ context.Context, d module.Deps, c module.Config) 
 	return nil
 }
 
+// IntelSources implements intel.Provider: the lists `warden intel update`
+// downloads for this block.
+func (e *Enricher) IntelSources(c module.Config) ([]intel.Source, error) {
+	cfg, lists, err := ParseConfig(c)
+	if err != nil {
+		return nil, err
+	}
+	return intel.ListSources(cfg.Dir, lists), nil
+}
+
+var _ intel.Provider = (*Enricher)(nil)
+
 func builtinNames() string {
 	var n []string
 	for _, l := range intel.Builtin {

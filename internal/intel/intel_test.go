@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -56,7 +57,7 @@ func TestUpdateAndLoad(t *testing.T) {
 	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 
 	res := Update(context.Background(), nil, dir, lists, now, false)
-	if res[0].Err != nil || res[0].Prefixes != 2 {
+	if res[0].Err != nil || res[0].Count != 2 || res[0].Unit != "prefixes" {
 		t.Fatalf("first update: %+v", res[0])
 	}
 	if res := Update(context.Background(), nil, dir, lists, now.Add(time.Minute), false); res[0].Skipped == "" {
@@ -118,5 +119,99 @@ func TestListConfig(t *testing.T) {
 		if bad.Defaults().Validate() == nil {
 			t.Errorf("accepted %+v", bad)
 		}
+	}
+}
+
+func TestKeyedListAndHash(t *testing.T) {
+	var gotKey atomic.Value
+	gotKey.Store("")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotKey.Store(r.Header.Get("Auth-Key"))
+		w.Write([]byte("203.0.113.5\n198.51.100.0/24\n"))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+	l := List{Name: "keyed", URL: srv.URL, KeyEnv: "WARDEN_TEST_INTEL_KEY", KeyHeader: "Auth-Key"}
+	if err := l.Defaults().Validate(); err != nil {
+		t.Fatal(err)
+	}
+
+	// No key in the environment: nothing is requested.
+	t.Setenv("WARDEN_TEST_INTEL_KEY", "")
+	if res := Update(context.Background(), nil, dir, []List{l}, now, true); res[0].Err == nil || !strings.Contains(res[0].Err.Error(), "not set") {
+		t.Fatalf("want missing-key error, got %+v", res[0])
+	}
+	if gotKey.Load() != "" {
+		t.Fatal("a request was sent without a key")
+	}
+
+	t.Setenv("WARDEN_TEST_INTEL_KEY", "s3cret")
+	if res := Update(context.Background(), nil, dir, []List{l}, now, true); res[0].Err != nil {
+		t.Fatal(res[0].Err)
+	}
+	if gotKey.Load() != "s3cret" {
+		t.Fatalf("key header: %q", gotKey.Load())
+	}
+	m1, _ := ReadMeta(dir, "keyed")
+	if len(m1.SHA256) != 64 {
+		t.Fatalf("hash: %+v", m1)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, "keyed.meta.json"))
+	if strings.Contains(string(raw), "s3cret") {
+		t.Fatal("key written to metadata")
+	}
+	// Same content later: same hash, although the header line differs.
+	Update(context.Background(), nil, dir, []List{l}, now.Add(time.Hour), true)
+	if m2, _ := ReadMeta(dir, "keyed"); m2.SHA256 != m1.SHA256 || !m2.Updated.After(m1.Updated) {
+		t.Fatalf("hash changed for the same content: %s vs %s", m1.SHA256, m2.SHA256)
+	}
+
+	for _, bad := range []List{
+		{Name: "k", URL: "https://x", KeyEnv: "K"},                    // header missing
+		{Name: "k", URL: "https://x", KeyHeader: "Key"},               // env missing
+		{Name: "k", URL: "https://x", KeyEnv: "1BAD", KeyHeader: "K"}, // bad env name
+		{Name: "k", URL: "https://x", KeyEnv: "K", KeyHeader: "a b"},  // bad header
+	} {
+		if bad.Defaults().Validate() == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+}
+
+type fakeSource struct {
+	name    string
+	last    time.Time
+	updates int
+}
+
+func (f *fakeSource) Name() string                  { return f.name }
+func (f *fakeSource) Licence() string               { return "test" }
+func (f *fakeSource) Refresh() time.Duration        { return time.Hour }
+func (f *fakeSource) LastUpdate() (time.Time, bool) { return f.last, !f.last.IsZero() }
+func (f *fakeSource) Update(context.Context, *http.Client, time.Time) (Result, error) {
+	f.updates++
+	return Result{Count: 7, Unit: "rows"}, nil
+}
+
+func TestUpdateSources(t *testing.T) {
+	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+	fresh := &fakeSource{name: "fresh", last: now.Add(-time.Minute)}
+	due := &fakeSource{name: "due", last: now.Add(-2 * time.Hour)}
+	never := &fakeSource{name: "never"}
+	dup := &fakeSource{name: "due"}
+	res := UpdateSources(context.Background(), nil, []Source{fresh, due, never, dup}, now, false)
+	if res[0].Skipped == "" || fresh.updates != 0 {
+		t.Fatalf("fresh source updated: %+v", res[0])
+	}
+	if res[1].Err != nil || res[1].Count != 7 || res[1].Unit != "rows" || due.updates != 1 || never.updates != 1 {
+		t.Fatalf("due sources: %+v %+v", res[1], res[2])
+	}
+	if res[3].Err == nil || dup.updates != 0 {
+		t.Fatal("a duplicate source name must be refused")
+	}
+	UpdateSources(context.Background(), nil, []Source{fresh}, now, true)
+	if fresh.updates != 1 {
+		t.Fatal("force must update fresh sources")
 	}
 }

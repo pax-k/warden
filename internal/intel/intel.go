@@ -11,6 +11,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +39,11 @@ type List struct {
 	Licence    string        `yaml:"licence_note" json:"licence_note"`
 	MaxBytes   int64         `yaml:"max_bytes" json:"max_bytes"` // download size cap
 	MaxAge     time.Duration `yaml:"max_age" json:"max_age"`     // older copies are not used
+	// KeyEnv names an environment variable holding the operator's API key
+	// for a keyed source; it is sent in the KeyHeader request header. The
+	// key never appears in config files, metadata or logs.
+	KeyEnv    string `yaml:"key_env" json:"key_env,omitempty"`
+	KeyHeader string `yaml:"key_header" json:"key_header,omitempty"`
 }
 
 // Builtin lists need no account or key. All are off until enabled in the
@@ -101,7 +108,11 @@ func (l List) Defaults() List {
 	return l
 }
 
-var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,40}$`)
+var (
+	nameRE   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,40}$`)
+	envRE    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	headerRE = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+)
 
 // Validate checks a list after Defaults.
 func (l List) Validate() error {
@@ -116,6 +127,12 @@ func (l List) Validate() error {
 		return fmt.Errorf("intel list %s: confidence is 0-3", l.Name)
 	case l.Format != "auto" && l.Format != "plain" && l.Format != "spamhaus-json":
 		return fmt.Errorf("intel list %s: format must be plain, spamhaus-json or auto", l.Name)
+	case (l.KeyEnv == "") != (l.KeyHeader == ""):
+		return fmt.Errorf("intel list %s: key_env and key_header go together", l.Name)
+	case l.KeyEnv != "" && !envRE.MatchString(l.KeyEnv):
+		return fmt.Errorf("intel list %s: key_env must be an environment variable name", l.Name)
+	case l.KeyHeader != "" && !headerRE.MatchString(l.KeyHeader):
+		return fmt.Errorf("intel list %s: key_header must be a header name", l.Name)
 	}
 	return nil
 }
@@ -209,6 +226,9 @@ type Meta struct {
 	URL      string    `json:"url"`
 	Updated  time.Time `json:"updated"`
 	Prefixes int       `json:"prefixes"`
+	// SHA256 is the hash of the stored prefixes (one per line, sorted), so
+	// two downloads with the same content have the same hash.
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // Paths returns where a list and its metadata live in dir.
@@ -231,38 +251,11 @@ func ReadMeta(dir, name string) (Meta, bool) {
 	return m, true
 }
 
-// UpdateResult is what Update did for one list.
-type UpdateResult struct {
-	Name     string
-	Skipped  string // why nothing was downloaded
-	Prefixes int
-	Err      error
-}
-
 // Update downloads every list that is due (or all with force), checks it and
 // replaces the local copy atomically. A failed or suspicious download leaves
 // the previous copy in place.
 func Update(ctx context.Context, client *http.Client, dir string, lists []List, now time.Time, force bool) []UpdateResult {
-	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Minute}
-	}
-	var out []UpdateResult
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return []UpdateResult{{Name: "*", Err: err}}
-	}
-	for _, l := range lists {
-		l = l.Defaults()
-		res := UpdateResult{Name: l.Name}
-		prev, had := ReadMeta(dir, l.Name)
-		if had && !force && now.Sub(prev.Updated) < l.Refresh {
-			res.Skipped = "fresh until " + prev.Updated.Add(l.Refresh).Format(time.RFC3339)
-			out = append(out, res)
-			continue
-		}
-		res.Prefixes, res.Err = updateOne(ctx, client, dir, l, prev, had, now)
-		out = append(out, res)
-	}
-	return out
+	return UpdateSources(ctx, client, ListSources(dir, lists), now, force)
 }
 
 func updateOne(ctx context.Context, client *http.Client, dir string, l List, prev Meta, had bool, now time.Time) (int, error) {
@@ -280,17 +273,20 @@ func updateOne(ctx context.Context, client *http.Client, dir string, l List, pre
 	if len(prefixes) == 0 && had && prev.Prefixes > 0 {
 		return 0, fmt.Errorf("%s: download is empty but the last copy had %d entries; keeping it", l.Name, prev.Prefixes)
 	}
+	var content bytes.Buffer
+	for _, p := range prefixes {
+		content.WriteString(p.String())
+		content.WriteByte('\n')
+	}
+	sum := sha256.Sum256(content.Bytes())
 	var buf bytes.Buffer
 	fmt.Fprintf(&buf, "# %s from %s, %s\n", l.Name, l.URL, now.UTC().Format(time.RFC3339))
-	for _, p := range prefixes {
-		buf.WriteString(p.String())
-		buf.WriteByte('\n')
-	}
+	buf.Write(content.Bytes())
 	lp, mp := Paths(dir, l.Name)
 	if err := writeAtomic(lp, buf.Bytes()); err != nil {
 		return 0, err
 	}
-	mb, _ := json.Marshal(Meta{Name: l.Name, URL: l.URL, Updated: now.UTC(), Prefixes: len(prefixes)})
+	mb, _ := json.Marshal(Meta{Name: l.Name, URL: l.URL, Updated: now.UTC(), Prefixes: len(prefixes), SHA256: hex.EncodeToString(sum[:])})
 	return len(prefixes), writeAtomic(mp, mb)
 }
 
@@ -308,6 +304,13 @@ func fetch(ctx context.Context, client *http.Client, l List) ([]byte, error) {
 			return nil, err
 		}
 		req.Header.Set("User-Agent", "warden-intel/1 (+https://github.com/pax-k/warden)")
+		if l.KeyEnv != "" {
+			key := os.Getenv(l.KeyEnv)
+			if key == "" {
+				return nil, fmt.Errorf("%s: key_env %s is not set; not downloading", l.Name, l.KeyEnv)
+			}
+			req.Header.Set(l.KeyHeader, key)
+		}
 		resp, err := client.Do(req)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", l.Name, err)
