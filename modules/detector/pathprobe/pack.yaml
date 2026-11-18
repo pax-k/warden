@@ -2,7 +2,9 @@
 # config sets no `patterns`. Each request is scored by its highest-weight
 # matching pattern; a source fires at the detector threshold (default 3) within
 # its window. Weight 3 means one hit is enough. Patterns are case-insensitive
-# substrings of the normalized path or the raw URI.
+# substrings of the normalized path or the raw URI. Weight-1 patterns name
+# software a site may really run, so they count only when the server answered
+# 4xx/5xx (it is not there) or the status is unknown.
 pack:
   id: pathprobe-defaults
   version: 1
@@ -60,6 +62,29 @@ tests:
     expect:
       rules: { http-path-probe: 1 }
       incidents: 1
+
+  - name: a WordPress admin opens the login page on a real WordPress site
+    log_type: nginx
+    log: |
+      192.0.2.31 - - [18/Nov/2026:10:08:00 +0000] "GET /xmlrpc.php?rsd HTTP/1.1" 200 1000 "-" "Mozilla/5.0 (X11; Linux x86_64) Chrome/141.0"
+      192.0.2.31 - - [18/Nov/2026:10:08:01 +0000] "GET /wp-login.php HTTP/1.1" 200 4500 "-" "Mozilla/5.0 (X11; Linux x86_64) Chrome/141.0"
+      192.0.2.31 - - [18/Nov/2026:10:08:01 +0000] "GET /wp-admin/load-styles.php?c=0&load%5Bchunk_0%5D=dashicons HTTP/1.1" 200 30000 "-" "Mozilla/5.0 (X11; Linux x86_64) Chrome/141.0"
+      192.0.2.31 - - [18/Nov/2026:10:08:01 +0000] "GET /wp-admin/load-scripts.php?c=0&load%5Bchunk_0%5D=jquery-core HTTP/1.1" 200 90000 "-" "Mozilla/5.0 (X11; Linux x86_64) Chrome/141.0"
+      192.0.2.31 - - [18/Nov/2026:10:08:09 +0000] "GET /wp-admin/ HTTP/1.1" 302 0 "-" "Mozilla/5.0 (X11; Linux x86_64) Chrome/141.0"
+    expect:
+      rules: {}
+      incidents: 0
+
+  - name: the same paths on a site without WordPress
+    log_type: nginx
+    log: |
+      198.51.100.78 - - [18/Nov/2026:10:09:00 +0000] "GET /xmlrpc.php HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.78 - - [18/Nov/2026:10:09:01 +0000] "GET /wp-login.php HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.78 - - [18/Nov/2026:10:09:02 +0000] "GET /wp-admin/setup-config.php HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+    expect:
+      rules: { http-path-probe: 1 }
+      incidents: 1
+      keys: ["src_ip:198.51.100.78"]
 
   - name: a WordPress login page visit alone
     log_type: nginx

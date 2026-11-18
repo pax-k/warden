@@ -154,6 +154,14 @@ func (d *Detector) Observe(e *model.Event) []model.Signal {
 	if weight == 0 {
 		return nil
 	}
+	// Weight-1 patterns name software a site may really run (/wp-login.php,
+	// /wp-admin, /xmlrpc.php, /cgi-bin/…). On a site that runs it they are
+	// ordinary requests, so they count only when the server answered with an
+	// error (it is not there) or the status is unknown. A WordPress user
+	// loading the login page and its assets is not a probe.
+	if weight == 1 && answered(e.Fields["status"]) {
+		return nil
+	}
 	key := e.SrcIP.String()
 	score := d.win.Add(key, e.Time, hit, weight, e.ID, false)
 	if score < d.cfg.Threshold {
@@ -183,13 +191,18 @@ func (d *Detector) Observe(e *model.Event) []model.Signal {
 func (d *Detector) Rules() []module.RuleInfo {
 	info := module.RuleInfo{
 		ID: d.ruleID, Severity: d.cfg.Severity,
-		Description: "Requests for paths that only scanners ask for (.env, .git, wp-login, traversal, …)",
+		Description: "Requests for paths that only scanners ask for (.env, .git, traversal, …, and software the site does not run)",
 		Summary:     fmt.Sprintf("probe score %d per src_ip within %s (%d patterns)", d.cfg.Threshold, d.cfg.Window, len(d.cfg.Patterns)),
 	}
 	if !d.cfg.NoPropose {
 		info.Proposes = model.ActBlockIP
 	}
 	return []module.RuleInfo{info}
+}
+
+// answered reports whether an HTTP status means the resource exists (2xx, 3xx).
+func answered(status string) bool {
+	return len(status) == 3 && (status[0] == '2' || status[0] == '3')
 }
 
 // probeLabels: asking for paths only scanners know is a strong signal, and the

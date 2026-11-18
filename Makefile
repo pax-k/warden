@@ -87,6 +87,7 @@ replay: build
 clean:
 	rm -rf bin dist internal/web/dist
 
-# Regenerate attack-traffic corpora for rule tests (Docker; downloads Nuclei templates).
+# Regenerate traffic corpora for rule tests: Nuclei and OWASP CRS attacks, a
+# benign WordPress crawl (Docker, Go, network). CORPUS_SETS picks sets.
 corpus:
 	sh scripts/corpus.sh
