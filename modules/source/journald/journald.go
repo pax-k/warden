@@ -88,7 +88,7 @@ func (f *field) UnmarshalJSON(b []byte) error {
 	}
 	// A field logged more than once is an array of values; keep the first.
 	var vs []json.RawMessage
-	if err := json.Unmarshal(b, &vs); err == nil && len(vs) > 0 && len(vs[0]) > 0 && vs[0][0] != '[' {
+	if err := json.Unmarshal(b, &vs); err == nil && len(vs) > 0 {
 		return f.UnmarshalJSON(vs[0])
 	}
 	return nil
