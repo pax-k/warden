@@ -156,14 +156,18 @@ func (r *analystRunner) handle(ctx context.Context, id string) {
 		inc = live
 	}
 	var acts []model.Action
+	var autos []*autoApply
 	for _, p := range as.Proposals {
 		if !proposalOnIncident(p, inc) {
 			e.log.Warn("analyst proposed an address outside the incident; dropped", "incident", inc.ID, "target", p.Target)
 			e.Metrics.Inc(`warden_proposals_dropped_total{reason="off_incident"}`)
 			continue
 		}
-		if a, ok := e.proposeLocked(ctx, inc, p); ok {
+		if a, auto, ok := e.proposeLocked(ctx, inc, p); ok {
 			acts = append(acts, a)
+			if auto != nil {
+				autos = append(autos, auto)
+			}
 		}
 	}
 	if err := e.store.SaveIncident(ctx, inc); err != nil {
@@ -171,6 +175,9 @@ func (r *analystRunner) handle(ctx context.Context, id string) {
 	}
 	snap := cloneIncident(inc)
 	e.mu.Unlock()
+	// Analyst proposals are always "ask", so this is empty unless policy
+	// changes; kept so an automatic decision is never left unapplied.
+	acts = e.applyAll(ctx, acts, autos)
 	e.publish(UpdateIncident, snap)
 	e.rep.Send(report.Incident(e.cfg.Host, &snap, acts))
 }

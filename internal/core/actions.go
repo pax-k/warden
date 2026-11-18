@@ -34,14 +34,30 @@ func normTarget(kind model.ActionKind, t string) string {
 
 func activeKey(kind model.ActionKind, target string) string { return string(kind) + "|" + target }
 
-// proposeLocked runs a proposal through policy and executes the decision.
-// Caller holds e.mu. Returns false if the proposal was a duplicate.
-func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model.Proposal) (model.Action, bool) {
+// applyHold reserves a target while its automatic action is being applied
+// outside the lock, so a second proposal for it is a duplicate meanwhile.
+const applyHold = 2 * time.Minute
+
+// autoApply is an automatic action decided under e.mu and applied after it
+// is released: an enforcer call (up to its timeout) must not stall event
+// processing, approvals, status and /metrics.
+type autoApply struct {
+	a      model.Action
+	reason string
+	key    string
+	inc    *model.Incident
+}
+
+// proposeLocked runs a proposal through policy and records the decision.
+// Caller holds e.mu. Returns false if the proposal was a duplicate. An
+// automatic decision is returned as an autoApply for the caller to pass to
+// applyAuto once e.mu is released; the returned action then has no status yet.
+func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model.Proposal) (model.Action, *autoApply, bool) {
 	now := e.clock.Now()
 	p.Target = normTarget(p.Kind, p.Target)
 	key := activeKey(p.Kind, p.Target)
 	if until, ok := e.active[key]; ok && until.After(now) {
-		return model.Action{}, false
+		return model.Action{}, nil, false
 	}
 	// Dry-run decisions only escalate while still in dry-run, so switching to
 	// enforce starts every attacker at the first ban step.
@@ -49,11 +65,7 @@ func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model
 	if err != nil {
 		e.log.Error("offenses lookup", "err", err)
 	}
-	recent, err := e.store.RecentAutoActions(ctx, now.Add(-e.pol.RateLimit.Per))
-	if err != nil {
-		e.log.Error("rate lookup", "err", err)
-	}
-	st := policy.State{Offenses: offenses, RecentActions: recent, Monitor: e.ruleInMonitor(p.By)}
+	st := policy.State{Offenses: offenses, RecentActions: e.recentAutoLocked(now), Monitor: e.ruleInMonitor(p.By)}
 	if p.Kind == model.ActBlockIP {
 		if addr, err := netip.ParseAddr(p.Target); err == nil {
 			st.Benign = e.pipe.Benign(addr)
@@ -84,16 +96,11 @@ func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model
 	var rec *model.Receipt
 	switch d.Verdict {
 	case model.VerdictAuto:
-		r, err := e.enf.Apply(ctx, a)
-		if err != nil {
-			var suffix string
-			a.Status, suffix = e.handleApplyError(a, d.Reason, err, now)
-			d.Reason += suffix
-			e.log.Error("apply failed", "target", a.Target, "status", a.Status, "err", err)
-		} else {
-			a.Status, rec = model.ActionApplied, &r
-			e.active[key] = r.Expires
-		}
+		// Reserve the target and count it against the rate limit now, so
+		// proposals decided while this one is applied see it.
+		e.active[key] = now.Add(applyHold)
+		e.noteAutoLocked(now)
+		return a, &autoApply{a: a, reason: d.Reason, key: key, inc: inc}, true
 	case model.VerdictAsk:
 		a.Status = model.ActionPending
 		e.active[key] = now.Add(pendingHold)
@@ -105,12 +112,7 @@ func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model
 		a.Status = model.ActionDenied
 		e.active[key] = now.Add(denyHold)
 	}
-	if err := e.store.SaveAction(ctx, a, d.Reason, rec); err != nil {
-		e.log.Error("save action", "err", err)
-	}
-	e.Metrics.Inc(fmt.Sprintf(`warden_actions_total{kind=%q,status=%q}`, a.Kind, a.Status))
-	e.publish(UpdateAction, a)
-	e.log.Info("decision", "verdict", d.Verdict, "kind", a.Kind, "target", a.Target, "ttl", a.TTL, "by", a.By, "reason", d.Reason)
+	e.recordDecision(ctx, a, string(d.Verdict), d.Reason, rec)
 	if a.Status == model.ActionPending {
 		var incCopy *model.Incident
 		if inc != nil {
@@ -119,7 +121,95 @@ func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model
 		}
 		e.rep.Send(report.Approval(e.cfg.Host, a, incCopy))
 	}
-	return a, true
+	return a, nil, true
+}
+
+// recordDecision stores, counts, publishes and logs a decided action.
+func (e *Engine) recordDecision(ctx context.Context, a model.Action, verdict, reason string, rec *model.Receipt) {
+	if err := e.store.SaveAction(ctx, a, reason, rec); err != nil {
+		e.log.Error("save action", "err", err)
+	}
+	e.Metrics.Inc(fmt.Sprintf(`warden_actions_total{kind=%q,status=%q}`, a.Kind, a.Status))
+	e.publish(UpdateAction, a)
+	e.log.Info("decision", "verdict", verdict, "kind", a.Kind, "target", a.Target, "ttl", a.TTL, "by", a.By, "reason", reason)
+}
+
+// applyAuto applies an automatic action decided by proposeLocked. The caller
+// must not hold e.mu: the enforcer call happens without it, and only the
+// bookkeeping afterwards takes the lock.
+func (e *Engine) applyAuto(ctx context.Context, p *autoApply) model.Action {
+	a, reason := p.a, p.reason
+	r, err := e.enf.Apply(ctx, a)
+	now := e.clock.Now()
+	var rec *model.Receipt
+	e.mu.Lock()
+	if err != nil {
+		var suffix string
+		a.Status, suffix = e.handleApplyError(a, reason, err, now)
+		reason += suffix
+		e.log.Error("apply failed", "target", a.Target, "status", a.Status, "err", err)
+	} else {
+		a.Status, rec = model.ActionApplied, &r
+		e.active[p.key] = r.Expires
+	}
+	e.mu.Unlock()
+	e.recordDecision(ctx, a, string(model.VerdictAuto), reason, rec)
+	return a
+}
+
+// applyAll applies every pending automatic action (e.mu not held) and
+// returns the decided actions in order.
+func (e *Engine) applyAll(ctx context.Context, acts []model.Action, autos []*autoApply) []model.Action {
+	if len(autos) == 0 {
+		return acts
+	}
+	byID := map[string]model.Action{}
+	for _, p := range autos {
+		a := e.applyAuto(ctx, p)
+		byID[a.ID] = a
+	}
+	for i, a := range acts {
+		if done, ok := byID[a.ID]; ok {
+			acts[i] = done
+		}
+	}
+	return acts
+}
+
+// The rate limit counts automatic actions in memory: the store query behind
+// it scanned all action history on every proposal, under e.mu.
+
+// noteAutoLocked records an automatic action at now. Caller holds e.mu.
+func (e *Engine) noteAutoLocked(now time.Time) {
+	e.autoTimes = append(e.autoTimes, now)
+}
+
+// recentAutoLocked counts automatic actions within the rate-limit period and
+// drops older ones. Caller holds e.mu.
+func (e *Engine) recentAutoLocked(now time.Time) int {
+	cut := now.Add(-e.pol.RateLimit.Per)
+	i := 0
+	for i < len(e.autoTimes) && e.autoTimes[i].Before(cut) {
+		i++
+	}
+	e.autoTimes = e.autoTimes[i:]
+	return len(e.autoTimes)
+}
+
+// seedAutoTimes loads the rate-limit window from the store at startup, so a
+// restart does not reset the limit.
+func (e *Engine) seedAutoTimes(ctx context.Context) {
+	now := e.clock.Now()
+	n, err := e.store.RecentAutoActions(ctx, now.Add(-e.pol.RateLimit.Per))
+	if err != nil {
+		e.log.Error("rate lookup", "err", err)
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for range n {
+		e.autoTimes = append(e.autoTimes, now) // conservative: they expire one period from now
+	}
 }
 
 // ErrNotPending is returned when approving/rejecting a non-pending action.
@@ -127,8 +217,10 @@ var ErrNotPending = errors.New("action is not pending")
 
 // Approve applies a pending action (subject to dry-run mode and enforcer checks).
 func (e *Engine) Approve(ctx context.Context, id string) (model.Action, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	// opMu, not mu, is held across the enforcer call: approving must not
+	// stall event processing while the enforcer answers.
+	e.opMu.Lock()
+	defer e.opMu.Unlock()
 	a, _, err := e.store.GetAction(ctx, id)
 	if err != nil {
 		return a, err
@@ -137,9 +229,13 @@ func (e *Engine) Approve(ctx context.Context, id string) (model.Action, error) {
 		return a, ErrNotPending
 	}
 	now := e.clock.Now()
+	e.mu.Lock()
 	// The action was judged when it was proposed. Judge its target again
 	// against the policy in force now: never_touch may have grown since.
-	if why := e.refusedNow(a); why != "" {
+	why := e.refusedNow(a)
+	dryrun := e.pol.Mode == policy.ModeDryRun
+	e.mu.Unlock()
+	if why != "" {
 		a.Status = model.ActionFailed
 		if err := e.store.SaveAction(ctx, a, "approval refused: "+why, nil); err != nil {
 			return a, err
@@ -150,19 +246,23 @@ func (e *Engine) Approve(ctx context.Context, id string) (model.Action, error) {
 	key := activeKey(a.Kind, a.Target)
 	reason := "approved by operator"
 	var rec *model.Receipt
-	if e.pol.Mode == policy.ModeDryRun {
+	if dryrun {
 		a.Status = model.ActionDryRun
 		reason += "; mode=dryrun"
 		rec = &model.Receipt{ActionID: a.ID, Kind: a.Kind, Target: a.Target, Applied: now, Expires: now.Add(a.TTL)}
-		e.active[key] = rec.Expires
 	} else {
 		r, err := e.enf.Apply(ctx, a)
 		if err != nil {
 			return a, err
 		}
 		a.Status, rec = model.ActionApplied, &r
-		e.active[key] = r.Expires
 	}
+	e.mu.Lock()
+	e.active[key] = rec.Expires
+	if a.Status == model.ActionApplied {
+		e.noteAutoLocked(now) // approved bans count toward the rate limit, as before
+	}
+	e.mu.Unlock()
 	if err := e.store.SaveAction(ctx, a, reason, rec); err != nil {
 		return a, err
 	}
@@ -191,8 +291,8 @@ func (e *Engine) refusedNow(a model.Action) string {
 
 // Reject discards a pending action.
 func (e *Engine) Reject(ctx context.Context, id string) (model.Action, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.opMu.Lock() // not while an Approve of the same action is applying
+	defer e.opMu.Unlock()
 	a, _, err := e.store.GetAction(ctx, id)
 	if err != nil {
 		return a, err
@@ -212,8 +312,9 @@ func (e *Engine) Reject(ctx context.Context, id string) (model.Action, error) {
 
 // Unban reverts all active blocks of target.
 func (e *Engine) Unban(ctx context.Context, target string) (int, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	// opMu, not mu: the enforcer calls below must not stall the pipeline.
+	e.opMu.Lock()
+	defer e.opMu.Unlock()
 	target = normTarget(model.ActBlockIP, target)
 	rows, err := e.store.ActionsFor(ctx, model.ActBlockIP, target, model.ActionApplied)
 	if err != nil {
@@ -239,7 +340,9 @@ func (e *Engine) Unban(ctx context.Context, target string) (int, error) {
 	if len(reverted) > 0 {
 		e.rep.Send(report.Feedback(e.cfg.Host, model.ReportUnbanned, reverted, e.clock.Now()))
 	}
+	e.mu.Lock()
 	delete(e.active, activeKey(model.ActBlockIP, target))
+	e.mu.Unlock()
 	if n == 0 {
 		return 0, store.ErrNotFound
 	}
@@ -403,10 +506,13 @@ func (e *Engine) Propose(ctx context.Context, p model.Proposal, incidentID strin
 		}
 	}
 	e.mu.Lock()
-	a, ok := e.proposeLocked(ctx, inc, p)
+	a, auto, ok := e.proposeLocked(ctx, inc, p)
 	e.mu.Unlock()
 	if !ok {
 		return store.ActionRow{}, ErrDuplicate
+	}
+	if auto != nil {
+		a = e.applyAuto(ctx, auto)
 	}
 	return e.store.GetActionRow(ctx, a.ID)
 }

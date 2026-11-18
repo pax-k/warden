@@ -123,6 +123,12 @@ type Engine struct {
 	mu     sync.Mutex // guards corr, active and action decisions
 	corr   *correlate.Correlator
 	active map[string]time.Time // kind|target -> handled until
+	// autoTimes: when recent automatic actions were decided, oldest first
+	// (the policy rate limit; guarded by mu).
+	autoTimes []time.Time
+	// opMu serializes operator actions (approve, unban) so they can call the
+	// enforcer without holding mu.
+	opMu sync.Mutex
 }
 
 // Provision instantiates and provisions one module from a spec.
@@ -259,6 +265,7 @@ func (e *Engine) Now() time.Time { return e.clock.Now() }
 func (e *Engine) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	e.seedAutoTimes(ctx)
 	if err := e.reconcile(ctx); err != nil {
 		if e.replay {
 			return err
@@ -451,10 +458,22 @@ func (e *Engine) onSignal(ctx context.Context, s model.Signal) {
 	res := e.corr.Add(s)
 	inc := res.Incident
 	var acts []model.Action
+	var autos []*autoApply
 	for _, p := range s.Proposes {
-		if a, ok := e.proposeLocked(ctx, inc, p); ok {
+		if a, auto, ok := e.proposeLocked(ctx, inc, p); ok {
 			acts = append(acts, a)
+			if auto != nil {
+				autos = append(autos, auto)
+			}
 		}
+	}
+	if len(autos) > 0 {
+		// Apply without holding the lock: the enforcer may take up to its
+		// timeout. onSignal runs on the single processing goroutine, so the
+		// incident is not changed by another signal meanwhile.
+		e.mu.Unlock()
+		acts = e.applyAll(ctx, acts, autos)
+		e.mu.Lock()
 	}
 	actioned := false
 	for _, a := range acts {
