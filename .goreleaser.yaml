@@ -22,6 +22,8 @@ archives:
       - deploy/warden.example.yaml   # deploy/**/* skips files directly in deploy/
       - deploy/**/*
       - rules/*
+      - packs/*.yaml     # shipped packs (nuclei-cves)
+      - packs/examples/*
       - scripts/install.sh
 
 # .deb and .rpm: binary in /usr/bin, units in /usr/lib/systemd/system, shipped
