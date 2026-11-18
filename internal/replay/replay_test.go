@@ -20,6 +20,7 @@ import (
 	_ "github.com/pax-k/warden/modules/actuator/dryrun"
 	_ "github.com/pax-k/warden/modules/detector/pathprobe"
 	_ "github.com/pax-k/warden/modules/detector/threshold"
+	_ "github.com/pax-k/warden/modules/enricher/warninglist"
 	_ "github.com/pax-k/warden/modules/parser/nginx"
 	_ "github.com/pax-k/warden/modules/parser/sshd"
 )
@@ -232,5 +233,41 @@ threshold:
 	must("broken.yaml", "pack: {id: broken, version: 1}\nthreshold: [{id: b}]\n")
 	if _, err := replay.Run(context.Background(), cfg, []replay.Input{{Path: logf, Tag: "nginx"}}, replay.Options{Now: anchor}); err == nil || !strings.Contains(err.Error(), "broken.yaml") {
 		t.Fatalf("replay should report the broken pack, got %v", err)
+	}
+}
+
+// TestWarninglistedTargetAsks: path probes from a Cloudflare address are
+// detected as usual, but the block waits for approval (the path-probe rule's
+// confidence is 2), while a probing address on no list is blocked.
+func TestWarninglistedTargetAsks(t *testing.T) {
+	cfg := loadConfig(t, func(c *config.Config) {
+		c.Enrichers = append(c.Enrichers, config.ModuleSpec{Module: "enricher.warninglist"})
+	})
+	dir := t.TempDir()
+	log := filepath.Join(dir, "access.log")
+	var b strings.Builder
+	for i, ip := range []string{"104.16.1.1", "104.16.1.1", "198.51.100.66", "198.51.100.66"} {
+		path := []string{"/.env", "/.git/config"}[i%2]
+		b.WriteString(ip + ` - - [18/Nov/2026:10:05:0` + string(rune('0'+i)) + ` +0000] "GET ` + path + ` HTTP/1.1" 404 153 "-" "Mozilla/5.0"` + "\n")
+	}
+	if err := os.WriteFile(log, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := replay.Run(context.Background(), cfg, []replay.Input{{Path: log, Tag: "nginx"}}, replay.Options{Now: anchor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := map[string]model.ActionStatus{}
+	for _, a := range res.Actions {
+		status[a.Target] = a.Status
+		if a.Target == "104.16.1.1" && !strings.Contains(a.Decision, policy.BenignReason) {
+			t.Errorf("decision reason %q lacks the warninglist note", a.Decision)
+		}
+	}
+	if status["104.16.1.1"] != model.ActionPending || status["198.51.100.66"] != model.ActionApplied {
+		t.Fatalf("want cloudflare pending and the other applied, got %v", status)
+	}
+	if res.Counters["warden_policy_benign_ask_total"] != 1 {
+		t.Fatalf("benign asks not counted: %v", res.Counters["warden_policy_benign_ask_total"])
 	}
 }

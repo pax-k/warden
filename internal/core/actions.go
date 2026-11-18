@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/pax-k/warden/internal/policy"
@@ -52,7 +53,17 @@ func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model
 	if err != nil {
 		e.log.Error("rate lookup", "err", err)
 	}
-	d := e.pol.Decide(p, policy.State{Offenses: offenses, RecentActions: recent, Monitor: e.ruleInMonitor(p.By)})
+	st := policy.State{Offenses: offenses, RecentActions: recent, Monitor: e.ruleInMonitor(p.By)}
+	if p.Kind == model.ActBlockIP {
+		if addr, err := netip.ParseAddr(p.Target); err == nil {
+			st.Benign = e.pipe.Benign(addr)
+		}
+	}
+	d := e.pol.Decide(p, st)
+	if strings.Contains(d.Reason, policy.BenignReason) {
+		e.Metrics.Inc("warden_policy_benign_ask_total")
+		e.log.Info("block of a warninglisted address needs approval", "target", p.Target, "lists", st.Benign, "by", p.By)
+	}
 	a := model.Action{
 		ID: model.NewID(now), Kind: p.Kind, Target: d.Proposal.Target, TTL: d.TTL,
 		Reason: p.Reason, By: p.By, Created: now,

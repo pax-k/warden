@@ -125,6 +125,52 @@ change. Downloads are checked before they replace the old files.
 IP geolocation by DB-IP (<https://db-ip.com>), licensed CC BY 4.0. If you show
 this data to others, keep that credit (the dashboard does).
 
+## Threat intel and warninglists
+
+Two enrichers add reputation facts. Both are evidence for rules and the
+analyst, never a verdict on their own.
+
+**`enricher.warninglist`** (on in the example config) marks addresses of CDNs
+and proxies (Cloudflare, Fastly, Akamai, …), search crawlers (Googlebot) and
+research scanners (Shodan, Censys, Shadowserver, …) with `intel.benign`. The
+data is a subset of the MISP warninglists (CC0), bundled in the binary. Policy
+then asks before automatically blocking such an address, unless the rule is
+confident (`labels.confidence: 3`). Blocking a CDN address blocks every real
+user behind it. These decisions are logged and counted
+(`warden_policy_benign_ask_total`). `never_touch` is unchanged.
+
+**`enricher.iplist`** (off by default) marks addresses on IP reputation lists
+with `intel.lists` and `intel.confidence`. Built-in lists need no account:
+
+| List | What | Confidence |
+|---|---|---|
+| `spamhaus-drop`, `spamhaus-drop-v6` | Spamhaus DROP: netblocks run by criminals | 3 |
+| `feodo` | abuse.ch Feodo Tracker botnet C2 servers (CC0) | 3 |
+| `blocklist-de` | addresses fail2ban users reported in the last 48h | 2 |
+
+Enable the lists you want in the config, then download them and keep them
+current. The timer runs hourly; each list is only fetched when its refresh
+interval has passed:
+
+```bash
+sudo -u warden warden intel update
+sudo install -m 0644 deploy/systemd/warden-intel.{service,timer} /etc/systemd/system/
+sudo systemctl enable --now warden-intel.timer
+warden intel lists                 # licences, local copies
+warden intel lookup 1.19.0.1       # which lists and warninglists hold an address
+```
+
+A download is used only if it parses, stays under `max_bytes`, and is not
+suddenly empty; otherwise the previous copy stays. The daemon reloads changed
+lists within five minutes and keeps the last good copy if one fails to load.
+It stops using a list older than `max_age` (default 7 days). Your own lists
+take `name`, `url` (`https://` or `file://`), `format` (`plain` or
+`spamhaus-json`), `confidence`, `refresh` and `licence_note`.
+
+`rules/intel.yaml` uses them: a single request from a DROP or Feodo address
+fires `intel-drop-listed`, and two failed SSH logins from any listed address
+fire `intel-listed-ssh-bruteforce` (instead of five).
+
 ## Rule packs
 
 New detection can ship as a file instead of a release. A rule pack is one

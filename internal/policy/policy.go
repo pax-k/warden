@@ -174,7 +174,13 @@ type State struct {
 	// Monitor is set when the proposing rule is in monitor mode (a rule pack
 	// that has not been promoted): it decides as usual but never executes.
 	Monitor bool
+	// Benign names the warninglists the target is on (enricher.warninglist,
+	// e.g. "cloudflare"); empty when none.
+	Benign string
 }
+
+// BenignReason marks decisions that step 5 turned from auto into ask.
+const BenignReason = "target is on a benign warninglist"
 
 // Decide returns the decision for one proposal.
 func (c *Config) Decide(p model.Proposal, st State) model.Decision {
@@ -236,6 +242,13 @@ func (c *Config) Decide(p model.Proposal, st State) model.Decision {
 		case strings.HasPrefix(p.By, "chat:"):
 			d.Verdict, d.Reason = model.VerdictAsk, d.Reason+"; chat proposals require approval"
 		}
+	}
+
+	// 4b. Warninglists: a CDN, crawler or research scanner is rarely worth an
+	// automatic block, and blocking a CDN blocks the real users behind it. Only
+	// a confident rule (labels.confidence 3) acts on its own.
+	if d.Verdict == model.VerdictAuto && st.Benign != "" && (p.Labels == nil || p.Labels.Confidence < 3) {
+		d.Verdict, d.Reason = model.VerdictAsk, fmt.Sprintf("%s; %s (%s) and the rule's confidence is below 3", d.Reason, BenignReason, st.Benign)
 	}
 
 	// 5. Monitor mode: a rule that has not proved itself yet records what it

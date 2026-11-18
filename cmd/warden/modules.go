@@ -17,6 +17,8 @@ import (
 	_ "github.com/pax-k/warden/modules/detector/pathprobe"
 	_ "github.com/pax-k/warden/modules/detector/threshold"
 	_ "github.com/pax-k/warden/modules/enricher/geoip"
+	_ "github.com/pax-k/warden/modules/enricher/iplist"
+	_ "github.com/pax-k/warden/modules/enricher/warninglist"
 	_ "github.com/pax-k/warden/modules/notifier/stdout"
 	_ "github.com/pax-k/warden/modules/notifier/webhook"
 	_ "github.com/pax-k/warden/modules/parser/nginx"
@@ -25,3 +27,10 @@ import (
 	_ "github.com/pax-k/warden/modules/source/journald"
 	_ "github.com/pax-k/warden/modules/source/replay"
 )
+
+// moduleDataNotes names third-party data a module reads and its licence.
+var moduleDataNotes = map[string]string{
+	"enricher.geoip":       "DB-IP Lite country and ASN databases, CC BY 4.0 (https://db-ip.com), downloaded by `warden geoip update`",
+	"enricher.iplist":      "IP reputation lists you enable (Spamhaus DROP, abuse.ch Feodo, blocklist.de, your own), each under its own terms: `warden intel lists`",
+	"enricher.warninglist": "MISP warninglists subset, CC0 1.0 (https://github.com/MISP/misp-warninglists), bundled",
+}

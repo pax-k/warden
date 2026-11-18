@@ -1,0 +1,63 @@
+# Rules that use IP reputation (enricher.iplist, off by default). Without the
+# enricher no event carries intel.* fields and these rules never fire.
+# A listed address is evidence, not a verdict: these rules still need the
+# address to do something here.
+rules:
+  - id: intel-drop-listed
+    description: >-
+      Traffic from a network on Spamhaus DROP or a known botnet C2 (Feodo):
+      networks run by criminals, with no legitimate reason to connect.
+    type: event_count
+    match: { intel.lists: "*spamhaus-drop*|*feodo*" }
+    group_by: src_ip
+    count: 1
+    timespan: 1h
+    severity: high
+    propose: { kind: block_ip }
+    labels: { confidence: 3, spoofable: 0 }
+
+  - id: intel-listed-ssh-bruteforce
+    description: >-
+      Failed SSH logins from an address on a reputation list: fewer failures
+      are enough than for ssh-bruteforce.
+    type: event_count
+    match: { kind: auth.fail, service: ssh, intel.lists: "?*" }
+    group_by: src_ip
+    count: 2
+    timespan: 10m
+    severity: high
+    propose: { kind: block_ip }
+    labels: { confidence: 3, spoofable: 0, attack: [T1110.001], attack_version: v19 }
+
+# The fields: block stands in for enricher.iplist, which tests do not run.
+tests:
+  - name: one request from a DROP network
+    log_type: nginx
+    fields: { intel.lists: spamhaus-drop, intel.confidence: "3" }
+    log: |
+      1.19.0.1 - - [18/Nov/2026:10:05:00 +0000] "GET / HTTP/1.1" 200 612 "-" "Mozilla/5.0"
+      1.19.0.1 - - [18/Nov/2026:10:05:01 +0000] "GET /about HTTP/1.1" 200 612 "-" "Mozilla/5.0"
+    expect:
+      rules: { intel-drop-listed: 1 }
+      incidents: 1
+      keys: ["src_ip:1.19.0.1"]
+
+  - name: two failures from a blocklist.de address
+    log_type: sshd
+    fields: { intel.lists: blocklist-de, intel.confidence: "2" }
+    log: |
+      Nov 18 10:00:01 web1 sshd[1001]: Failed password for root from 1.13.22.101 port 40001 ssh2
+      Nov 18 10:00:04 web1 sshd[1001]: Failed password for root from 1.13.22.101 port 40001 ssh2
+    expect:
+      rules: { intel-listed-ssh-bruteforce: 1 }
+      incidents: 1
+      keys: ["src_ip:1.13.22.101"]
+
+  - name: unlisted addresses
+    log_type: sshd
+    log: |
+      Nov 18 10:00:01 web1 sshd[1001]: Failed password for root from 198.51.100.23 port 40001 ssh2
+      Nov 18 10:00:04 web1 sshd[1001]: Failed password for root from 198.51.100.23 port 40001 ssh2
+    expect:
+      rules: {}
+      incidents: 0

@@ -1,0 +1,179 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/netip"
+	"path/filepath"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/pax-k/warden/internal/config"
+	"github.com/pax-k/warden/internal/intel"
+	"github.com/pax-k/warden/modules/enricher/iplist"
+	"github.com/pax-k/warden/modules/enricher/warninglist"
+	"github.com/pax-k/warden/pkg/module"
+)
+
+// intelConfig returns the enricher.iplist settings from the config. found is
+// false when the enricher is not configured.
+func intelConfig(load func() (*config.Config, error)) (dir string, lists []intel.List, found bool, err error) {
+	cfg, err := load()
+	if err != nil {
+		return "", nil, false, err
+	}
+	for _, s := range cfg.Enrichers {
+		if s.Module == "enricher.iplist" {
+			c, lists, err := iplist.ParseConfig(s.Cfg())
+			if err != nil {
+				return "", nil, true, err
+			}
+			return c.Dir, lists, true, nil
+		}
+	}
+	return filepath.Join(cfg.DataDir, "intel"), nil, false, nil
+}
+
+func intelCmd(load func() (*config.Config, error)) *cobra.Command {
+	var dir string
+	var force bool
+	update := &cobra.Command{
+		Use:   "update",
+		Short: "Download the IP reputation lists enabled in enricher.iplist",
+		Long: `Downloads each list configured in enricher.iplist whose refresh interval has
+passed (all of them with --force), checks it (it parses, stays under max_bytes,
+and is not suddenly empty) and replaces the local copy atomically. A failed
+download keeps the previous copy. A running daemon picks new copies up within
+a few minutes. Run it hourly, e.g. with deploy/systemd/warden-intel.timer.`,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cdir, lists, found, err := intelConfig(load)
+			if err != nil {
+				return err
+			}
+			if !found || len(lists) == 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), "no lists enabled: add enricher.iplist with lists to the config (see `warden intel lists`)")
+				return nil
+			}
+			if dir == "" {
+				dir = cdir
+			}
+			ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Minute)
+			defer cancel()
+			var errs []error
+			for _, r := range intel.Update(ctx, nil, dir, lists, time.Now(), force) {
+				switch {
+				case r.Err != nil:
+					errs = append(errs, r.Err)
+					fmt.Fprintf(cmd.OutOrStdout(), "%-18s FAILED (kept the previous copy): %v\n", r.Name, r.Err)
+				case r.Skipped != "":
+					fmt.Fprintf(cmd.OutOrStdout(), "%-18s skipped: %s\n", r.Name, r.Skipped)
+				default:
+					fmt.Fprintf(cmd.OutOrStdout(), "%-18s updated: %d prefixes\n", r.Name, r.Prefixes)
+				}
+			}
+			return errors.Join(errs...)
+		},
+	}
+	update.Flags().StringVar(&dir, "dir", "", "directory to write to (default: from config)")
+	update.Flags().BoolVar(&force, "force", false, "download every list, even if it is fresh")
+
+	lists := &cobra.Command{
+		Use:   "lists",
+		Short: "Show the built-in and configured lists, their licences and local copies",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cdir, configured, _, err := intelConfig(load)
+			if err != nil {
+				return err
+			}
+			if dir == "" {
+				dir = cdir
+			}
+			on := map[string]bool{}
+			for _, l := range configured {
+				on[l.Name] = true
+			}
+			all := append([]intel.List{}, configured...)
+			for _, b := range intel.Builtin {
+				if !on[b.Name] {
+					all = append(all, b)
+				}
+			}
+			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+			fmt.Fprintln(tw, "LIST\tENABLED\tCONFIDENCE\tLOCAL COPY\tLICENCE")
+			for _, l := range all {
+				l = l.Defaults()
+				local := "none"
+				if m, ok := intel.ReadMeta(dir, l.Name); ok {
+					local = fmt.Sprintf("%d prefixes, %s", m.Prefixes, m.Updated.Local().Format("2006-01-02 15:04"))
+				}
+				fmt.Fprintf(tw, "%s\t%v\t%d\t%s\t%s\n", l.Name, on[l.Name], l.Confidence, local, l.Licence)
+			}
+			b, err := warninglist.Bundled()
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(tw, "\nWARNINGLIST (enricher.warninglist)\tCATEGORY\tCIDRS\t\t\n")
+			for _, l := range b.Lists {
+				fmt.Fprintf(tw, "%s\t%s\t%d\t\t\n", l.Name, l.Category, len(l.CIDRs))
+			}
+			fmt.Fprintf(tw, "\nwarninglists: %s at %.12s, %s\n", b.Source, b.Commit, b.Licence)
+			return tw.Flush()
+		},
+	}
+	lists.Flags().StringVar(&dir, "dir", "", "directory to read from (default: from config)")
+
+	lookup := &cobra.Command{
+		Use:   "lookup IP...",
+		Short: "Show which lists and warninglists contain addresses",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cdir, configured, _, err := intelConfig(load)
+			if err != nil {
+				return err
+			}
+			if dir == "" {
+				dir = cdir
+			}
+			if len(configured) == 0 {
+				configured = intel.Builtin // look in whatever was downloaded
+			}
+			set, status, _ := intel.Load(dir, configured, time.Now(), nil)
+			for _, st := range status {
+				if st.Problem != "" && !strings.HasPrefix(st.Problem, "not downloaded") {
+					fmt.Fprintf(cmd.ErrOrStderr(), "%s: %s\n", st.Name, st.Problem)
+				}
+			}
+			wl := &warninglist.Enricher{}
+			if err := wl.Provision(cmd.Context(), module.Deps{}, module.EmptyConfig{}); err != nil {
+				return err
+			}
+			for _, a := range args {
+				addr, err := netip.ParseAddr(a)
+				if err != nil {
+					return err
+				}
+				var parts []string
+				if hit, ok := set.Lookup(addr); ok {
+					parts = append(parts, fmt.Sprintf("listed: %s (confidence %d)", strings.Join(hit.Lists, ","), hit.Confidence))
+				}
+				if b := wl.Benign(addr); len(b) > 0 {
+					parts = append(parts, "benign: "+strings.Join(b, ","))
+				}
+				if len(parts) == 0 {
+					parts = []string{"not on any list"}
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", addr, strings.Join(parts, "; "))
+			}
+			return nil
+		},
+	}
+	lookup.Flags().StringVar(&dir, "dir", "", "directory to read from (default: from config)")
+
+	c := &cobra.Command{Use: "intel", Short: "IP reputation lists and warninglists"}
+	c.AddCommand(update, lists, lookup)
+	return c
+}

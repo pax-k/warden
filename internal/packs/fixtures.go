@@ -39,11 +39,14 @@ const (
 // do with it. Fixtures run offline: the sample goes through the parsers and
 // only this pack's rules.
 type Fixture struct {
-	Name    string  `yaml:"name"`
-	LogType string  `yaml:"log_type"`           // parser tag: sshd, nginx, …
-	Log     string  `yaml:"log,omitempty"`      // inline lines
-	LogFile string  `yaml:"log_file,omitempty"` // or a file, relative to the pack file
-	Expect  *Expect `yaml:"expect"`
+	Name    string `yaml:"name"`
+	LogType string `yaml:"log_type"`           // parser tag: sshd, nginx, …
+	Log     string `yaml:"log,omitempty"`      // inline lines
+	LogFile string `yaml:"log_file,omitempty"` // or a file, relative to the pack file
+	// Fields are set on every parsed event, standing in for enrichers
+	// (geo.country, intel.lists, …), which fixtures do not run.
+	Fields map[string]string `yaml:"fields,omitempty"`
+	Expect *Expect           `yaml:"expect"`
 }
 
 // Expect is a fixture's expected outcome.
@@ -213,6 +216,12 @@ func runFixture(ctx context.Context, p *Pack, f *Fixture, parsers []module.Parse
 				continue
 			}
 			for i := range evs {
+				if len(f.Fields) > 0 && evs[i].Fields == nil {
+					evs[i].Fields = map[string]string{}
+				}
+				for k, v := range f.Fields {
+					evs[i].Fields[k] = v
+				}
 				for _, d := range dets {
 					for _, s := range d.Observe(&evs[i]) {
 						counts[s.RuleID]++
