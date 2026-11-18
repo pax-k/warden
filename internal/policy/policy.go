@@ -41,6 +41,9 @@ type Match struct {
 	// "waf:cloudflare", "cdn:*"). It matches only edge addresses, and it is
 	// the only way to let a block of an edge through (step 4c).
 	Edge string `yaml:"edge,omitempty"`
+	// KEV matches proposals whose labels name a CVE that CISA lists as
+	// known exploited (true) or none that is (false).
+	KEV *bool `yaml:"kev,omitempty"`
 }
 
 // Rule maps a match to a verdict.
@@ -187,6 +190,9 @@ type State struct {
 	// Edge is "kind:provider" when the target is a CDN or WAF edge
 	// (enricher.cdncheck, e.g. "waf:cloudflare"); empty otherwise.
 	Edge string
+	// KEV is set when one of the proposal's CVE labels is on the CISA KEV
+	// list (enricher.cve).
+	KEV bool
 }
 
 var feedNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,40}$`)
@@ -270,7 +276,7 @@ func (c *Config) Decide(p model.Proposal, st State) model.Decision {
 	d.Verdict, d.Reason = c.Default, "default"
 	var matched *Rule
 	for i, r := range c.Rules {
-		if r.Match.matches(d.Proposal, d.TTL, st.Edge) {
+		if r.Match.matches(d.Proposal, d.TTL, st) {
 			d.Verdict, d.Reason = r.Decide, fmt.Sprintf("rule %d", i)
 			matched = &c.Rules[i]
 			break
@@ -321,11 +327,14 @@ func (c *Config) Decide(p model.Proposal, st State) model.Decision {
 	return d
 }
 
-func (m Match) matches(p model.Proposal, ttl time.Duration, edge string) bool {
+func (m Match) matches(p model.Proposal, ttl time.Duration, st State) bool {
 	if m.Edge != "" {
-		if ok, _ := path.Match(m.Edge, edge); edge == "" || !ok {
+		if ok, _ := path.Match(m.Edge, st.Edge); st.Edge == "" || !ok {
 			return false
 		}
+	}
+	if m.KEV != nil && *m.KEV != st.KEV {
+		return false
 	}
 	if m.Kind != "" {
 		if ok, _ := path.Match(m.Kind, string(p.Kind)); !ok {

@@ -181,6 +181,18 @@ type SetSpec struct {
 	Count    int      `json:"count"`
 }
 
+// CVEFact is what warden knows about one CVE's exploitation: whether CISA
+// lists it as known exploited (KEV) and FIRST's EPSS probability.
+type CVEFact struct {
+	ID         string  `json:"id"`
+	KEV        bool    `json:"kev"`
+	KEVAdded   string  `json:"kev_added,omitempty"`  // YYYY-MM-DD
+	Ransomware bool    `json:"ransomware,omitempty"` // known use in ransomware campaigns
+	EPSS       float64 `json:"epss,omitempty"`       // probability of exploitation in the next 30 days
+	Percentile float64 `json:"percentile,omitempty"`
+	EPSSDate   string  `json:"epss_date,omitempty"`
+}
+
 // Proposal is a suggested action. It has no effect until the policy engine decides.
 type Proposal struct {
 	Kind   ActionKind    `json:"kind"`

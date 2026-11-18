@@ -110,6 +110,9 @@ enrichers:
   # CDN, WAF and cloud ranges (ProjectDiscovery cdncheck, MIT; bundled, kept
   # current by warden-intel.timer): never ban a CDN or WAF edge.
   - module: enricher.cdncheck
+  # Known exploited CVEs (CISA KEV) and EPSS scores for CVE-labelled
+  # incidents and the policy kev match; data from warden-intel.timer.
+  - module: enricher.cve
   # IP reputation lists, off by default. Enable, then "warden intel update"
   # and: systemctl enable --now warden-intel.timer
   # - module: enricher.iplist

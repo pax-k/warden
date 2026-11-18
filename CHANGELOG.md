@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Threat intel
+- `enricher.cve` (on in the example config and `warden init`): the CISA KEV
+  catalogue and FIRST EPSS scores, fetched daily by `warden intel update`
+  (sources `cisa-kev`, `first-epss`; no key; checked, and kept when a
+  download shrinks by more than 20%). Evidence lists KEV / EPSS facts for an
+  incident's CVE labels (`incident.exploits`), policy rules can match
+  `kev: true`, and the analyst and chat agent get a read-only `cve_info` tool.
 - `enricher.cdncheck` (on in the example config and `warden init`): CDN, WAF
   and cloud ranges from ProjectDiscovery cdncheck v1.4.0 (MIT), bundled and
   refreshed by `warden intel update`. Sets `cdn.kind` / `cdn.provider`, shown

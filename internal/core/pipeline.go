@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"sort"
 	"strings"
 
 	"github.com/pax-k/warden/internal/config"
@@ -144,6 +145,44 @@ func (p *Pipeline) Rules() []module.RuleInfo {
 // (enricher.warninglist).
 type BenignLookup interface {
 	Benign(addr netip.Addr) []string
+}
+
+// CVELookup is implemented by enrichers that know CVE exploitation data
+// (enricher.cve).
+type CVELookup interface {
+	CVEFact(id string) (model.CVEFact, bool)
+}
+
+// CVEFacts returns what is known about the given CVE ids, KEV entries first,
+// then by EPSS; unknown ids are left out.
+func (p *Pipeline) CVEFacts(ids []string) []model.CVEFact {
+	if p == nil || len(ids) == 0 {
+		return nil
+	}
+	var out []model.CVEFact
+	seen := map[string]bool{}
+	for _, en := range p.enrichers {
+		l, ok := en.e.(CVELookup)
+		if !ok {
+			continue
+		}
+		for _, id := range ids {
+			if seen[id] {
+				continue
+			}
+			if f, ok := l.CVEFact(id); ok {
+				seen[id] = true
+				out = append(out, f)
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].KEV != out[j].KEV {
+			return out[i].KEV
+		}
+		return out[i].EPSS > out[j].EPSS
+	})
+	return out
 }
 
 // EdgeLookup is implemented by enrichers that know CDN/WAF edges

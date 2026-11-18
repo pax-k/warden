@@ -203,6 +203,9 @@ pattern matches the request path (not only its query string) and the status is
 2xx, `<pack>-cve-probe-answered` fires as well: critical, notify only, once per
 source and pattern per window.
 
+With `enricher.cve`, evidence adds KEV and EPSS facts for those CVE ids
+(`incident.exploits`), and policy rules can match `kev: true`.
+
 ## Older form
 
 Rules written before v0.2 keep working: without `type`, `then:` makes a

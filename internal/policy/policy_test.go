@@ -272,3 +272,22 @@ func TestSplitAround(t *testing.T) {
 		t.Fatal("a split result must not be cut again")
 	}
 }
+
+func TestKEVMatch(t *testing.T) {
+	yes, no := true, false
+	c := &Config{Mode: ModeEnforce, Default: model.VerdictAsk, Rules: []Rule{
+		{Match: Match{Kind: "block_ip", KEV: &yes}, Decide: model.VerdictAuto},
+		{Match: Match{Kind: "block_ip", KEV: &no, By: "rule:nuclei-*"}, Decide: model.VerdictDryRun},
+	}}
+	c.ApplyDefaults()
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	p := model.Proposal{Kind: model.ActBlockIP, Target: "198.51.100.5", TTL: time.Hour, By: "rule:nuclei-cves-path-probe"}
+	if d := c.Decide(p, State{KEV: true}); d.Verdict != model.VerdictAuto {
+		t.Fatalf("kev: %s", d.Verdict)
+	}
+	if d := c.Decide(p, State{}); d.Verdict != model.VerdictDryRun {
+		t.Fatalf("not kev: %s", d.Verdict)
+	}
+}

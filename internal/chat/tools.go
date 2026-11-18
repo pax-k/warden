@@ -382,6 +382,29 @@ func readTools() []tool {
 			},
 		},
 		{
+			ChatTool: module.ChatTool{Name: "cve_info", Description: "Whether CVE ids are known exploited (CISA KEV list, with the date added and known ransomware use) and their EPSS score (probability of exploitation in the next 30 days). Use it for CVE ids in incident labels (labels.cve, from the nuclei-cves pack) or in audit findings. Unknown ids are left out.",
+				Schema: obj([]string{"ids"}, map[string]any{"ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "CVE ids such as CVE-2021-41773 (max 20)"}})},
+			run: func(_ context.Context, s *Service, in json.RawMessage) (toolResult, error) {
+				var a struct {
+					IDs []string `json:"ids"`
+				}
+				if err := json.Unmarshal(in, &a); err != nil {
+					return toolResult{}, err
+				}
+				if len(a.IDs) > 20 {
+					a.IDs = a.IDs[:20]
+				}
+				f := s.e.CVEFacts(a.IDs)
+				kev := 0
+				for _, x := range f {
+					if x.KEV {
+						kev++
+					}
+				}
+				return toolResult{Content: plain(map[string]any{"facts": f, "unknown": len(a.IDs) - len(f)}), Summary: fmt.Sprintf("%d of %d CVEs known, %d on KEV", len(f), len(a.IDs), kev)}, nil
+			},
+		},
+		{
 			ChatTool: module.ChatTool{Name: "active_bans", Description: "Addresses that are blocked right now, with when each block was applied and when it expires.", Schema: obj(nil, map[string]any{})},
 			run: func(ctx context.Context, s *Service, _ json.RawMessage) (toolResult, error) {
 				bans, err := s.e.ActiveBans(ctx)
