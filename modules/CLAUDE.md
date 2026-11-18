@@ -45,8 +45,9 @@ A new module *kind* is a change to `pkg/module` and
   test them with hostile lines.
 - Embedded data files are not all edited the same way. Regenerate
   `warninglist/lists.json` with `go generate ./modules/enricher/warninglist`
-  (pinned MISP commit). `cdncheck/snapshot.json.gz` is a bundled snapshot;
-  hosts refresh it with `warden intel update`. `pathprobe/pack.yaml` and
+  (pinned MISP commit). `cdncheck/snapshot.json.gz` is a bundled snapshot:
+  regenerate it with `go generate ./modules/enricher/cdncheck` after bumping
+  `Ref`, and hosts refresh it with `warden intel update`. `pathprobe/pack.yaml` and
   `uaclass/pack.yaml` are hand-written rule data with tests, so follow
   `rules/CLAUDE.md` for them.
 
