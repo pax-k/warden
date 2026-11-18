@@ -40,6 +40,9 @@
 - [docs/policy.md](docs/policy.md): how a proposal becomes a ban, a question
   or a dry run, in order, with every matcher. README rewritten as an
   onboarding guide.
+- [docs/prevention-plan.md](docs/prevention-plan.md) and ADR 0009
+  (proposed): the path to in-kernel exec blocking, memory scanning and
+  self-protection (K1–K8); new milestone v0.9 Prevention.
 
 ### Threat intel
 - `notifier.sighting` (opt-in): sightings for incidents (min severity high)

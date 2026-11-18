@@ -4,9 +4,14 @@
 > [decision-models plan](decision-models-plan.md) (marked P0a…P5), the
 > [rule packs plan](rule-packs-plan.md) (marked R0…R10) and the
 > [integrations plan](integrations-plan.md) (marked I1…I10) and the
-> [ProjectDiscovery plan](projectdiscovery-plan.md) (marked I11…I15). X1…X4 come from
+> [ProjectDiscovery plan](projectdiscovery-plan.md) (marked I11…I15) and the
+> [prevention plan](prevention-plan.md) (marked K1…K8). X1…X4 come from
 > [ADR 0008](adr/0008-deployment-model-and-integrations.md) (deployment model,
 > SIEM / SOAR / EDR).
+>
+> **v0.9 Prevention added on 2026-11-18** between v0.8 and v1.0 (no
+> renumbering): in-kernel exec blocking, memory protections and
+> self-protection ([ADR 0009](adr/0009-in-kernel-prevention.md), proposed).
 >
 > Every planned item below has a GitHub issue (#N) in the milestone of the same name.
 >
@@ -234,6 +239,16 @@ entries and units — and tie it back to the traffic that caused it.
   and skipped by detectors. The host's own addresses join loopback as
   always protected. Needs an amendment to ADR 0006 point 2 (reach the host's
   own addresses only).
+- **K1** (#89) Kernel posture and readiness: `auditor.kernel` (lockdown,
+  Secure Boot, active LSMs, BPF LSM / fanotify / BTF, module signing,
+  ptrace scope, taint) and a `warden scan kernel` job (unknown BPF programs,
+  hidden modules); `warden doctor` says which prevention mode the host can
+  run. [Prevention plan](prevention-plan.md#k1-kernel-posture-and-readiness-audit-v05-files-and-host-state-89).
+- **K2** (#90) `warden scan memory`: a one-shot job (`CAP_SYS_PTRACE`, no
+  network) that looks for fileless indicators (memfd or deleted executables,
+  executables in writable dirs, executable anonymous memory outside JITs,
+  `LD_PRELOAD`) and runs YARA over those regions; findings correlate with web
+  and SSH incidents; it never kills or dumps.
 
 ### v0.6 Autonomous agent
 
@@ -260,6 +275,14 @@ entries and units — and tie it back to the traffic that caused it.
 
 - `source.ebpf` (#58) (cilium/ebpf) for exec/connect/file; `kill_proc` and cgroup
   egress isolation actuators.
+- **K3** (#91) `warden sensor`: the eBPF source of #58 as a fourth process
+  (root, BPF capabilities only, no network), committed CO-RE objects so the
+  build stays cgo-free; process trees on incidents.
+  [ADR 0009](adr/0009-in-kernel-prevention.md).
+- **K4** (#92) Exec and memory rules in **monitor**: pack section `exec:`,
+  BPF LSM in audit mode (fanotify fallback on writable mounts), backtest over
+  stored process events, suspicious events trigger memory scans, shipped
+  `exec-*` packs with an Atomic Red Team corpus.
 - **R9** (#22) Blocking behind a CDN: `trusted_proxies` for the real client IP
   (accepting `cdn:cloudflare`-style names resolved from I11's data) and
   an nginx / Caddy deny-map actuator in the enforcer (not an inline proxy).
@@ -274,6 +297,25 @@ entries and units — and tie it back to the traffic that caused it.
   process / sysctl / listener rules, rationale, remediation, CIS IDs), with
   Velociraptor-style `precondition` and parameters. Go auditors stay for
   checks that need code.
+
+### v0.9 Prevention
+
+Goal: enforce, in the kernel, what monitor mode proved, and keep a root
+attacker from silencing warden quietly. Every deny comes from a pack the
+operator promoted. [Prevention plan](prevention-plan.md),
+[ADR 0009](adr/0009-in-kernel-prevention.md) (proposed).
+
+- **K5** (#93) Exec rules enforced: promote per pack version, `-EPERM` from
+  the BPF LSM hook, never-deny list and caps in the sensor's own config,
+  leases that fall back to audit, fanotify enforce with a watchdog.
+- **K6** (#94) Memory protections per unit: W^X with a JIT allowlist, no
+  memfd exec, no `ptrace` / `process_vm_writev` into other processes;
+  systemd equivalents recommended through `warden harden`.
+- **K7** (#95) Self-protection: BPF LSM hooks guarding warden's processes,
+  files, programs and maps; pinned links; drift checks; maintenance windows
+  signed with an off-host operator key; `warden.disarm=1` break-glass;
+  heartbeat to an external monitor. Limits stated: root with module loading,
+  `/dev/mem` or another kernel still wins.
 
 ### v1.0 Fleet
 
@@ -290,3 +332,6 @@ entries and units — and tie it back to the traffic that caused it.
 - **I15** (#68) Outside-in exposure: the hub runs naabu (connect scan) and httpx
   against each agent's public addresses, with consent per agent, and compares the
   result with `auditor.listeners` ("Redis 6379 reachable from the internet").
+- **K8** (#96) Fleet tamper evidence: the hub flags hosts whose heartbeat,
+  sensor state or program hashes go silent or drift; optional TPM / IMA
+  measurements; exec packs as signed rule feeds.

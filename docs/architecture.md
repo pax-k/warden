@@ -172,6 +172,30 @@ Shipped (X3): the integrations listener (`internal/integrations`,
 and the two write routes, and the decisions stream for proxy bouncers (X1,
 `GET /v1/decisions/stream`, CrowdSec LAPI v1 subset). Planned: exporters (X2).
 
+## Planned: kernel sensor and prevention
+
+See the [prevention plan](prevention-plan.md) and
+[ADR 0009](adr/0009-in-kernel-prevention.md) (proposed). A fourth process,
+`warden sensor`, loads BPF programs and holds the kernel policy; the daemon
+compiles operator-promoted rule sets; the kernel applies them.
+
+```
+                ┌──── warden sensor (root, BPF caps only, no network) ────┐
+syscalls ──►  BPF LSM hooks ── policy maps ◄── checks never-deny, caps, lease ◄── rule set (daemon)
+(exec, mmap,    │ allow / audit / deny in-kernel                           │
+ ptrace, bpf)   └── ring buffer ─► typed events ───────────────────────────┴──► daemon ─► store, backtest
+daemon ─ suspicious process ─► warden scan memory (one-shot job) ─► findings ─► daemon
+```
+
+- **Same split as for bans.** The daemon proposes, the operator promotes, a
+  small root process checks its own never-deny list before anything is
+  enforced. The kernel only looks up decisions; it never runs a model.
+- **Monitor first.** Exec and memory rules start in audit mode in the kernel
+  and are backtested on stored process events before anyone promotes them.
+- **Self-protection** hooks guard warden's own processes, files and BPF
+  objects; lowering them takes a maintenance window signed with an operator
+  key kept off the host.
+
 ## Dashboard and chat agent
 
 See [ADR 0005](adr/0005-web-ui-and-chat-agent.md).

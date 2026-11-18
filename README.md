@@ -136,7 +136,8 @@ tools below rather than replacing them.
 | **warden** | on the host, two processes (unprivileged daemon, root enforcer) | SSH, web and system logs (files or journald), host configuration (audits), findings from other tools | source IPs and promoted lists in the kernel (nftables, expiring), after policy and optionally a human | |
 
 warden does not see request bodies, TLS-encrypted content or anything the
-server does not log, and it is not an inline proxy, WAF or EDR. The
+server does not log, and it is not an inline proxy, WAF or EDR (the road to
+kernel-level prevention is in the [prevention plan](docs/prevention-plan.md)). The
 [attack walkthrough](docs/attack-walkthrough.md) shows what it does, and where
 it stops, at each stage of an attack.
 
@@ -326,6 +327,7 @@ All off or monitor-only until you turn them on. Setup for each is in
 - [Rule packs, profiles and container coverage](docs/rule-packs-plan.md)
 - [YARA, threat intel, osquery and Sigma](docs/integrations-plan.md)
 - [ProjectDiscovery tools](docs/projectdiscovery-plan.md)
+- [Prevention: exec blocking, memory scanning, self-protection](docs/prevention-plan.md)
 - [Distribution: packages, images, Kubernetes](docs/distribution-plan.md)
 
 ## Development
