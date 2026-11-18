@@ -195,7 +195,7 @@ export interface Action {
   ttl: number /* nanoseconds */;
   reason: string;
   by: string;
-  status: 'pending' | 'applied' | 'dryrun' | 'denied' | 'rejected' | 'reverted' | 'expired' | 'failed';
+  status: 'pending' | 'queued' | 'applied' | 'dryrun' | 'denied' | 'rejected' | 'reverted' | 'expired' | 'failed';
   created: string /* RFC3339 */;
   set?: SetSpec;
 }

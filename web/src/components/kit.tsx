@@ -117,6 +117,7 @@ export function SeverityBadge({ severity }: { severity: Severity }) {
 
 const statusClass: Record<ActionStatus | IncidentState, string> = {
   pending: "text-warn border-warn/40 bg-warn/10",
+  queued: "text-sev-medium border-sev-medium/40 bg-sev-medium/10",
   applied: "text-destructive border-destructive/40 bg-destructive/10",
   dryrun: "text-sev-low border-sev-low/40 bg-sev-low/10",
   denied: "text-muted-foreground border-input bg-muted",

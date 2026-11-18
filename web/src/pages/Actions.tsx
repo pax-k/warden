@@ -28,6 +28,7 @@ const STATUSES: ActionStatus[] = [
   "expired",
   "failed",
   "pending",
+  "queued",
 ];
 
 const col = columnHelper<ActionRow>();

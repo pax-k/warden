@@ -238,7 +238,7 @@ type Action struct {
 	TTL        time.Duration `json:"ttl"`
 	Reason     string        `json:"reason"`
 	By         string        `json:"by"`
-	Status     ActionStatus  `json:"status" tstype:"'pending' | 'applied' | 'dryrun' | 'denied' | 'rejected' | 'reverted' | 'expired' | 'failed'"`
+	Status     ActionStatus  `json:"status" tstype:"'pending' | 'queued' | 'applied' | 'dryrun' | 'denied' | 'rejected' | 'reverted' | 'expired' | 'failed'"`
 	Created    time.Time     `json:"created"`
 	Set        *SetSpec      `json:"set,omitempty"`
 }
