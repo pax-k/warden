@@ -404,6 +404,52 @@ func (s *Store) ListActions(ctx context.Context, status model.ActionStatus, limi
 	return s.listActions(ctx, `WHERE (?='' OR status=?) ORDER BY created DESC LIMIT ?`, string(status), string(status), limit)
 }
 
+// ActionsSince returns every action with status created at or after since,
+// oldest first. Unlike ListActions it has no row limit, so callers must bound
+// the result with since.
+func (s *Store) ActionsSince(ctx context.Context, status model.ActionStatus, since time.Time) ([]ActionRow, error) {
+	return s.listActions(ctx, `WHERE status=? AND created>=? ORDER BY created`, string(status), since.UnixNano())
+}
+
+// ActionsFor returns every action of kind on target with status, oldest first.
+func (s *Store) ActionsFor(ctx context.Context, kind model.ActionKind, target string, status model.ActionStatus) ([]ActionRow, error) {
+	return s.listActions(ctx, `WHERE kind=? AND target=? AND status=? ORDER BY created`, string(kind), target, string(status))
+}
+
+// ActionsBetween returns the newest actions created in [since, until], at
+// most limit, plus how many there are in total.
+func (s *Store) ActionsBetween(ctx context.Context, since, until time.Time, limit int) ([]ActionRow, int, error) {
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM actions WHERE created>=? AND created<=?`,
+		since.UnixNano(), until.UnixNano()).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	if total == 0 {
+		return nil, 0, nil
+	}
+	rows, err := s.listActions(ctx, `WHERE created>=? AND created<=? ORDER BY created DESC LIMIT ?`,
+		since.UnixNano(), until.UnixNano(), limit)
+	return rows, total, err
+}
+
+// IncidentSeverities counts incidents updated at or after since, by severity.
+func (s *Store) IncidentSeverities(ctx context.Context, since time.Time) (map[model.Severity]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT severity, COUNT(*) FROM incidents WHERE updated>=? GROUP BY severity`, since.UnixNano())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[model.Severity]int{}
+	for rows.Next() {
+		var sev, n int
+		if err := rows.Scan(&sev, &n); err != nil {
+			return nil, err
+		}
+		out[model.Severity(sev)] = n
+	}
+	return out, rows.Err()
+}
+
 // ActiveReceipts returns receipts of applied actions that have not expired.
 func (s *Store) ActiveReceipts(ctx context.Context, now time.Time) ([]model.Receipt, error) {
 	rows, err := s.listActions(ctx, `WHERE status=? AND expires>? ORDER BY created`, string(model.ActionApplied), now.UnixNano())

@@ -124,6 +124,55 @@ func TestDigest(t *testing.T) {
 	}
 }
 
+// A busy day: the digest counts every action but lists only the newest.
+func TestDigestCapsListedActions(t *testing.T) {
+	ctx := context.Background()
+	e, st, _ := newTestEngine(t, cfgYAML)
+	now := time.Now()
+	n := digestMaxActions + 5
+	for i := range n {
+		at := now.Add(time.Duration(i-n) * time.Second)
+		a := model.Action{ID: model.NewID(at), Kind: model.ActBlockIP, Target: fmt.Sprintf("198.51.100.%d", i%250), TTL: time.Hour, Status: model.ActionDryRun, Created: at}
+		if err := st.SaveAction(ctx, a, "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rep, err := e.buildDigest(ctx, now.Add(-time.Hour), now)
+	if err != nil || rep == nil {
+		t.Fatalf("digest: %v %v", rep, err)
+	}
+	if len(rep.Actions) != digestMaxActions || !strings.Contains(rep.Title, fmt.Sprintf("%d actions", n)) || !strings.Contains(rep.Body, "and 5 more") {
+		t.Fatalf("unexpected digest (%d listed): %s\n%s", len(rep.Actions), rep.Title, rep.Body)
+	}
+}
+
+// Unban finds a target's ban however many other bans are active.
+func TestUnbanFindsOldBan(t *testing.T) {
+	ctx := context.Background()
+	e, st, act := newTestEngine(t, cfgYAML)
+	bruteforce(ctx, e, "198.51.100.7", 4)
+	pending, _ := st.ListActions(ctx, model.ActionPending, 10)
+	if _, err := e.Approve(ctx, pending[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	// Newer applied bans on other targets would have pushed it out of a
+	// newest-N window.
+	now := time.Now()
+	for i := range 50 {
+		at := now.Add(time.Duration(i+1) * time.Second)
+		a := model.Action{ID: model.NewID(at), Kind: model.ActBlockIP, Target: fmt.Sprintf("203.0.113.%d", i), TTL: time.Hour, Status: model.ActionApplied, Created: at}
+		if err := st.SaveAction(ctx, a, "", &model.Receipt{ActionID: a.ID, Kind: a.Kind, Target: a.Target, Applied: at, Expires: at.Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := e.Unban(ctx, "198.51.100.7"); err != nil || n != 1 {
+		t.Fatalf("unban: %d %v", n, err)
+	}
+	if _, ok := act.Active()["198.51.100.7"]; ok {
+		t.Fatal("unban did not revert")
+	}
+}
+
 // fakeAuditor returns whatever findings the test sets.
 type fakeAuditor struct{}
 

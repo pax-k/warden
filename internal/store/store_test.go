@@ -101,3 +101,51 @@ func TestFlushAfterCloseReturns(t *testing.T) {
 		t.Fatal("Flush blocked after Close")
 	}
 }
+
+func TestActionQueries(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(filepath.Join(t.TempDir(), "w.db"), Options{Lossless: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	t0 := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	save := func(target string, st model.ActionStatus, at time.Time) {
+		t.Helper()
+		a := model.Action{ID: model.NewID(at), Kind: model.ActBlockIP, Target: target, TTL: time.Hour, Status: st, Created: at}
+		if err := s.SaveAction(ctx, a, "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("198.51.100.1", model.ActionPending, t0)
+	save("198.51.100.2", model.ActionPending, t0.Add(2*time.Hour))
+	save("198.51.100.1", model.ActionApplied, t0.Add(time.Hour))
+	save("198.51.100.1", model.ActionApplied, t0.Add(3*time.Hour))
+	save("198.51.100.3", model.ActionApplied, t0.Add(4*time.Hour))
+
+	if rows, err := s.ActionsSince(ctx, model.ActionPending, t0.Add(time.Hour)); err != nil || len(rows) != 1 || rows[0].Target != "198.51.100.2" {
+		t.Fatalf("ActionsSince: %v %+v", err, rows)
+	}
+	rows, err := s.ActionsFor(ctx, model.ActBlockIP, "198.51.100.1", model.ActionApplied)
+	if err != nil || len(rows) != 2 || !rows[0].Created.Before(rows[1].Created) {
+		t.Fatalf("ActionsFor: %v %+v", err, rows)
+	}
+	rows, total, err := s.ActionsBetween(ctx, t0.Add(time.Hour), t0.Add(4*time.Hour), 2)
+	if err != nil || total != 4 || len(rows) != 2 || rows[0].Target != "198.51.100.3" {
+		t.Fatalf("ActionsBetween: %v total=%d %+v", err, total, rows)
+	}
+	if rows, total, err := s.ActionsBetween(ctx, t0.Add(10*time.Hour), t0.Add(11*time.Hour), 2); err != nil || total != 0 || len(rows) != 0 {
+		t.Fatalf("ActionsBetween (empty): %v total=%d %+v", err, total, rows)
+	}
+
+	for i, sev := range []model.Severity{model.SevHigh, model.SevHigh, model.SevLow} {
+		at := t0.Add(time.Duration(i) * time.Hour)
+		if err := s.SaveIncident(ctx, &model.Incident{ID: model.NewID(at), Key: "k", Opened: at, Updated: at, Severity: sev, State: model.IncidentOpen}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bySev, err := s.IncidentSeverities(ctx, t0.Add(time.Hour))
+	if err != nil || len(bySev) != 2 || bySev[model.SevHigh] != 1 || bySev[model.SevLow] != 1 {
+		t.Fatalf("IncidentSeverities: %v %v", err, bySev)
+	}
+}

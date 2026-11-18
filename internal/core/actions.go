@@ -16,6 +16,10 @@ import (
 const (
 	pendingHold = 24 * time.Hour   // don't re-ask about the same target while an approval is pending
 	denyHold    = 10 * time.Minute // don't re-evaluate a denied target on every signal
+
+	// digestMaxActions bounds how many actions a digest lists one by one; its
+	// counts always cover every action in the period.
+	digestMaxActions = 100
 )
 
 func normTarget(kind model.ActionKind, t string) string {
@@ -160,13 +164,13 @@ func (e *Engine) Unban(ctx context.Context, target string) (int, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	target = normTarget(model.ActBlockIP, target)
-	rows, err := e.store.ListActions(ctx, model.ActionApplied, 10000)
+	rows, err := e.store.ActionsFor(ctx, model.ActBlockIP, target, model.ActionApplied)
 	if err != nil {
 		return 0, err
 	}
 	n := 0
 	for _, r := range rows {
-		if r.Target != target || r.Receipt == nil {
+		if r.Receipt == nil {
 			continue
 		}
 		if err := e.enf.Revert(ctx, *r.Receipt); err != nil {
@@ -194,7 +198,8 @@ func (e *Engine) reconcile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	pending, err := e.store.ListActions(ctx, model.ActionPending, 10000)
+	// Only pending actions younger than pendingHold still hold their target.
+	pending, err := e.store.ActionsSince(ctx, model.ActionPending, now.Add(-pendingHold))
 	if err != nil {
 		return err
 	}
@@ -285,24 +290,22 @@ func (e *Engine) digestLoop(ctx context.Context) {
 // buildDigest summarizes incidents and actions in [since, now]. It returns nil
 // when nothing happened.
 func (e *Engine) buildDigest(ctx context.Context, since, now time.Time) (*model.Report, error) {
-	incs, err := e.store.ListIncidents(ctx, "", since, 1000)
+	bySev, err := e.store.IncidentSeverities(ctx, since)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := e.store.ListActions(ctx, "", 1000)
+	rows, total, err := e.store.ActionsBetween(ctx, since, now, digestMaxActions)
 	if err != nil {
 		return nil, err
 	}
-	var acts []model.Action
-	for _, r := range rows {
-		if !r.Created.Before(since) && !r.Created.After(now) {
-			acts = append(acts, r.Action)
-		}
-	}
-	if len(incs) == 0 && len(acts) == 0 {
+	if len(bySev) == 0 && total == 0 {
 		return nil, nil
 	}
-	rep := report.Digest(e.cfg.Host, now, since, incs, acts)
+	acts := make([]model.Action, len(rows))
+	for i, r := range rows {
+		acts[i] = r.Action
+	}
+	rep := report.Digest(e.cfg.Host, now, since, report.DigestInput{IncidentsBySeverity: bySev, ActionTotal: total, Actions: acts})
 	return &rep, nil
 }
 

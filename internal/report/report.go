@@ -143,23 +143,36 @@ func Audit(host string, at time.Time, findings, added, resolved []model.Finding,
 }
 
 // Digest summarizes a period.
-func Digest(host string, at time.Time, since time.Time, incidents []model.Incident, actions []model.Action) model.Report {
+// DigestInput is what a digest summarizes. Counts are exact; Actions may be a
+// sample (the newest ones) when there were more than fit in one report.
+type DigestInput struct {
+	IncidentsBySeverity map[model.Severity]int
+	ActionTotal         int
+	Actions             []model.Action
+}
+
+func Digest(host string, at time.Time, since time.Time, in DigestInput) model.Report {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Since %s: %d incidents, %d actions\n", since.Format(time.RFC3339), len(incidents), len(actions))
-	bySev := map[model.Severity]int{}
+	incidents := 0
 	top := model.SevInfo
-	for _, i := range incidents {
-		bySev[i.Severity]++
-		top = max(top, i.Severity)
-	}
-	for s := model.SevCritical; s >= model.SevInfo; s-- {
-		if bySev[s] > 0 {
-			fmt.Fprintf(&b, "  %s: %d\n", s, bySev[s])
+	for s, n := range in.IncidentsBySeverity {
+		if n > 0 {
+			incidents += n
+			top = max(top, s)
 		}
 	}
-	writeActions(&b, actions)
+	fmt.Fprintf(&b, "Since %s: %d incidents, %d actions\n", since.Format(time.RFC3339), incidents, in.ActionTotal)
+	for s := model.SevCritical; s >= model.SevInfo; s-- {
+		if n := in.IncidentsBySeverity[s]; n > 0 {
+			fmt.Fprintf(&b, "  %s: %d\n", s, n)
+		}
+	}
+	writeActions(&b, in.Actions)
+	if more := in.ActionTotal - len(in.Actions); more > 0 {
+		fmt.Fprintf(&b, "  … and %d more (newest %d shown)\n", more, len(in.Actions))
+	}
 	return model.Report{Kind: model.ReportDigest, Time: at, Host: host, Severity: top,
-		Title: fmt.Sprintf("[%s] digest: %d incidents, %d actions", host, len(incidents), len(actions)), Body: b.String(), Actions: actions}
+		Title: fmt.Sprintf("[%s] digest: %d incidents, %d actions", host, incidents, in.ActionTotal), Body: b.String(), Actions: in.Actions}
 }
 
 func writeActions(b *strings.Builder, actions []model.Action) {

@@ -15,7 +15,7 @@ func (e *Engine) rebuildActiveLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	pending, err := e.store.ListActions(ctx, model.ActionPending, 10000)
+	pending, err := e.store.ActionsSince(ctx, model.ActionPending, now.Add(-pendingHold))
 	if err != nil {
 		return err
 	}

@@ -247,7 +247,7 @@ func (t *toolbox) PastIncidents(ctx context.Context, key string, limit int) ([]m
 }
 
 func (t *toolbox) HostFacts(context.Context) (map[string]string, error) {
-	f := map[string]string{"hostname": t.e.cfg.Host, "os": runtime.GOOS, "arch": runtime.GOARCH, "policy_mode": t.e.pol.Mode}
+	f := map[string]string{"hostname": t.e.cfg.Host, "os": runtime.GOOS, "arch": runtime.GOARCH, "policy_mode": t.e.Policy().Mode}
 	if b, err := os.Open("/etc/os-release"); err == nil {
 		defer b.Close()
 		sc := bufio.NewScanner(b)
