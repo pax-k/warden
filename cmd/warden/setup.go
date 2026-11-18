@@ -30,6 +30,7 @@ func initCmd(cfgPath *string) *cobra.Command {
 		web          bool
 		webhookURL   string
 		webhookFmt   string
+		target       string
 	)
 	cmd := &cobra.Command{
 		Use:   "init",
@@ -41,18 +42,25 @@ gateways and everyone logged in now, so you cannot ban yourself.
 
 The policy is always dry-run. init never overwrites a config without --force.
 
+--target picks the deployment target from
+/usr/share/warden/catalogue/targets.yaml: host, docker, kubernetes-ingress,
+kubernetes-node or detect-only. auto (the default) detects the platform.
+Where bans would not take effect (OpenVZ, gVisor, a container in its own
+network namespace) the config gets no actuator.nftables and says why.
+
 Every flag has an environment variable, for unattended installs:
   WARDEN_NEVER_TOUCH      comma-separated addresses or CIDRs to protect
   WARDEN_WEB=1            enable the dashboard on 127.0.0.1:9478
   WARDEN_WEBHOOK_URL      alerts to a webhook (stored in warden.env)
-  WARDEN_WEBHOOK_FORMAT   slack, discord or json (default: from the URL)`,
+  WARDEN_WEBHOOK_FORMAT   slack, discord or json (default: from the URL)
+  WARDEN_TARGET           deployment target (default: auto)`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			sys := setup.Host()
 			if webhookFmt == "" && webhookURL != "" {
 				webhookFmt = guessWebhookFormat(webhookURL)
 			}
-			opts := setup.Options{NeverTouch: neverTouch, Web: web, Webhook: webhookFmt}
+			opts := setup.Options{NeverTouch: neverTouch, Web: web, Webhook: webhookFmt, Target: target}
 			facts, err := setup.Detect(sys, opts)
 			if err != nil {
 				return err
@@ -100,8 +108,16 @@ Every flag has an environment variable, for unattended installs:
 	f.StringSliceVar(&neverTouch, "never-touch", splitList(envDefault("WARDEN_NEVER_TOUCH")), "extra addresses or CIDRs to protect")
 	f.BoolVar(&web, "web", envDefault("WARDEN_WEB") == "1", "enable the dashboard on 127.0.0.1:9478 and generate a login token")
 	f.StringVar(&webhookURL, "webhook-url", envDefault("WARDEN_WEBHOOK_URL"), "send alerts to this webhook (stored in warden.env, not the config)")
+	f.StringVar(&target, "target", orAuto(envDefault("WARDEN_TARGET")), "auto, host, docker, kubernetes-ingress, kubernetes-node or detect-only")
 	f.StringVar(&webhookFmt, "webhook-format", envDefault("WARDEN_WEBHOOK_FORMAT"), "slack, discord or json (default: guessed from the URL)")
 	return cmd
+}
+
+func orAuto(s string) string {
+	if s == "" {
+		return "auto"
+	}
+	return s
 }
 
 func splitList(s string) []string {
@@ -124,6 +140,11 @@ func printInitSummary(cmd *cobra.Command, path, backup, envFile string, f setup.
 	if backup != "" {
 		fmt.Fprintf(w, "  previous config kept as %s\n", backup)
 	}
+	plat := f.Platform.Kind
+	if f.Platform.Detail != "" {
+		plat += " (" + f.Platform.Detail + ")"
+	}
+	fmt.Fprintf(w, "  platform:   %s, target %s\n", plat, f.Target.Name)
 	switch {
 	case f.Journald:
 		fmt.Fprintln(w, "  ssh logins: the journal (sshd, sshd-session)")
@@ -195,4 +216,14 @@ func printDoctor(cmd *cobra.Command, rs []setup.Result) {
 		verdict = "fix the failures above"
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "\ndoctor: %d ok, %d warnings, %d failures: %s\n", n[setup.OK], n[setup.Warn], n[setup.Fail], verdict)
+}
+
+// usesNFTables reports whether the enforcer config bans with nftables.
+func usesNFTables(cfg *config.Config) bool {
+	for _, a := range cfg.Enforcer.Actuators {
+		if a.Module == "actuator.nftables" {
+			return true
+		}
+	}
+	return false
 }
