@@ -94,6 +94,9 @@ type Engine struct {
 	packs     atomic.Pointer[[]namedDetector]
 	ruleModes atomic.Pointer[map[string]string]
 	packInfo  atomic.Pointer[[]PackInfo]
+	// draftModes: approved draft rule id -> monitor|enforce. Approved drafts
+	// start in monitor; only the operator promotes them.
+	draftModes sync.Map
 
 	// failure handling (failures.go, health.go)
 	enfTrack    *trackedEnforcer
@@ -105,15 +108,33 @@ type Engine struct {
 	alerted     map[string]time.Time
 	healthMu    sync.Mutex
 	healthFns   map[string]func() HealthItem
-	inject      injector // integration findings into the raw queue
-	exporters   []*namedExporter
-	feedsMu     sync.Mutex
-	feeds       map[string]FeedStatus
-	feedSyncMu  sync.Mutex // one feed sync at a time
+	// shedSeen/shedAt: the shed-key total last seen and when it grew
+	// (detectorsHealth; guarded by healthMu).
+	shedSeen uint64
+	shedAt   time.Time
+	// stoppedSources: source name -> when its Run returned before shutdown.
+	stoppedSources sync.Map
+	inject         injector // integration findings into the raw queue
+	exporters      []*namedExporter
+	feedsMu        sync.Mutex
+	feeds          map[string]FeedStatus
+	feedSyncMu     sync.Mutex // one feed sync at a time
 
 	mu     sync.Mutex // guards corr, active and action decisions
 	corr   *correlate.Correlator
 	active map[string]time.Time // kind|target -> handled until
+	// dirty and savedAt coalesce incident writes (saveIncidentLocked;
+	// guarded by mu).
+	dirty   map[string]*model.Incident
+	savedAt map[string]time.Time
+	// metricNames caches labelled metric names (metricName).
+	metricNames sync.Map
+	// autoTimes: when recent automatic actions were decided, oldest first
+	// (the policy rate limit; guarded by mu).
+	autoTimes []time.Time
+	// opMu serializes operator actions (approve, unban) so they can call the
+	// enforcer without holding mu.
+	opMu sync.Mutex
 }
 
 // Provision instantiates and provisions one module from a spec.
@@ -150,6 +171,7 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		alerted: map[string]time.Time{}, healthFns: map[string]func() HealthItem{},
 		Metrics: metrics.New(), replay: opt.Replay, version: opt.Version,
 		corr: correlate.New(cfg.Correlation.Window), active: map[string]time.Time{},
+		dirty: map[string]*model.Incident{}, savedAt: map[string]time.Time{},
 		bus: newBus(),
 	}
 	e.enf = e.enfTrack
@@ -167,7 +189,7 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		e.clock = clock.Real{}
 	}
 	e.started = time.Now()
-	deps := module.Deps{Log: log, Clock: e.clock, Host: cfg.Host, State: opt.Store}
+	deps := module.Deps{Log: log, Clock: e.clock, Host: cfg.Host, State: opt.Store, Count: e.Metrics.Add}
 
 	var errs []error
 	if opt.Sources != nil {
@@ -213,6 +235,10 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		}
 	}
 	e.rep = report.New(notifiers, log)
+	e.Metrics.Gauge("warden_reports_dropped_total", func() float64 { return float64(e.rep.Dropped()) })
+	if e.store != nil {
+		e.Metrics.Gauge("warden_store_write_errors_total", func() float64 { return float64(e.store.WriteErrors()) })
+	}
 	for _, s := range cfg.Exporters {
 		x, err := Provision[module.Exporter](ctx, s, deps)
 		if err != nil {
@@ -249,6 +275,7 @@ func (e *Engine) Now() time.Time { return e.clock.Now() }
 func (e *Engine) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	e.seedAutoTimes(ctx)
 	if err := e.reconcile(ctx); err != nil {
 		if e.replay {
 			return err
@@ -265,11 +292,22 @@ func (e *Engine) Run(ctx context.Context) error {
 	var srcWG sync.WaitGroup
 	for _, s := range e.sources {
 		srcWG.Add(1)
+		if !e.replay {
+			e.Metrics.Gauge(`warden_source_up{source="`+s.Name+`"}`, func() float64 {
+				if _, down := e.stoppedSources.Load(s.Name); down {
+					return 0
+				}
+				return 1
+			})
+		}
 		g.Go(func() error {
 			defer srcWG.Done()
 			emit := e.emitter(gctx, s, raw)
 			err := s.Src.Run(gctx, emit)
-			if err != nil && !e.replay {
+			if gctx.Err() == nil && !e.replay {
+				// A source that returns before shutdown is down for good: say
+				// so on /metrics and in health, not only in the log.
+				e.stoppedSources.Store(s.Name, e.clock.Now())
 				e.log.Error("source stopped", "source", s.Name, "err", err)
 				return nil // keep the rest of the defender running
 			}
@@ -325,6 +363,7 @@ func (e *Engine) Run(ctx context.Context) error {
 			})
 		}
 		g.Go(func() error { e.housekeeping(gctx); return nil })
+		g.Go(func() error { e.incidentFlusher(gctx); return nil })
 		for _, x := range e.exporters {
 			g.Go(func() error { e.exportLoop(gctx, x); return nil })
 		}
@@ -406,7 +445,7 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 		e.pipe.Enrich(ev) // before storing, so stored events carry the facts
 		e.store.AppendEvent(*ev)
 		e.publish(UpdateEvent, *ev)
-		e.Metrics.Inc(fmt.Sprintf(`warden_events_total{kind=%q}`, ev.Kind))
+		e.Metrics.Inc(e.metricName("warden_events_total", "kind", ev.Kind))
 		sigs := e.pipe.Detect(ev)
 		if extra := e.extra.Load(); extra != nil {
 			for _, d := range *extra {
@@ -419,7 +458,7 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 			}
 		}
 		for _, s := range sigs {
-			e.Metrics.Inc(fmt.Sprintf(`warden_signals_total{rule=%q}`, s.RuleID))
+			e.Metrics.Inc(e.metricName("warden_signals_total", "rule", s.RuleID))
 			e.onSignal(ctx, s)
 		}
 	}
@@ -430,10 +469,22 @@ func (e *Engine) onSignal(ctx context.Context, s model.Signal) {
 	res := e.corr.Add(s)
 	inc := res.Incident
 	var acts []model.Action
+	var autos []*autoApply
 	for _, p := range s.Proposes {
-		if a, ok := e.proposeLocked(ctx, inc, p); ok {
+		if a, auto, ok := e.proposeLocked(ctx, inc, p); ok {
 			acts = append(acts, a)
+			if auto != nil {
+				autos = append(autos, auto)
+			}
 		}
+	}
+	if len(autos) > 0 {
+		// Apply without holding the lock: the enforcer may take up to its
+		// timeout. onSignal runs on the single processing goroutine, so the
+		// incident is not changed by another signal meanwhile.
+		e.mu.Unlock()
+		acts = e.applyAll(ctx, acts, autos)
+		e.mu.Lock()
 	}
 	actioned := false
 	for _, a := range acts {
@@ -444,9 +495,7 @@ func (e *Engine) onSignal(ctx context.Context, s model.Signal) {
 	if actioned {
 		inc.State = model.IncidentActioned
 	}
-	if err := e.store.SaveIncident(ctx, inc); err != nil {
-		e.log.Error("save incident", "err", err)
-	}
+	e.saveIncidentLocked(ctx, inc, res.New || res.Escalated || actioned)
 	// A rule in monitor mode records what it sees but does not page anyone
 	// or spend analyst budget until it is promoted (its proposals dry-run).
 	quiet := e.ruleInMonitor("rule:" + s.RuleID)
@@ -466,6 +515,78 @@ func (e *Engine) onSignal(ctx context.Context, s model.Signal) {
 	}
 	if e.analyst != nil && !quiet && (res.New || res.Escalated) && inc.Severity >= e.cfg.Analyst.MinSeverity {
 		e.analyst.enqueue(snapshot.ID, snapshot.Key)
+	}
+}
+
+// metricName returns `name{label="value"}`, built once per value instead of
+// with fmt.Sprintf on every event. Values are event kinds and rule ids: a
+// bounded set chosen by warden's own parsers and rules.
+func (e *Engine) metricName(name, label, value string) string {
+	key := name + "\x00" + value
+	if s, ok := e.metricNames.Load(key); ok {
+		return s.(string)
+	}
+	s := fmt.Sprintf(`%s{%s=%q}`, name, label, value)
+	e.metricNames.Store(key, s)
+	return s
+}
+
+// incidentSaveGap is the most often one incident is rewritten on repeat
+// signals. Every signal used to rewrite the whole incident (up to 200
+// signals of event ids) on the hot path; a scanner firing hundreds of
+// signals per minute made that a stream of large writes.
+const incidentSaveGap = time.Second
+
+// saveIncidentLocked stores inc now when it is new, escalated or actioned
+// (readers such as the API and chat look it up right away), or when it was
+// not saved within incidentSaveGap; otherwise it is marked dirty and
+// flushDirty writes its latest state. Caller holds e.mu.
+func (e *Engine) saveIncidentLocked(ctx context.Context, inc *model.Incident, important bool) {
+	now := time.Now()
+	if !e.replay && !important && now.Sub(e.savedAt[inc.ID]) < incidentSaveGap {
+		e.dirty[inc.ID] = inc
+		return
+	}
+	delete(e.dirty, inc.ID)
+	e.savedAt[inc.ID] = now
+	if err := e.store.SaveIncident(ctx, inc); err != nil {
+		e.log.Error("save incident", "err", err)
+	}
+}
+
+// flushDirty writes incidents whose save was deferred. It runs every
+// incidentSaveGap and once more when the engine stops.
+func (e *Engine) flushDirty(ctx context.Context) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := time.Now()
+	for id, inc := range e.dirty {
+		if err := e.store.SaveIncident(ctx, inc); err != nil {
+			e.log.Error("save incident", "err", err)
+			continue
+		}
+		e.savedAt[id] = now
+		delete(e.dirty, id)
+	}
+	// Forget save times of incidents that are no longer open.
+	for id, t := range e.savedAt {
+		if now.Sub(t) > time.Hour {
+			delete(e.savedAt, id)
+		}
+	}
+}
+
+func (e *Engine) incidentFlusher(ctx context.Context) {
+	tick := time.NewTicker(incidentSaveGap)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			e.flushDirty(context.WithoutCancel(ctx))
+			return
+		case <-tick.C:
+			e.flushDirty(ctx)
+		}
 	}
 }
 
@@ -512,9 +633,18 @@ func (e *Engine) rateLoop(ctx context.Context) {
 	}
 }
 
+// countShed wires a detector built outside Provision (rule packs, approved
+// drafts) to the engine's metrics, so keys it sheds are counted.
+func (e *Engine) countShed(d module.Detector) {
+	if c, ok := d.(interface{ CountShed(module.Deps) }); ok {
+		c.CountShed(module.Deps{Count: e.Metrics.Add})
+	}
+}
+
 // AddDetector attaches a detector to the running pipeline (used for approved
 // rule drafts). It fails if a detector of that name is already attached.
 func (e *Engine) AddDetector(name string, d module.Detector) error {
+	e.countShed(d)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var cur []namedDetector

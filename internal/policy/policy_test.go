@@ -13,7 +13,7 @@ func cfg(t *testing.T, mode string) *Config {
 	t.Helper()
 	c := &Config{
 		Mode:       mode,
-		NeverTouch: []string{"10.0.0.0/8", "203.0.113.7"},
+		NeverTouch: []string{"10.0.0.0/8", "203.0.113.7", "2001:db8:7::/48", "::ffff:192.0.2.0/120"},
 		RateLimit:  RateLimit{MaxActions: 3, Per: time.Hour},
 		Rules: []Rule{
 			{Match: Match{Kind: "block_ip", By: "rule:*", MaxTTL: 24 * time.Hour}, Decide: model.VerdictAuto},
@@ -50,6 +50,12 @@ func TestDecide(t *testing.T) {
 		{"v4-mapped v6 protected", ModeEnforce, block("::ffff:10.0.0.5", "rule:ssh", 0), State{}, model.VerdictDeny, 0},
 		{"invalid ip", ModeEnforce, block("not-an-ip", "rule:ssh", 0), State{}, model.VerdictDeny, 0},
 		{"multicast", ModeEnforce, block("224.0.0.1", "rule:ssh", 0), State{}, model.VerdictDeny, 0},
+		{"zoned v6 never_touch bypass", ModeEnforce, block("2001:db8:7::5%x", "rule:ssh", 0), State{}, model.VerdictDeny, 0},
+		{"zoned loopback", ModeEnforce, block("::1%lo", "rule:ssh", 0), State{}, model.VerdictDeny, 0},
+		{"zoned public", ModeEnforce, block("2001:db8:9::5%eth0", "rule:ssh", 0), State{}, model.VerdictDeny, 0},
+		{"v6 link-local router", ModeEnforce, block("fe80::1", "rule:ssh", 0), State{}, model.VerdictDeny, 0},
+		{"cloud metadata", ModeEnforce, block("169.254.169.254", "rule:ssh", 0), State{}, model.VerdictDeny, 0},
+		{"mapped never_touch cidr", ModeEnforce, block("192.0.2.9", "rule:ssh", 0), State{}, model.VerdictDeny, 0},
 		{"analyst forced to ask", ModeEnforce, block("198.51.100.1", "analyst:claude", 0), State{}, model.VerdictAsk, time.Hour},
 		{"rate limited -> dryrun", ModeEnforce, block("198.51.100.1", "rule:ssh", 0), State{RecentActions: 3}, model.VerdictDryRun, time.Hour},
 		{"dryrun mode", ModeDryRun, block("198.51.100.1", "rule:ssh", 0), State{}, model.VerdictDryRun, time.Hour},
@@ -242,6 +248,14 @@ func TestBlockSetDecide(t *testing.T) {
 		"contains never_touch": set("feed:x", "203.0.113.0/24"),
 		"no prefixes":          set("feed:x"),
 		"not canonical":        set("feed:x", "198.51.100.7/24"),
+		"half of ipv4":         set("feed:x", "128.0.0.0/1"),
+		"wider than /8":        set("feed:x", "64.0.0.0/7"),
+		"wider than v6 /16":    set("feed:x", "2000::/3"),
+		"private range":        set("feed:x", "172.16.0.0/12"),
+		"cloud metadata":       set("feed:x", "169.254.0.0/16"),
+		"v6 link-local":        set("feed:x", "fe80::/10"),
+		"multicast":            set("feed:x", "224.0.0.0/4"),
+		"one bad among good":   set("feed:x", "198.51.100.0/24", "192.168.0.0/16"),
 	} {
 		if d := c.Decide(p, State{}); d.Verdict != model.VerdictDeny {
 			t.Errorf("%s: %s (%s)", name, d.Verdict, d.Reason)

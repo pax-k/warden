@@ -197,9 +197,17 @@ These limits are the safety model; making them configurable would weaken it.
 
 - `AlwaysNeverTouch`, `HardMaxTTL` (30d), feed caps and the feed name regex,
   re-checked inside the enforcer ([policy.go:25,74](../internal/policy/policy.go), [enforcer.go:52,87](../internal/enforcer/enforcer.go)).
-- LLM and chat proposals forced to `ask` ([policy.go:286-295](../internal/policy/policy.go), ADR 0004/0005).
+- LLM and chat proposals forced to `ask` ([policy.go:310-320](../internal/policy/policy.go), ADR 0004/0005).
   SOAR proposals need an explicit rule. CDN/WAF edges are always denied.
-- The closed RPC method set, the 32 MB frame cap and the peer UID check.
+- Feed prefixes no wider than /8 (IPv4) or /16 (IPv6), and never in
+  `SpecialRanges` (private, loopback, link-local, multicast, reserved):
+  `MinFeedBits4`, `MinFeedBits6` and `SpecialRanges`
+  ([policy.go:506,514](../internal/policy/policy.go)). Ban targets must be
+  plain unicast with no IPv6 zone (`CheckBanAddr`). Both are checked in the
+  daemon and in the enforcer.
+- The closed RPC method set, the 32 MB frame cap, the peer UID check (made
+  before anything is decoded), at most 2 requests decoded at once and at
+  most 1M receipts per reconcile ([rpc.go:40-48](../internal/enforcer/rpc.go)).
   Keep these closed even if actuators become more pluggable.
 - Integration scopes, which include no approve or unban scope.
 - The analyst output sanitizer and its cap of 3 proposals; `pkg/llmsafe`;

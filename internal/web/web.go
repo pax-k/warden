@@ -28,12 +28,16 @@ import (
 )
 
 const (
-	cookieName      = "warden_session"
-	sessionTTL      = 12 * time.Hour
-	minTokenLen     = 16
-	maxBodyBytes    = 1 << 20
-	loginFailLimit  = 10 // per loginFailWindow, across all clients
-	loginFailWindow = time.Minute
+	cookieName   = "warden_session"
+	sessionTTL   = 12 * time.Hour
+	minTokenLen  = 16
+	maxBodyBytes = 1 << 20
+	// Failed token checks (logins and Bearer requests) per loginFailWindow:
+	// per client address, and across all clients so many addresses cannot
+	// guess in parallel. One noisy client no longer locks everyone out.
+	loginFailLimit       = 10
+	loginFailLimitGlobal = 100
+	loginFailWindow      = time.Minute
 )
 
 // Options configure the server.
@@ -64,8 +68,9 @@ type Server struct {
 	now    func() time.Time
 
 	mu       sync.Mutex
-	sessions map[string]time.Time // id -> expiry
-	fails    []time.Time
+	sessions map[string]time.Time   // id -> expiry
+	fails    map[string][]time.Time // client address -> recent failures
+	allFails []time.Time
 }
 
 // ValidateListen checks that addr is host:port and, unless allowRemote, loopback.
@@ -236,7 +241,18 @@ func (s *Server) tokenOK(got string) bool {
 
 func (s *Server) authenticated(r *http.Request) bool {
 	if v, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
-		return s.tokenOK(v)
+		// Bearer guesses count against the same throttle as logins.
+		now, client := s.now(), clientAddr(r)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.throttled(now, client) {
+			return false
+		}
+		if !s.tokenOK(v) {
+			s.fail(now, client)
+			return false
+		}
+		return true
 	}
 	c, err := r.Cookie(cookieName)
 	if err != nil || c.Value == "" {
@@ -254,16 +270,47 @@ func (s *Server) authenticated(r *http.Request) bool {
 	return true
 }
 
-// throttled reports whether logins are locked out, and prunes old failures.
-func (s *Server) throttled(now time.Time) bool {
-	keep := s.fails[:0]
-	for _, t := range s.fails {
+// clientAddr is the client's address without the port. Behind a reverse
+// proxy every client shares the proxy's address, which is no worse than the
+// old global limit.
+func clientAddr(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+func recent(ts []time.Time, now time.Time) []time.Time {
+	keep := ts[:0]
+	for _, t := range ts {
 		if now.Sub(t) < loginFailWindow {
 			keep = append(keep, t)
 		}
 	}
-	s.fails = keep
-	return len(s.fails) >= loginFailLimit
+	return keep
+}
+
+// throttled reports whether token checks from client are locked out, and
+// prunes old failures. The caller holds s.mu.
+func (s *Server) throttled(now time.Time, client string) bool {
+	s.allFails = recent(s.allFails, now)
+	for c, ts := range s.fails {
+		if ts = recent(ts, now); len(ts) == 0 {
+			delete(s.fails, c)
+		} else {
+			s.fails[c] = ts
+		}
+	}
+	return len(s.fails[client]) >= loginFailLimit || len(s.allFails) >= loginFailLimitGlobal
+}
+
+// fail records a failed token check. The caller holds s.mu.
+func (s *Server) fail(now time.Time, client string) {
+	if s.fails == nil {
+		s.fails = map[string][]time.Time{}
+	}
+	s.fails[client] = append(s.fails[client], now)
+	s.allFails = append(s.allFails, now)
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
@@ -274,16 +321,16 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
 		return
 	}
-	now := s.now()
+	now, client := s.now(), clientAddr(r)
 	s.mu.Lock()
-	if s.throttled(now) {
+	if s.throttled(now, client) {
 		s.mu.Unlock()
 		w.Header().Set("Retry-After", "60")
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed logins; try again in a minute"})
 		return
 	}
 	if !s.tokenOK(body.Token) {
-		s.fails = append(s.fails, now)
+		s.fail(now, client)
 		s.mu.Unlock()
 		s.opt.Log.Warn("web: failed login", "remote", r.RemoteAddr)
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "wrong token"})

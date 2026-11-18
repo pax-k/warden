@@ -2,6 +2,88 @@
 
 ## Unreleased
 
+Fixes from a security and performance audit. Two of them close ways to get
+any address banned without compromising anything.
+
+### Upgrading
+- The store migrates itself on first start (migrations 0007 and 0008: draft
+  modes, outbox refs). Drafts approved before the upgrade keep enforcing.
+- The enforcer now accepts only root and the `warden` user's uid when
+  `enforcer.allowed_uids` is empty. Before, any member of the socket's
+  group could call it directly. Set `allowed_uids` if your daemon runs as
+  another user.
+- The enforcer socket's directory must be owned by root and not writable by
+  group or others (the default `/run/warden` is).
+- `actuator.nftables` `table` must start with `warden`: reconcile deletes and
+  rebuilds the whole table.
+- Feed sets refuse prefixes wider than /8 (IPv4) or /16 (IPv6) and anything
+  in private, loopback, link-local, multicast or reserved ranges. Downloaded
+  lists drop those entries before they are stored.
+- A list fetched over plain `http://` to another host can no longer be
+  promoted to a feed set (one promoted earlier runs in monitor) or carry an
+  API key. `warden doctor` warns about it.
+- Under journald, an sshd line counts only when journald says `sshd` or
+  `sshd-session` wrote it as root.
+- Approved rule drafts start in monitor; promote them with
+  `warden ctl rules promote` or the Rules page.
+
+### Security
+- **sshd user-name framing:** a user name such as
+  `x from 203.0.113.7 port 22` made warden blame 203.0.113.7. A line that
+  names more than one `<address> port <n>` is now dropped and counted.
+- **Forged sshd lines:** `logger -t sshd ...` by any local user counted as
+  sshd. journald lines are now checked against `_COMM` and `_UID`.
+- An IPv6 zone (`2001:db8::5%x`) slipped past never_touch in both
+  processes; zoned targets are refused.
+- The enforcer checks the peer before decoding a request (a refused peer
+  could make it allocate gigabytes), decodes at most two at once, caps
+  reconcile at 1M receipts, keeps accepting after `accept` errors, refuses
+  link-local and multicast targets, and flushes feed sets left by a previous
+  enforcer at start. The daemon reconciles when it sees the enforcer
+  restarted.
+- Approving a pending ban re-checks it against the current never_touch.
+  `systemctl reload warden` also reloads the enforcer.
+- Analyst proposals must target a source of their incident; chat proposals
+  that cite an incident too. Model-written reasons are labelled on approval
+  cards and in notifications. Incident keys and audit finding titles reach
+  the model only inside the untrusted block, and answers are checked in code
+  for every provider.
+- Drafts may not set their own labels and must ban `src_ip`.
+- Web: failed token checks are throttled per client (Bearer included), so
+  one client can no longer lock everyone out or guess without limit.
+- Webhook errors no longer log the URL (Slack and Discord keep the secret in
+  it); Slack and Discord text is escaped so report text cannot add links or
+  mentions.
+- Downloads never follow https to http, and drop key headers on a redirect
+  to another host. The EPSS file is capped after decompression.
+- `auditor.suid` reports a known name (sudo, passwd) outside system
+  directories, scans user-writable places first, and says when it stops
+  early. `auditor.sshd` reads `Keyword=value`.
+- systemd units: memory and task limits for the enforcer; more sandboxing
+  for every unit; the intel and geoip jobs cannot see `warden.db` or
+  `rules.d`.
+
+### Performance
+- Detector windows stay fast at their key cap (1.34 ms to 0.4 µs per event
+  at 100k keys) and with many distinct values per key (43 µs to 0.1 µs).
+  Shed keys are counted, and the `detectors` health item warns.
+- Bans are applied without holding the engine lock, so a slow enforcer no
+  longer stalls status, approvals and `/metrics`. The rate limit is counted
+  in memory.
+- Store queries use their indexes; writes have their own connection;
+  pruning deletes in batches; repeat incident updates are coalesced, and the
+  outbox keeps one copy per incident.
+- nftables reconcile sends bans in chunks and reads them back; refreshing a
+  ban is one batch.
+- New opt-in `pipeline.incident_retention` and `pipeline.action_retention`
+  (default: keep everything).
+- New metrics: `warden_source_up`, `warden_source_lines_skipped_total`,
+  `warden_parser_ambiguous_total`, `warden_parser_untrusted_total`,
+  `warden_detector_keys_shed_total`, `warden_store_write_errors_total`,
+  `warden_store_prune_errors_total`, `warden_reports_dropped_total`,
+  `warden_enforcer_restarts_total`. New health items: `sources`,
+  `detectors`.
+
 ## v0.3.0 — 2026-11-18
 
 "Threat intel": warden consumes reputation lists and indicator feeds as

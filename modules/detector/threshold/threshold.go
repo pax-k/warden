@@ -114,6 +114,27 @@ type Rule struct {
 	tmp   map[string]*temporalState
 	ops   int
 	maxK  int
+	// lastSweep and onShed: see maybeSweep and shed.
+	lastSweep time.Time
+	onShed    func()
+}
+
+// maybeSweep sweeps the temporal state every 4096 operations, and when the
+// map is full at most once per gap: a full map of live keys has nothing to
+// delete, so sweeping it on every event only burns the hot path.
+func (r *Rule) maybeSweep(now time.Time) {
+	r.ops++
+	full := len(r.tmp) >= r.maxK
+	if r.ops%4096 == 0 || (full && (r.lastSweep.IsZero() || now.Sub(r.lastSweep) >= max(r.span()/16, time.Second))) {
+		r.sweep(now)
+	}
+}
+
+// shed counts a key refused because the rule already tracks maxK keys.
+func (r *Rule) shed() {
+	if r.onShed != nil {
+		r.onShed()
+	}
 }
 
 // Then is the second stage of an older-form sequence rule.
@@ -156,7 +177,7 @@ func (d *Detector) ListOnly(id string) *Detector {
 	return d
 }
 
-func (d *Detector) Provision(_ context.Context, _ module.Deps, c module.Config) error {
+func (d *Detector) Provision(_ context.Context, deps module.Deps, c module.Config) error {
 	var cfg config
 	if err := c.Decode(&cfg); err != nil {
 		return err
@@ -180,7 +201,20 @@ func (d *Detector) Provision(_ context.Context, _ module.Deps, c module.Config) 
 		return err
 	}
 	d.rules = nd.rules
+	d.CountShed(deps)
 	return nil
+}
+
+// CountShed reports keys each rule refuses at its key cap as
+// warden_detector_keys_shed_total{rule=...}: a flood of distinct sources
+// makes a rule blind to new ones, and that must be visible.
+func (d *Detector) CountShed(deps module.Deps) {
+	for _, r := range d.rules {
+		name := `warden_detector_keys_shed_total{rule="` + r.ID + `"}`
+		inc := func() { deps.Add(name, 1) }
+		r.onShed = inc
+		r.win.OnShed = inc
+	}
 }
 
 // NewDetector builds a detector for already-parsed rules. Rules that
@@ -639,13 +673,11 @@ func (r *Rule) orderedState(key string, now time.Time) *temporalState {
 	if r.tmp == nil {
 		r.tmp = map[string]*temporalState{}
 	}
-	r.ops++
-	if r.ops%4096 == 0 || len(r.tmp) >= r.maxK {
-		r.sweep(now)
-	}
+	r.maybeSweep(now)
 	st := r.tmp[key]
 	if st == nil {
 		if len(r.tmp) >= r.maxK {
+			r.shed()
 			return nil
 		}
 		st = &temporalState{seen: make([]time.Time, len(r.steps))}
@@ -671,13 +703,14 @@ func (r *Rule) observeTemporal(e *model.Event, ev *env) *model.Signal {
 	if key == "" {
 		return nil
 	}
-	r.ops++
-	if r.ops%4096 == 0 {
-		r.sweep(e.Time)
+	if r.tmp == nil {
+		r.tmp = map[string]*temporalState{}
 	}
+	r.maybeSweep(e.Time)
 	st := r.tmp[key]
 	if st == nil {
 		if len(r.tmp) >= r.maxK {
+			r.shed()
 			return nil // shed load rather than grow unbounded
 		}
 		st = &temporalState{seen: make([]time.Time, len(r.steps))}
@@ -709,6 +742,7 @@ func (r *Rule) observeTemporal(e *model.Event, ev *env) *model.Signal {
 }
 
 func (r *Rule) sweep(now time.Time) {
+	r.lastSweep = now
 	for k, st := range r.tmp {
 		if now.Sub(st.last) > r.span() && now.Sub(st.fired) > r.span() {
 			delete(r.tmp, k)

@@ -148,6 +148,11 @@ export interface Deps {
   Clock: any /* clock.Clock */;
   Host: string;
   State: StateStore; // small persistent key/value (cursors, offsets); may be nil
+  /**
+   * Count adds n to a counter exported on /metrics; the name may carry
+   * labels (`warden_x_total{source="auth"}`). May be nil; use Add.
+   */
+  Count: any;
 }
 /**
  * StateStore lets modules persist small bits of state (e.g. a file offset).

@@ -33,6 +33,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"regexp"
 	"sync"
 	"time"
 
@@ -65,10 +66,18 @@ type Actuator struct {
 	ready bool
 }
 
+// tableRE limits the table name to warden's own namespace. Reconcile deletes
+// and rebuilds the whole table, so `table: filter` would wipe the host's own
+// rules. (google/nftables cannot tag a table as warden's.)
+var tableRE = regexp.MustCompile(`^warden[a-z0-9_-]{0,24}$`)
+
 func (a *Actuator) Provision(_ context.Context, d module.Deps, c module.Config) error {
 	cfg := config{Table: "warden"}
 	if err := c.Decode(&cfg); err != nil {
 		return err
+	}
+	if !tableRE.MatchString(cfg.Table) {
+		return fmt.Errorf("actuator.nftables table: %q must start with \"warden\" (warden replaces the whole table on reconcile)", cfg.Table)
 	}
 	a.clock = d.Clock
 	if a.clock == nil {
@@ -365,18 +374,60 @@ func (a *Actuator) Apply(_ context.Context, act model.Action) (model.Receipt, er
 	if err != nil {
 		return model.Receipt{}, err
 	}
-	// Delete first so re-applying refreshes the timeout (ignore "not found").
-	_ = c.SetDeleteElements(set, []nft.SetElement{{Key: el.Key}})
-	_ = c.Flush()
-	if err := c.SetAddElements(set, []nft.SetElement{el}); err != nil {
-		return model.Receipt{}, err
+	// Re-applying must refresh the timeout, and adding an existing element
+	// does not. Add (a no-op if present), delete, add again, all in one
+	// batch: the delete always finds the element, and the address is never
+	// unbanned in between, even if the batch fails.
+	for _, queue := range []func() error{
+		func() error { return c.SetAddElements(set, []nft.SetElement{el}) },
+		func() error { return c.SetDeleteElements(set, []nft.SetElement{{Key: el.Key}}) },
+		func() error { return c.SetAddElements(set, []nft.SetElement{el}) },
+	} {
+		if err := queue(); err != nil {
+			return model.Receipt{}, err
+		}
 	}
 	if err := c.Flush(); err != nil {
-		a.ready = false
-		return model.Receipt{}, fmt.Errorf("nftables add: %w", err)
+		// A kernel that refuses the combined batch applied none of it, so
+		// the old ban (if any) is still there. Fall back to delete, then add.
+		_ = c.SetDeleteElements(set, []nft.SetElement{{Key: el.Key}})
+		_ = c.Flush()
+		if err := c.SetAddElements(set, []nft.SetElement{el}); err != nil {
+			return model.Receipt{}, err
+		}
+		if err := c.Flush(); err != nil {
+			a.ready = false
+			return model.Receipt{}, fmt.Errorf("nftables add: %w", err)
+		}
 	}
 	now := a.clock.Now()
 	return model.Receipt{ActionID: act.ID, Kind: act.Kind, Target: act.Target, Applied: now, Expires: now.Add(act.TTL)}, nil
+}
+
+// FlushFeeds empties the feed sets of an existing table. The enforcer calls
+// it at startup: feed elements have no kernel timeout and a restarted
+// enforcer no longer knows when they expire, so they are dropped until the
+// daemon reconciles (it does as soon as it sees the enforcer restarted).
+// Bans keep their kernel timeouts and are left alone.
+func (a *Actuator) FlushFeeds(_ context.Context) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c, err := dial()
+	if err != nil {
+		return err
+	}
+	defer c.CloseLasting()
+	ok, err := a.tableExists(c)
+	if err != nil || !ok || !a.hasFeedSets(c) {
+		return err
+	}
+	c.FlushSet(a.feed4)
+	c.FlushSet(a.feed6)
+	if err := c.Flush(); err != nil {
+		return fmt.Errorf("nftables flush feeds: %w", err)
+	}
+	a.feeds = map[string][]netip.Prefix{}
+	return nil
 }
 
 func (a *Actuator) Revert(_ context.Context, r model.Receipt) error {
@@ -424,8 +475,10 @@ func (a *Actuator) Reconcile(_ context.Context, active []model.Receipt) error {
 		return err
 	}
 	now := a.clock.Now()
-	var v4, v6 []nft.SetElement
 	a.feeds = map[string][]netip.Prefix{}
+	// One element per address, with the longest remaining TTL: a duplicate
+	// in the batch would fail it.
+	bans := map[netip.Addr]time.Duration{}
 	for _, r := range active {
 		ttl := r.Expires.Sub(now).Truncate(time.Second)
 		if ttl <= 0 {
@@ -439,25 +492,33 @@ func (a *Actuator) Reconcile(_ context.Context, active []model.Receipt) error {
 			}
 			continue
 		}
-		set, el, err := a.element(r.Target, ttl)
+		addr, err := netip.ParseAddr(r.Target)
 		if err != nil {
 			continue
 		}
-		if set == a.set4 {
+		addr = addr.Unmap()
+		bans[addr] = max(bans[addr], ttl)
+	}
+	var v4, v6 []nft.SetElement
+	soon := 0 // bans that may time out before they are read back
+	for addr, ttl := range bans {
+		el := nft.SetElement{Key: addr.AsSlice(), Timeout: ttl}
+		if addr.Is4() {
 			v4 = append(v4, el)
 		} else {
 			v6 = append(v6, el)
 		}
-	}
-	if len(v4) > 0 {
-		if err := c.SetAddElements(a.set4, v4); err != nil {
-			return err
+		if ttl < 10*time.Second {
+			soon++
 		}
 	}
-	if len(v6) > 0 {
-		if err := c.SetAddElements(a.set6, v6); err != nil {
-			return err
-		}
+	// Chunked like the feeds: one message with tens of thousands of
+	// elements is dropped without an error.
+	if err := addChunked(c, a.set4, v4); err != nil {
+		return err
+	}
+	if err := addChunked(c, a.set6, v6); err != nil {
+		return err
 	}
 	n4, n6, err := a.queueFeeds(c)
 	if err != nil {
@@ -469,6 +530,26 @@ func (a *Actuator) Reconcile(_ context.Context, active []model.Receipt) error {
 	if err := a.verifyFeeds(c, n4, n6); err != nil {
 		return fmt.Errorf("nftables reconcile: %w", err)
 	}
+	if err := a.verifyBans(c, len(v4)+len(v6), soon); err != nil {
+		return fmt.Errorf("nftables reconcile: %w", err)
+	}
 	a.ready = true
+	return nil
+}
+
+// verifyBans reads both ban sets back after a reconcile. Up to soon elements
+// may already have timed out.
+func (a *Actuator) verifyBans(c *nft.Conn, want, soon int) error {
+	got := 0
+	for _, s := range []*nft.Set{a.set4, a.set6} {
+		els, err := c.GetSetElements(s)
+		if err != nil {
+			return fmt.Errorf("read back %s: %w", s.Name, err)
+		}
+		got += len(els)
+	}
+	if got > want || got < want-soon {
+		return fmt.Errorf("ban sets hold %d elements after reconcile, want %d", got, want)
+	}
 	return nil
 }

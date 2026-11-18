@@ -160,7 +160,7 @@ func parseTAXII(r io.Reader, now time.Time) ([]netip.Prefix, error) {
 			}
 		}
 	}
-	set, err := b.IPSet()
+	set, err := cleanSet(&b)
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +199,7 @@ func parseMISP(r io.Reader) ([]netip.Prefix, error) {
 			b.AddPrefix(p)
 		}
 	}
-	set, err := b.IPSet()
+	set, err := cleanSet(&b)
 	if err != nil {
 		return nil, err
 	}

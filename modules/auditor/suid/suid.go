@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/pax-k/warden/pkg/model"
@@ -31,7 +32,10 @@ type config struct {
 	MaxFiles      int      `yaml:"max_files"`
 }
 
-type Auditor struct{ cfg config }
+type Auditor struct {
+	cfg     config
+	sysDirs []string // nil: systemDirs (tests point it at a temp tree)
+}
 
 func (a *Auditor) Provision(_ context.Context, _ module.Deps, c module.Config) error {
 	a.cfg = config{
@@ -42,20 +46,62 @@ func (a *Auditor) Provision(_ context.Context, _ module.Deps, c module.Config) e
 	return c.Decode(&a.cfg)
 }
 
+// systemDirs are where the known setuid programs live. A known name is only
+// expected there: /dev/shm/sudo or /home/u/passwd is a backdoor, not sudo.
+var systemDirs = []string{"/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/", "/usr/lib/", "/usr/lib64/", "/usr/libexec/",
+	"/usr/local/bin/", "/usr/local/sbin/", "/usr/local/lib/"}
+
+func (a *Auditor) inSystemDir(p string) bool {
+	dirs := a.sysDirs
+	if dirs == nil {
+		dirs = systemDirs
+	}
+	for _, d := range dirs {
+		if strings.HasPrefix(p, d) {
+			return true
+		}
+	}
+	return false
+}
+
+// highRisk are places any user can write; a setuid file there is High, and
+// they are scanned first so a budget spent on /usr cannot skip them.
+func highRisk(p string) bool {
+	for _, d := range []string{"/tmp", "/var/tmp", "/dev/shm", "/home"} {
+		if p == d || strings.HasPrefix(p, d+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *Auditor) allowed(p string) bool {
-	return slices.Contains(KnownSUID, filepath.Base(p)) || slices.Contains(a.cfg.Allow, filepath.Base(p)) || slices.Contains(a.cfg.Allow, p)
+	if slices.Contains(a.cfg.Allow, p) {
+		return true // an operator-allowed full path, anywhere
+	}
+	base := filepath.Base(p)
+	return a.inSystemDir(p) && (slices.Contains(KnownSUID, base) || slices.Contains(a.cfg.Allow, base))
 }
 
 func (a *Auditor) Audit(ctx context.Context) ([]model.Finding, error) {
 	var out []model.Finding
 	seen := map[string]bool{}
-	count := 0
+	incomplete := func(root string) {
+		out = append(out, model.Finding{CheckID: "scan-incomplete:" + root, Severity: model.SevLow,
+			Title:       "Scan of " + root + " stopped after " + strconv.Itoa(a.cfg.MaxFiles) + " files",
+			Remediation: "Raise auditor.suid max_files, or narrow suid_paths, so every file is checked"})
+	}
 	walk := func(root string, visit func(p string, info fs.FileInfo)) {
+		count := 0 // each root has its own budget
 		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return nil // unreadable: skip
 			}
-			if ctx.Err() != nil || count >= a.cfg.MaxFiles {
+			if ctx.Err() != nil {
+				return filepath.SkipAll
+			}
+			if count >= a.cfg.MaxFiles {
+				incomplete(root)
 				return filepath.SkipAll
 			}
 			if d.IsDir() {
@@ -74,7 +120,17 @@ func (a *Auditor) Audit(ctx context.Context) ([]model.Finding, error) {
 			return nil
 		})
 	}
-	for _, root := range a.cfg.SUIDPaths {
+	roots := slices.Clone(a.cfg.SUIDPaths)
+	slices.SortStableFunc(roots, func(x, y string) int {
+		switch hx, hy := highRisk(x), highRisk(y); {
+		case hx && !hy:
+			return -1
+		case hy && !hx:
+			return 1
+		}
+		return 0
+	})
+	for _, root := range roots {
 		walk(root, func(p string, info fs.FileInfo) {
 			m := info.Mode()
 			if m&(fs.ModeSetuid|fs.ModeSetgid) == 0 || seen[p] || a.allowed(p) {
@@ -82,7 +138,7 @@ func (a *Auditor) Audit(ctx context.Context) ([]model.Finding, error) {
 			}
 			seen[p] = true
 			sev := model.SevMedium
-			if strings.HasPrefix(p, "/tmp") || strings.HasPrefix(p, "/var/tmp") || strings.HasPrefix(p, "/dev/shm") || strings.HasPrefix(p, "/home") {
+			if highRisk(p) {
 				sev = model.SevHigh
 			}
 			kind := "setuid"

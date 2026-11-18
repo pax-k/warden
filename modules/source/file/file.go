@@ -145,18 +145,31 @@ func (s *Source) Run(ctx context.Context, emit func(model.RawRecord) bool) error
 		return nil
 	}
 
+	truncated := false // the current line went over maxLine
 	readAvailable := func() {
 		for {
-			chunk, err := r.ReadString('\n')
+			// ReadSlice, not ReadString: a huge region without a newline
+			// costs at most maxLine plus the reader's buffer, not its size.
+			chunk, err := r.ReadSlice('\n')
 			pos.off += int64(len(chunk))
-			if buf.Len() < maxLine {
-				buf.WriteString(chunk[:min(len(chunk), maxLine-buf.Len())])
+			if room := maxLine - buf.Len(); room > 0 {
+				buf.Write(chunk[:min(len(chunk), room)])
+			}
+			if len(chunk) > 0 && buf.Len() >= maxLine && !truncated {
+				truncated = true
+			}
+			if errors.Is(err, bufio.ErrBufferFull) {
+				continue
 			}
 			if err != nil { // EOF: keep the partial line for later
 				return
 			}
 			line := strings.TrimRight(buf.String(), "\r\n")
 			buf.Reset()
+			if truncated {
+				truncated = false
+				s.deps.Add(`warden_source_lines_skipped_total{source="`+s.deps.Name+`",reason="truncated"}`, 1)
+			}
 			if line != "" {
 				emit(model.RawRecord{Line: line, Meta: map[string]string{"path": s.cfg.Path}})
 			}
@@ -175,8 +188,11 @@ func (s *Source) Run(ctx context.Context, emit func(model.RawRecord) bool) error
 			readAvailable()
 			if cur, err := os.Stat(s.cfg.Path); err == nil {
 				switch {
-				case !os.SameFile(fi, cur): // rotated: old file fully read above, start new one from the top
+				case !os.SameFile(fi, cur): // rotated: start the new file from the top
 					s.deps.Log.Info("file rotated", "path", s.cfg.Path)
+					// The writer may have added lines to the old file
+					// between the read above and the stat; read them first.
+					readAvailable()
 					if err := open(true); err != nil {
 						s.deps.Log.Warn("reopen failed", "err", err)
 					}
@@ -186,6 +202,7 @@ func (s *Source) Run(ctx context.Context, emit func(model.RawRecord) bool) error
 						r.Reset(f)
 						pos.off = 0
 						buf.Reset()
+						fi = cur
 					}
 				}
 			}

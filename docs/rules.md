@@ -6,6 +6,24 @@ Detection rules are YAML. They live in `rules/*.yaml` (the `rule_files` of
 vocabulary follows [Sigma correlation rules](https://sigmahq.io/docs/meta/correlations.html),
 so rules translate to and from Sigma with little change.
 
+## Drafts
+
+A draft (written in the dashboard or by the chat agent) is simulated against
+stored events and waits for review. Approving it loads it in **monitor
+mode**: policy decides as usual, but nothing is executed and nobody is paged.
+When the simulation and a few days of monitor look right, promote it:
+
+```bash
+warden ctl rules promote DRAFT_ID           # enforce
+warden ctl rules promote --monitor DRAFT_ID # back to monitor
+```
+
+or use **Promote** on the rule's row on the Rules page. A draft may not set
+`labels` (the operator adds them after review), and a draft that proposes a
+ban must target `src_ip`: `propose.target: src_ip`, or `group_by` with
+`src_ip` first. A rule file placed in `rules.d` by hand, with no approved
+draft behind it, also runs in monitor.
+
 ## Fields
 
 | Field | Meaning |

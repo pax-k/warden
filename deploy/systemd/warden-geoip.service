@@ -23,3 +23,13 @@ ProtectControlGroups=yes
 RestrictAddressFamilies=AF_INET AF_INET6
 SystemCallFilter=@system-service
 ReadWritePaths=/var/lib/warden
+# The downloader talks to the internet; it must not reach the daemon's
+# database or the approved rules it loads at startup.
+InaccessiblePaths=-/var/lib/warden/warden.db -/var/lib/warden/warden.db-wal -/var/lib/warden/warden.db-shm -/var/lib/warden/rules.d
+ProtectClock=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native

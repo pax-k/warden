@@ -93,4 +93,14 @@ func (s *Service) Register(mux *http.ServeMux) {
 		d, err := s.Retire(r.Context(), r.PathValue("id"))
 		writeJSON(w, d, err)
 	})
+	// Promote an approved draft from monitor to enforce; ?mode=monitor
+	// demotes it again.
+	mux.HandleFunc("POST /v1/drafts/{id}/promote", func(w http.ResponseWriter, r *http.Request) {
+		mode := r.URL.Query().Get("mode")
+		if mode == "" {
+			mode = store.ModeEnforce
+		}
+		d, err := s.Promote(r.Context(), r.PathValue("id"), mode)
+		writeJSON(w, d, err)
+	})
 }

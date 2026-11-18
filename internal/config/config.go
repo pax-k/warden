@@ -78,6 +78,12 @@ type Store struct {
 type Pipeline struct {
 	QueueSize int           `yaml:"queue_size"`
 	Retention time.Duration `yaml:"retention"`
+	// IncidentRetention and ActionRetention prune closed incidents and
+	// finished actions (expired, reverted, rejected, denied, failed, dry-run)
+	// older than this. 0, the default, keeps them all. Applied and pending
+	// actions are never pruned.
+	IncidentRetention time.Duration `yaml:"incident_retention"`
+	ActionRetention   time.Duration `yaml:"action_retention"`
 }
 
 type Correlation struct {

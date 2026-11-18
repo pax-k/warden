@@ -31,6 +31,19 @@ func (a *Auditor) Provision(_ context.Context, _ module.Deps, c module.Config) e
 	return nil
 }
 
+// splitKeyword splits an sshd_config line into its lower-cased keyword and
+// value. sshd accepts "Keyword value", "Keyword=value" and "Keyword = value";
+// missing the "=" forms would hide "PermitRootLogin=yes".
+func splitKeyword(line string) (string, string) {
+	i := strings.IndexAny(line, " \t=")
+	if i < 0 {
+		return strings.ToLower(line), ""
+	}
+	k, rest := line[:i], strings.TrimLeft(line[i:], " \t")
+	rest = strings.TrimPrefix(rest, "=")
+	return strings.ToLower(k), strings.Join(strings.Fields(rest), " ")
+}
+
 // Parse returns effective global settings (lower-cased keys). Settings inside
 // Match blocks are ignored.
 func Parse(path string) (map[string]string, error) {
@@ -51,8 +64,7 @@ func Parse(path string) (map[string]string, error) {
 			if line == "" || line[0] == '#' {
 				continue
 			}
-			k, v, _ := strings.Cut(strings.Join(strings.Fields(line), " "), " ")
-			k = strings.ToLower(k)
+			k, v := splitKeyword(line)
 			if k == "match" {
 				return nil
 			}

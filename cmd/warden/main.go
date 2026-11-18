@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -111,6 +112,11 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 			defer cancel()
 
 			if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
+				return err
+			}
+			// Created up front so the intel and geoip units can hide it
+			// (InaccessiblePaths ignores a path that does not exist yet).
+			if err := os.MkdirAll(filepath.Join(cfg.DataDir, "rules.d"), 0o750); err != nil {
 				return err
 			}
 			st, err := store.Open(filepath.Join(cfg.DataDir, "warden.db"), store.Options{})
@@ -252,10 +258,23 @@ func enforcerCmd(load func() (*config.Config, error)) *cobra.Command {
 				return err
 			}
 			local.SetFeedCaps(enforcer.FeedCaps(cfg.Enforcer.Feeds))
+			if err := local.FlushFeeds(ctx); err != nil {
+				log.Error("flush feed sets left by a previous enforcer", "err", err)
+			}
 			go local.Run(ctx) // expires feed sets even if the daemon is gone
-			ln, err := enforcer.Listen(cfg.Enforcer.Socket, cfg.Enforcer.SocketGroup)
+			ln, err := enforcer.ListenPrivileged(cfg.Enforcer.Socket, cfg.Enforcer.SocketGroup)
 			if err != nil {
 				return err
+			}
+			uids, ok := enforcer.DefaultAllowedUIDs(cfg.Enforcer.AllowedUIDs, user.Lookup)
+			switch {
+			case len(cfg.Enforcer.AllowedUIDs) > 0:
+				log.Info("accepting root and allowed_uids", "uids", uids)
+			case ok:
+				log.Info("accepting root and the daemon user", "user", enforcer.DefaultDaemonUser, "uids", uids)
+			default:
+				log.Warn("no allowed_uids and no daemon user; any member of the socket group can call the enforcer",
+					"user", enforcer.DefaultDaemonUser, "group", cfg.Enforcer.SocketGroup)
 			}
 			// SIGHUP reloads never_touch and max_ttl (actuators need a restart).
 			hup := make(chan os.Signal, 1)
@@ -272,7 +291,7 @@ func enforcerCmd(load func() (*config.Config, error)) *cobra.Command {
 				}
 			}()
 			log.Info("enforcer listening", "socket", cfg.Enforcer.Socket)
-			return (&enforcer.Server{Local: local, Log: log, AllowedUIDs: cfg.Enforcer.AllowedUIDs}).Serve(ctx, ln)
+			return (&enforcer.Server{Local: local, Log: log, AllowedUIDs: uids}).Serve(ctx, ln)
 		},
 	}
 }
@@ -410,8 +429,30 @@ func rulesCtl(client func() (*ctl.Client, error), printJSON func(*cobra.Command,
 		},
 	}
 	reloads.Flags().IntVar(&limit, "limit", 10, "how many")
-	c := &cobra.Command{Use: "rules", Short: "Rule packs on a running daemon"}
-	c.AddCommand(reload, reloads)
+	var demote bool
+	promote := &cobra.Command{
+		Use:   "promote DRAFT_ID",
+		Short: "Enforce an approved rule draft (approved drafts start in monitor mode)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := client()
+			if err != nil {
+				return err
+			}
+			mode := "enforce"
+			if demote {
+				mode = "monitor"
+			}
+			var d map[string]any
+			if err := c.Do(cmd.Context(), "POST", "/v1/drafts/"+url.PathEscape(args[0])+"/promote", url.Values{"mode": {mode}}, &d); err != nil {
+				return err
+			}
+			return printJSON(cmd, d)
+		},
+	}
+	promote.Flags().BoolVar(&demote, "monitor", false, "put the rule back in monitor mode instead")
+	c := &cobra.Command{Use: "rules", Short: "Rule packs and approved drafts on a running daemon"}
+	c.AddCommand(reload, reloads, promote)
 	return c
 }
 
