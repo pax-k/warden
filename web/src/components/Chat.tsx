@@ -13,13 +13,14 @@ import {
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
+import { Textarea } from "@/components/ui/textarea";
 import { type Card, type ChatEvent, type ChatRow, chatApi, sendMessage } from "../api/chat";
 import { ApiError } from "../api/client";
 import { useAction } from "../api/queries";
 import { ActionCard } from "./ActionCard";
 import type { AskFn, PageContext } from "./chat-context";
 import { DraftById } from "./Drafts";
-import { Button, cn, IpChip, Kbd } from "./ui";
+import { Button, cn, IpChip, Kbd } from "./kit";
 import { WatchById } from "./Watches";
 
 interface Step {
@@ -372,9 +373,12 @@ function ChatPanel({
   const where = `${ROUTE_LABEL[page.route] ?? page.route}${page.entity_id ? ` ${page.entity_id}` : ""}`;
 
   return (
-    <aside className="flex w-[27rem] shrink-0 flex-col border-l border-line bg-panel" aria-label="Ask warden">
-      <header className="flex h-9 shrink-0 items-center gap-1 border-b border-line px-3">
-        <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">Ask warden</h2>
+    <aside
+      className="flex w-[27rem] shrink-0 flex-col border-l border-border bg-card"
+      aria-label="Ask warden"
+    >
+      <header className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-3">
+        <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Ask warden</h2>
         {provider && <span className="mono ml-1 truncate text-[10px] text-faint">{provider}</span>}
         <span className="ml-auto" />
         <Button
@@ -411,7 +415,7 @@ function ChatPanel({
       >
         {blocks.length === 0 && (
           <div className="space-y-3 pt-2">
-            <p className="text-muted">
+            <p className="text-muted-foreground">
               Ask about what warden has seen. The assistant can read events, incidents, bans, findings and
               rules. It can propose a block, which waits for your approval; it cannot change anything on its
               own.
@@ -422,7 +426,7 @@ function ChatPanel({
                   key={s}
                   type="button"
                   onClick={() => onSend(s)}
-                  className="block w-full cursor-pointer rounded-md border border-line bg-raised/50 px-2.5 py-1.5 text-left text-fg hover:border-line-strong hover:bg-raised"
+                  className="block w-full cursor-pointer rounded-md border border-border bg-muted/50 px-2.5 py-1.5 text-left text-foreground hover:border-input hover:bg-muted"
                 >
                   {s}
                 </button>
@@ -434,17 +438,17 @@ function ChatPanel({
           <BlockView key={b.key} block={b} />
         ))}
         {busy && (
-          <div className="flex items-center gap-2 text-[12px] text-muted" role="status">
+          <div className="flex items-center gap-2 text-[12px] text-muted-foreground" role="status">
             <Loader2 className="size-3.5 shrink-0 animate-spin" />
             <span className="truncate">{thinking || "Working…"}</span>
           </div>
         )}
       </div>
 
-      <form onSubmit={submit} className="shrink-0 border-t border-line p-2">
+      <form onSubmit={submit} className="shrink-0 border-t border-border p-2">
         <div className="mb-1.5 flex items-center gap-1.5 text-[11px] text-faint">
           <span
-            className="rounded border border-line px-1.5 py-px text-muted"
+            className="rounded border border-border px-1.5 py-px text-muted-foreground"
             title="Sent with your message so the assistant knows what you are looking at"
           >
             {where}
@@ -454,7 +458,7 @@ function ChatPanel({
           </span>
         </div>
         <div className="flex items-end gap-2">
-          <textarea
+          <Textarea
             ref={input}
             aria-label="Message"
             rows={Math.min(6, Math.max(1, draft.split("\n").length))}
@@ -468,7 +472,7 @@ function ChatPanel({
               }
             }}
             placeholder="Ask what is happening…"
-            className="min-h-8 flex-1 resize-none rounded-md border border-line-strong bg-bg px-2 py-1.5 text-[13px] placeholder:text-faint focus:border-accent focus:outline-none"
+            className="min-h-8 flex-1 resize-none bg-background px-2 py-1.5 text-[13px] shadow-none md:text-[13px] dark:bg-background"
           />
           {busy ? (
             <Button onClick={onStop} aria-label="Stop">
@@ -489,7 +493,7 @@ function BlockView({ block }: { block: Block }) {
   switch (block.kind) {
     case "user":
       return (
-        <div className="ml-6 rounded-lg border border-line bg-raised px-3 py-2">
+        <div className="ml-6 rounded-lg border border-border bg-muted px-3 py-2">
           <div className="break-words whitespace-pre-wrap">{block.text}</div>
           {block.context && (
             <div className="mt-1 text-[10px] text-faint">
@@ -506,7 +510,7 @@ function BlockView({ block }: { block: Block }) {
       return (
         <div
           role={block.tone === "bad" ? "alert" : "status"}
-          className={cn("text-[12px]", block.tone === "bad" ? "text-bad" : "text-faint")}
+          className={cn("text-[12px]", block.tone === "bad" ? "text-destructive" : "text-faint")}
         >
           {block.text}
         </div>
@@ -537,22 +541,22 @@ function Answer({ text }: { text: string }) {
           img: ({ alt }) => <span className="text-faint">[image: {alt}]</span>,
           code: ({ children }) => {
             const s = String(children).trim();
-            if (IP_RE.test(s)) return <IpChip addr={s} className="bg-raised" />;
+            if (IP_RE.test(s)) return <IpChip addr={s} className="bg-muted" />;
             if (ULID_RE.test(s)) {
               return (
                 <Link
                   to="/incidents/$id"
                   params={{ id: s }}
-                  className="mono rounded bg-raised px-1 text-[11px] text-accent hover:underline"
+                  className="mono rounded bg-muted px-1 text-[11px] text-primary hover:underline"
                 >
                   {s}
                 </Link>
               );
             }
-            return <code className="rounded bg-raised px-1 text-[12px]">{children}</code>;
+            return <code className="rounded bg-muted px-1 text-[12px]">{children}</code>;
           },
           pre: ({ children }) => (
-            <pre className="my-2 overflow-auto rounded-md border border-line bg-bg p-2 text-[11.5px] [&_code]:bg-transparent [&_code]:p-0">
+            <pre className="my-2 overflow-auto rounded-md border border-border bg-background p-2 text-[11.5px] [&_code]:bg-transparent [&_code]:p-0">
               {children}
             </pre>
           ),
@@ -563,7 +567,7 @@ function Answer({ text }: { text: string }) {
           h2: ({ children }) => <h3 className="mt-3 mb-1 font-semibold">{children}</h3>,
           h3: ({ children }) => <h3 className="mt-3 mb-1 font-semibold">{children}</h3>,
           table: ({ children }) => (
-            <table className="my-2 w-full border-collapse text-[12px] [&_td]:border [&_td]:border-line [&_td]:px-1.5 [&_td]:py-0.5 [&_th]:border [&_th]:border-line [&_th]:px-1.5 [&_th]:py-0.5 [&_th]:text-left">
+            <table className="my-2 w-full border-collapse text-[12px] [&_td]:border [&_td]:border-border [&_td]:px-1.5 [&_td]:py-0.5 [&_th]:border [&_th]:border-border [&_th]:px-1.5 [&_th]:py-0.5 [&_th]:text-left">
               {children}
             </table>
           ),
@@ -595,12 +599,12 @@ function Steps({ steps }: { steps: Step[] }) {
   const [open, setOpen] = useState<string>();
   return (
     <div className="space-y-1.5">
-      <ul className="rounded-md border border-line/70 text-[12px]">
+      <ul className="rounded-md border border-border/70 text-[12px]">
         {steps.map((s) => {
           const isOpen = open === s.id;
           const hasInput = s.input !== undefined && JSON.stringify(s.input) !== "{}";
           return (
-            <li key={s.id} className="border-b border-line/50 last:border-0">
+            <li key={s.id} className="border-b border-border/50 last:border-0">
               <button
                 type="button"
                 disabled={!hasInput}
@@ -608,18 +612,23 @@ function Steps({ steps }: { steps: Step[] }) {
                 aria-expanded={isOpen}
                 className={cn(
                   "flex w-full items-center gap-1.5 px-2 py-1 text-left",
-                  hasInput && "cursor-pointer hover:bg-raised/60",
+                  hasInput && "cursor-pointer hover:bg-muted/60",
                 )}
               >
                 {s.ok === undefined ? (
-                  <Loader2 className="size-3 shrink-0 animate-spin text-muted" />
+                  <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" />
                 ) : s.ok ? (
                   <Check className="size-3 shrink-0 text-ok" />
                 ) : (
-                  <CircleAlert className="size-3 shrink-0 text-bad" />
+                  <CircleAlert className="size-3 shrink-0 text-destructive" />
                 )}
-                <span className="shrink-0 text-muted">{TOOL_LABEL[s.name] ?? s.name}</span>
-                <span className={cn("min-w-0 flex-1 truncate", s.ok === false ? "text-bad" : "text-faint")}>
+                <span className="shrink-0 text-muted-foreground">{TOOL_LABEL[s.name] ?? s.name}</span>
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 truncate",
+                    s.ok === false ? "text-destructive" : "text-faint",
+                  )}
+                >
                   {s.summary}
                 </span>
                 {hasInput && (
@@ -629,7 +638,7 @@ function Steps({ steps }: { steps: Step[] }) {
                 )}
               </button>
               {isOpen && (
-                <pre className="mono overflow-auto border-t border-line/50 bg-bg px-2 py-1 text-[11px] text-muted">
+                <pre className="mono overflow-auto border-t border-border/50 bg-background px-2 py-1 text-[11px] text-muted-foreground">
                   {JSON.stringify(s.input, null, 1)}
                 </pre>
               )}
@@ -652,7 +661,7 @@ function CardView({ card }: { card: Card }) {
 function ActionById({ id }: { id: string }) {
   const q = useAction(id);
   if (q.error)
-    return <div className="text-[12px] text-bad">Could not load the proposal: {q.error.message}</div>;
-  if (!q.data) return <div className="h-20 animate-pulse rounded-lg bg-raised/50" />;
+    return <div className="text-[12px] text-destructive">Could not load the proposal: {q.error.message}</div>;
+  if (!q.data) return <div className="h-20 animate-pulse rounded-lg bg-muted/50" />;
   return <ActionCard action={q.data} compact />;
 }

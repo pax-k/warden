@@ -1,13 +1,18 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { useTable } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Search } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { Input } from "@/components/ui/input";
 import { api } from "../api/client";
 import { useHistogram } from "../api/queries";
+import type { Event } from "../api/types";
+import { type Column, columnHelper, features } from "../components/DataTable";
 import { EventChart, kindColor } from "../components/EventChart";
 import {
   Button,
+  Choice,
   cn,
   Empty,
   ErrorNote,
@@ -16,7 +21,7 @@ import {
   PageHeader,
   Panel,
   Spinner,
-} from "../components/ui";
+} from "../components/kit";
 import { clockTime, fullTime } from "../lib/format";
 
 export interface EventSearch {
@@ -29,6 +34,50 @@ export interface EventSearch {
 
 const KINDS = ["auth.fail", "auth.invalid_user", "auth.preauth_disconnect", "auth.ok", "http.req"];
 const RANGES = ["15m", "1h", "6h", "24h", "7d"];
+
+const GRID = "grid grid-cols-[9.5rem_11rem_10rem_6rem_1fr] gap-2";
+
+const col = columnHelper<Event>();
+const eventColumns: Column<Event>[] = [
+  col.accessor("time", {
+    header: "Time",
+    enableSorting: false,
+    cell: (c) => (
+      <time className="tnum mono text-faint" title={fullTime(c.getValue())}>
+        {c.getValue().slice(5, 10)} {clockTime(c.getValue())}
+      </time>
+    ),
+  }),
+  col.accessor("kind", {
+    header: "Kind",
+    enableSorting: false,
+    cell: (c) => (
+      <span className="mono inline-flex items-center gap-1.5">
+        <span className="size-1.5 shrink-0 rounded-full" style={{ background: kindColor(c.getValue()) }} />
+        {c.getValue()}
+      </span>
+    ),
+  }),
+  col.accessor((e) => e.src_ip ?? "", {
+    id: "src_ip",
+    header: "Source",
+    enableSorting: false,
+    cell: (c) => (c.getValue() ? <IpChip addr={c.getValue()} /> : <span className="text-faint">—</span>),
+  }),
+  col.accessor((e) => e.user ?? "", {
+    id: "user",
+    header: "User",
+    enableSorting: false,
+    cell: (c) =>
+      c.getValue() ? <span className="mono">{c.getValue()}</span> : <span className="text-faint">—</span>,
+  }),
+  // Attacker-controlled text: rendered as plain text only.
+  col.accessor("raw", {
+    header: "Raw line",
+    enableSorting: false,
+    cell: (c) => <span className="mono text-muted-foreground">{c.getValue()}</span>,
+  }),
+];
 
 export function Events({ search }: { search: EventSearch }) {
   const navigate = useNavigate();
@@ -53,8 +102,12 @@ export function Events({ search }: { search: EventSearch }) {
     queryFn: ({ pageParam }) => api.events({ ...filter, limit: 200, cursor: pageParam }),
     getNextPageParam: (last) => last.next_cursor,
   });
-  const rows = q.data?.pages.flatMap((p) => p.events) ?? [];
+  const rows = useMemo(() => q.data?.pages.flatMap((p) => p.events) ?? [], [q.data]);
   const [openId, setOpenId] = useState<string>();
+  // Rows arrive newest-first from the server, a page at a time; the table
+  // supplies the column model and the virtualizer decides what is mounted.
+  const table = useTable({ features, data: rows, columns: eventColumns, getRowId: (e) => e.id });
+  const tableRows = table.getRowModel().rows;
 
   const parent = useRef<HTMLDivElement>(null);
   const virt = useVirtualizer({
@@ -76,7 +129,7 @@ export function Events({ search }: { search: EventSearch }) {
       <form onSubmit={submit} className="flex flex-wrap items-center gap-2" role="search">
         <div className="relative min-w-56 flex-1">
           <Search className="pointer-events-none absolute top-2 left-2 size-4 text-faint" />
-          <input
+          <Input
             aria-label="Search raw log text"
             placeholder="Search raw log text…"
             className={`${inputClass} w-full pl-8`}
@@ -84,45 +137,32 @@ export function Events({ search }: { search: EventSearch }) {
             onChange={(e) => setDraft({ ...draft, q: e.target.value })}
           />
         </div>
-        <input
+        <Input
           aria-label="Source address"
           placeholder="Source IP"
           className={`${inputClass} mono w-40`}
           value={draft.src_ip ?? ""}
           onChange={(e) => setDraft({ ...draft, src_ip: e.target.value.trim() })}
         />
-        <input
+        <Input
           aria-label="User"
           placeholder="User"
           className={`${inputClass} w-28`}
           value={draft.user ?? ""}
           onChange={(e) => setDraft({ ...draft, user: e.target.value.trim() })}
         />
-        <select
-          aria-label="Kind"
-          className={inputClass}
+        <Choice
+          label="Kind"
           value={search.kind ?? ""}
-          onChange={(e) => apply({ ...draft, kind: e.target.value })}
-        >
-          <option value="">Any kind</option>
-          {KINDS.map((k) => (
-            <option key={k} value={k}>
-              {k}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Time range"
-          className={inputClass}
+          onChange={(v) => apply({ ...draft, kind: v })}
+          options={[{ value: "", label: "Any kind" }, ...KINDS.map((k) => ({ value: k, label: k }))]}
+        />
+        <Choice
+          label="Time range"
           value={since}
-          onChange={(e) => apply({ ...draft, since: e.target.value })}
-        >
-          {RANGES.map((r) => (
-            <option key={r} value={r}>
-              last {r}
-            </option>
-          ))}
-        </select>
+          onChange={(v) => apply({ ...draft, since: v })}
+          options={RANGES.map((r) => ({ value: r, label: `last ${r}` }))}
+        />
         <Button type="submit" variant="primary">
           Search
         </Button>
@@ -138,13 +178,21 @@ export function Events({ search }: { search: EventSearch }) {
       </Panel>
 
       <Panel className="min-h-64 flex-1" bodyClassName="flex flex-col">
-        <div className="grid shrink-0 grid-cols-[9.5rem_11rem_10rem_6rem_1fr] gap-2 border-b border-line px-3 py-1.5 text-[11px] font-medium tracking-wide text-muted uppercase">
-          <span>Time</span>
-          <span>Kind</span>
-          <span>Source</span>
-          <span>User</span>
-          <span>Raw line</span>
-        </div>
+        {table.getHeaderGroups().map((group) => (
+          <div
+            key={group.id}
+            className={cn(
+              GRID,
+              "shrink-0 border-b border-border px-3 py-1.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase",
+            )}
+          >
+            {group.headers.map((header) => (
+              <span key={header.id}>
+                <table.FlexRender header={header} />
+              </span>
+            ))}
+          </div>
+        ))}
         {q.error ? (
           <ErrorNote error={q.error} />
         ) : q.isLoading ? (
@@ -155,7 +203,8 @@ export function Events({ search }: { search: EventSearch }) {
           <div ref={parent} className="min-h-0 flex-1 overflow-auto">
             <div style={{ height: virt.getTotalSize(), position: "relative" }}>
               {items.map((v) => {
-                const e = rows[v.index];
+                const row = tableRows[v.index];
+                const e = row?.original;
                 return (
                   <div
                     key={v.key}
@@ -164,39 +213,28 @@ export function Events({ search }: { search: EventSearch }) {
                     className="absolute top-0 left-0 w-full"
                     style={{ transform: `translateY(${v.start}px)` }}
                   >
-                    {e ? (
+                    {row && e ? (
                       <div
                         className={cn(
-                          "cursor-pointer border-b border-line/40 px-3 py-1 text-[12px] hover:bg-raised/60",
-                          openId === e.id && "bg-raised",
+                          "cursor-pointer border-b border-border/40 px-3 py-1 text-[12px] hover:bg-muted/60",
+                          openId === e.id && "bg-muted",
                         )}
                         onClick={() => setOpenId(openId === e.id ? undefined : e.id)}
                       >
-                        <div className="grid grid-cols-[9.5rem_11rem_10rem_6rem_1fr] items-baseline gap-2">
-                          <time className="tnum mono text-faint" title={fullTime(e.time)}>
-                            {e.time.slice(5, 10)} {clockTime(e.time)}
-                          </time>
-                          <span className="mono inline-flex items-center gap-1.5 truncate">
+                        <div className={cn(GRID, "items-baseline")}>
+                          {row.getAllCells().map((cell) => (
                             <span
-                              className="size-1.5 shrink-0 rounded-full"
-                              style={{ background: kindColor(e.kind) }}
-                            />
-                            {e.kind}
-                          </span>
-                          <span className="truncate">
-                            {e.src_ip ? <IpChip addr={e.src_ip} /> : <span className="text-faint">—</span>}
-                          </span>
-                          <span className="mono truncate">
-                            {e.user || <span className="text-faint">—</span>}
-                          </span>
-                          <span
-                            className={cn(
-                              "mono text-muted",
-                              openId === e.id ? "break-all whitespace-pre-wrap" : "truncate",
-                            )}
-                          >
-                            {e.raw}
-                          </span>
+                              key={cell.id}
+                              className={cn(
+                                "min-w-0",
+                                cell.column.id === "raw" && openId === e.id
+                                  ? "break-all whitespace-pre-wrap"
+                                  : "truncate",
+                              )}
+                            >
+                              <table.FlexRender cell={cell} />
+                            </span>
+                          ))}
                         </div>
                         {openId === e.id && (
                           <dl className="mono mt-1.5 grid grid-cols-[9.5rem_1fr] gap-x-2 gap-y-0.5 pb-1 text-[11px]">

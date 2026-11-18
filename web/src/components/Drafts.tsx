@@ -1,11 +1,13 @@
 import { useMutation } from "@tanstack/react-query";
 import { Check, FlaskConical, TriangleAlert, X } from "lucide-react";
 import { useState } from "react";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { api } from "../api/client";
 import { useCreateDraft, useDecideDraft, useDraft } from "../api/queries";
 import type { RuleDraft, SimResult } from "../api/types";
 import { formatDuration, ipFromKey, shortDate, splitBy } from "../lib/format";
-import { Badge, Button, cn, ErrorNote, IpChip, Panel, TimeAgo } from "./ui";
+import { Badge, Button, cn, ErrorNote, IpChip, inputClass, Panel, TimeAgo } from "./kit";
 
 const verdictText: Record<string, string> = {
   auto: "block automatically",
@@ -14,9 +16,9 @@ const verdictText: Record<string, string> = {
   dryrun: "record only",
 };
 const verdictTone: Record<string, string> = {
-  auto: "text-bad",
+  auto: "text-destructive",
   ask: "text-warn",
-  deny: "text-muted",
+  deny: "text-muted-foreground",
   dryrun: "text-sev-low",
 };
 
@@ -35,7 +37,7 @@ export function Simulation({ result }: { result: SimResult }) {
         <SimStat
           label="Blocked automatically"
           value={result.would_block}
-          tone={result.would_block > 0 ? "text-bad" : undefined}
+          tone={result.would_block > 0 ? "text-destructive" : undefined}
         />
         <SimStat
           label="Asked for approval"
@@ -76,8 +78,8 @@ export function Simulation({ result }: { result: SimResult }) {
       )}
       {result.outcomes.length > 0 && (
         <table className="w-full text-left">
-          <thead className="text-[11px] text-muted">
-            <tr className="border-b border-line">
+          <thead className="text-[11px] text-muted-foreground">
+            <tr className="border-b border-border">
               <th className="py-1 pr-2 font-medium">Address</th>
               <th className="py-1 pr-2 font-medium">When</th>
               <th className="py-1 pr-2 font-medium">Policy would</th>
@@ -86,7 +88,7 @@ export function Simulation({ result }: { result: SimResult }) {
           </thead>
           <tbody>
             {result.outcomes.map((o) => (
-              <tr key={`${o.target}-${o.time}`} className="border-b border-line/50 last:border-0">
+              <tr key={`${o.target}-${o.time}`} className="border-b border-border/50 last:border-0">
                 <td className="py-0.5 pr-2">
                   <IpChip addr={o.target} />
                 </td>
@@ -107,7 +109,7 @@ export function Simulation({ result }: { result: SimResult }) {
             return (
               <span
                 key={k.key}
-                className="inline-flex items-center gap-1 rounded border border-line px-1.5 py-0.5"
+                className="inline-flex items-center gap-1 rounded border border-border px-1.5 py-0.5"
               >
                 {ip ? <IpChip addr={ip} /> : <span className="mono">{k.key}</span>}
                 <span className="tnum text-faint">×{k.fires}</span>
@@ -122,8 +124,8 @@ export function Simulation({ result }: { result: SimResult }) {
 
 function SimStat({ label, value, sub, tone }: { label: string; value: number; sub?: string; tone?: string }) {
   return (
-    <div className="rounded-md border border-line bg-bg px-2 py-1.5">
-      <div className="text-[10px] tracking-wide text-muted uppercase">{label}</div>
+    <div className="rounded-md border border-border bg-background px-2 py-1.5">
+      <div className="text-[10px] tracking-wide text-muted-foreground uppercase">{label}</div>
       <div className={cn("tnum text-lg leading-tight font-semibold", tone, value === 0 && "text-faint")}>
         {value}
       </div>
@@ -152,7 +154,7 @@ export function DraftCard({ draft, compact }: { draft: RuleDraft; compact?: bool
   const autoBlocks = draft.result.would_block > 0 || draft.result.proposes === "block_ip";
   return (
     <article
-      className={cn("rounded-lg border bg-panel px-3.5 py-3", pending ? "border-warn/40" : "border-line")}
+      className={cn("rounded-lg border bg-card px-3.5 py-3", pending ? "border-warn/40" : "border-border")}
       data-testid="draft-card"
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -160,21 +162,21 @@ export function DraftCard({ draft, compact }: { draft: RuleDraft; compact?: bool
         <span className="mono">{draft.rule_id}</span>
         <Badge
           className={
-            pending ? "border-warn/40 bg-warn/10 text-warn" : "border-line-strong bg-raised text-muted"
+            pending ? "border-warn/40 bg-warn/10 text-warn" : "border-input bg-muted text-muted-foreground"
           }
         >
           {pending ? "awaiting review" : draft.status}
         </Badge>
-        <span className="text-[12px] text-muted">
+        <span className="text-[12px] text-muted-foreground">
           by {byLabel[byKind] ?? byKind}
           {byName && <span className="mono"> {byName}</span>}
         </span>
         <TimeAgo time={draft.created} className="ml-auto text-[11px]" />
       </div>
       {draft.rationale && (
-        <p className="mt-2 break-words whitespace-pre-wrap text-muted">{draft.rationale}</p>
+        <p className="mt-2 break-words whitespace-pre-wrap text-muted-foreground">{draft.rationale}</p>
       )}
-      <pre className="mt-2 overflow-auto rounded-md border border-line bg-bg p-2 text-[11.5px] leading-relaxed">
+      <pre className="mt-2 overflow-auto rounded-md border border-border bg-background p-2 text-[11.5px] leading-relaxed">
         {draft.yaml}
       </pre>
       {!compact && (
@@ -183,7 +185,7 @@ export function DraftCard({ draft, compact }: { draft: RuleDraft; compact?: bool
         </div>
       )}
       {compact && (
-        <p className="mt-2 text-[12px] text-muted">
+        <p className="mt-2 text-[12px] text-muted-foreground">
           Simulation: would have fired {draft.result.fires} times for {draft.result.distinct_keys} sources;{" "}
           {draft.result.would_block} blocked automatically, {draft.result.would_ask} asked,{" "}
           {draft.result.would_deny} refused.
@@ -192,9 +194,9 @@ export function DraftCard({ draft, compact }: { draft: RuleDraft; compact?: bool
       {pending && (
         <>
           {autoBlocks && (
-            <p className="mt-2 text-[12px] text-muted">
+            <p className="mt-2 text-[12px] text-muted-foreground">
               Once approved this is an ordinary rule: under your policy it can block addresses{" "}
-              <strong className="text-fg">without asking</strong>.
+              <strong className="text-foreground">without asking</strong>.
             </p>
           )}
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
@@ -228,7 +230,7 @@ export function DraftCard({ draft, compact }: { draft: RuleDraft; compact?: bool
         </div>
       )}
       {decide.error && (
-        <div role="alert" className="mt-2 text-[12px] text-bad">
+        <div role="alert" className="mt-2 text-[12px] text-destructive">
           {decide.error.message}
         </div>
       )}
@@ -239,8 +241,10 @@ export function DraftCard({ draft, compact }: { draft: RuleDraft; compact?: bool
 export function DraftById({ id }: { id: string }) {
   const q = useDraft(id);
   if (q.error)
-    return <div className="text-[12px] text-bad">Could not load the rule draft: {q.error.message}</div>;
-  if (!q.data) return <div className="h-24 animate-pulse rounded-lg bg-raised/50" />;
+    return (
+      <div className="text-[12px] text-destructive">Could not load the rule draft: {q.error.message}</div>
+    );
+  if (!q.data) return <div className="h-24 animate-pulse rounded-lg bg-muted/50" />;
   return <DraftCard draft={q.data} compact />;
 }
 
@@ -262,11 +266,11 @@ export function DraftEditor() {
   const create = useCreateDraft();
   return (
     <Panel title="Try a new rule" bodyClassName="space-y-2 p-3">
-      <p className="text-[12px] text-muted">
+      <p className="text-[12px] text-muted-foreground">
         Write one threshold rule and replay the stored events through it to see what it would have caught.
         Nothing is loaded until a draft is approved.
       </p>
-      <textarea
+      <Textarea
         aria-label="Rule YAML"
         spellCheck={false}
         rows={9}
@@ -275,14 +279,14 @@ export function DraftEditor() {
           setText(e.target.value);
           sim.reset();
         }}
-        className="mono w-full resize-y rounded-md border border-line-strong bg-bg p-2 text-[12px] leading-relaxed focus:border-accent focus:outline-none"
+        className="mono min-h-0 w-full resize-y bg-background p-2 text-[12px] leading-relaxed shadow-none md:text-[12px] dark:bg-background"
       />
-      <input
+      <Input
         aria-label="Why this rule"
         placeholder="Why this rule (shown on the review card)"
         value={why}
         onChange={(e) => setWhy(e.target.value)}
-        className="h-8 w-full rounded-md border border-line-strong bg-bg px-2 text-[13px] placeholder:text-faint focus:border-accent focus:outline-none"
+        className={cn(inputClass, "w-full")}
       />
       <div className="flex flex-wrap items-center gap-2">
         <Button busy={sim.isPending} onClick={() => sim.mutate({ yaml: text })}>

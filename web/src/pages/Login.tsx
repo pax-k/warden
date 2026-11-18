@@ -1,7 +1,8 @@
 import { ShieldCheck } from "lucide-react";
 import { type FormEvent, useState } from "react";
+import { Input } from "@/components/ui/input";
 import { api } from "../api/client";
-import { Button, inputClass } from "../components/ui";
+import { Button, inputClass } from "../components/kit";
 
 export function Login({ onDone }: { onDone: () => void }) {
   const [token, setToken] = useState("");
@@ -24,15 +25,15 @@ export function Login({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="flex h-full items-center justify-center p-6">
-      <form onSubmit={submit} className="w-full max-w-sm rounded-lg border border-line bg-panel p-6">
+      <form onSubmit={submit} className="w-full max-w-sm rounded-lg border border-border bg-card p-6">
         <div className="mb-4 flex items-center gap-2">
-          <ShieldCheck className="size-6 text-accent" />
+          <ShieldCheck className="size-6 text-primary" />
           <h1 className="text-lg font-semibold">warden</h1>
         </div>
-        <label htmlFor="token" className="mb-1 block text-muted">
+        <label htmlFor="token" className="mb-1 block text-muted-foreground">
           Login token
         </label>
-        <input
+        <Input
           id="token"
           type="password"
           autoComplete="current-password"
@@ -44,7 +45,7 @@ export function Login({ onDone }: { onDone: () => void }) {
           The value of <code>WARDEN_WEB_TOKEN</code> in the daemon's environment.
         </p>
         {error && (
-          <div role="alert" className="mt-3 text-bad">
+          <div role="alert" className="mt-3 text-destructive">
             {error}
           </div>
         )}

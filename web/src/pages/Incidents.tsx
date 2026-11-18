@@ -1,85 +1,123 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useCallback } from "react";
 import { api } from "../api/client";
 import { useActions, useIncident, useIncidents } from "../api/queries";
 import { type Event, type Incident, SEVERITIES, type Severity } from "../api/types";
 import { ActionCard } from "../components/ActionCard";
 import { useAsk } from "../components/chat-context";
+import { columnHelper, DataTable } from "../components/DataTable";
 import {
   Button,
+  Choice,
   cn,
   Empty,
   ErrorNote,
   Field,
   IpChip,
-  inputClass,
   PageHeader,
   Panel,
   SeverityBadge,
   Spinner,
   StatusBadge,
   TimeAgo,
-} from "../components/ui";
-import { clockTime, fullTime, ipFromKey } from "../lib/format";
+} from "../components/kit";
+import { clockTime, fullTime, ipFromKey, severityRank } from "../lib/format";
 
 export interface IncidentSearch {
   state?: string;
   min_severity?: Severity;
 }
 
-function isTyping(e: KeyboardEvent) {
-  const el = e.target as HTMLElement | null;
-  return !!el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
-}
+const col = columnHelper<Incident>();
+const incidentColumns = [
+  col.accessor((inc) => severityRank[inc.severity], {
+    id: "severity",
+    header: "Severity",
+    sortFn: "basic",
+    cell: (c) => <SeverityBadge severity={c.row.original.severity} />,
+  }),
+  col.accessor("key", {
+    header: "Source",
+    sortFn: "alphanumeric",
+    cell: (c) => {
+      const ip = ipFromKey(c.getValue());
+      return ip ? <IpChip addr={ip} /> : <span className="mono">{c.getValue()}</span>;
+    },
+  }),
+  col.accessor(ruleSummary, {
+    id: "rules",
+    header: "Rules",
+    enableSorting: false,
+    meta: { className: "mono max-w-[26rem] truncate text-[12px] text-muted-foreground" },
+  }),
+  col.accessor((inc) => inc.assessment?.verdict ?? "", {
+    id: "verdict",
+    header: "Verdict",
+    sortFn: "alphanumeric",
+    cell: (c) => {
+      const a = c.row.original.assessment;
+      return a ? (
+        <span className="text-[12px]">
+          {a.verdict} <span className="tnum text-faint">{Math.round(a.confidence * 100)}%</span>
+        </span>
+      ) : (
+        <span className="text-faint">—</span>
+      );
+    },
+  }),
+  col.accessor("state", {
+    header: "State",
+    sortFn: "alphanumeric",
+    cell: (c) => <StatusBadge status={c.getValue()} />,
+  }),
+  col.accessor("updated", {
+    header: "Updated",
+    sortFn: "alphanumeric",
+    meta: { align: "right" },
+    cell: (c) => <TimeAgo time={c.getValue()} />,
+  }),
+];
+
+const NO_INCIDENTS: Incident[] = [];
 
 export function Incidents({ search }: { search: IncidentSearch }) {
   const navigate = useNavigate();
   const q = useIncidents({ state: search.state, min_severity: search.min_severity, limit: 200 });
-  const [cursor, setCursor] = useState(0);
-  const list = q.data ?? [];
+  const list = q.data ?? NO_INCIDENTS;
   const setSearch = (patch: IncidentSearch) =>
     navigate({ to: "/incidents", search: { ...search, ...patch }, replace: true });
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e) || e.metaKey || e.ctrlKey) return;
-      if (e.key === "j") setCursor((c) => Math.min(c + 1, Math.max(0, list.length - 1)));
-      if (e.key === "k") setCursor((c) => Math.max(c - 1, 0));
-      if (e.key === "Enter" && list[cursor])
-        navigate({ to: "/incidents/$id", params: { id: list[cursor].id } });
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [list, cursor, navigate]);
+  const open = useCallback(
+    (inc: Incident) => navigate({ to: "/incidents/$id", params: { id: inc.id } }),
+    [navigate],
+  );
 
   return (
     <div className="mx-auto max-w-[1300px]">
-      <PageHeader title="Incidents" sub="Signals correlated by source. j / k to move, Enter to open.">
-        <select
-          aria-label="State"
-          className={inputClass}
+      <PageHeader
+        title="Incidents"
+        sub="Signals correlated by source. Click a column to sort; j / k to move, Enter to open."
+      >
+        <Choice
+          label="State"
           value={search.state ?? ""}
-          onChange={(e) => setSearch({ state: e.target.value || undefined })}
-        >
-          <option value="">Any state</option>
-          <option value="open">Open</option>
-          <option value="actioned">Actioned</option>
-          <option value="closed">Closed</option>
-        </select>
-        <select
-          aria-label="Minimum severity"
-          className={inputClass}
+          onChange={(v) => setSearch({ state: v || undefined })}
+          options={[
+            { value: "", label: "Any state" },
+            { value: "open", label: "Open" },
+            { value: "actioned", label: "Actioned" },
+            { value: "closed", label: "Closed" },
+          ]}
+        />
+        <Choice
+          label="Minimum severity"
           value={search.min_severity ?? ""}
-          onChange={(e) => setSearch({ min_severity: (e.target.value || undefined) as Severity | undefined })}
-        >
-          <option value="">Any severity</option>
-          {SEVERITIES.slice(1).map((s) => (
-            <option key={s} value={s}>
-              {s} and above
-            </option>
-          ))}
-        </select>
+          onChange={(v) => setSearch({ min_severity: (v || undefined) as Severity | undefined })}
+          options={[
+            { value: "", label: "Any severity" },
+            ...SEVERITIES.slice(1).map((x) => ({ value: x, label: `${x} and above` })),
+          ]}
+        />
       </PageHeader>
       <Panel>
         {q.error ? (
@@ -89,23 +127,7 @@ export function Incidents({ search }: { search: IncidentSearch }) {
         ) : list.length === 0 ? (
           <Empty title="No incidents match">Incidents open when a detection rule fires.</Empty>
         ) : (
-          <table className="w-full text-left">
-            <thead className="text-[11px] tracking-wide text-muted uppercase">
-              <tr className="border-b border-line">
-                <th className="px-3 py-2 font-medium">Severity</th>
-                <th className="px-3 py-2 font-medium">Source</th>
-                <th className="px-3 py-2 font-medium">Rules</th>
-                <th className="px-3 py-2 font-medium">Verdict</th>
-                <th className="px-3 py-2 font-medium">State</th>
-                <th className="px-3 py-2 text-right font-medium">Updated</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((inc, i) => (
-                <IncidentRow key={inc.id} inc={inc} selected={i === cursor} onHover={() => setCursor(i)} />
-              ))}
-            </tbody>
-          </table>
+          <DataTable data={list} columns={incidentColumns} getRowId={(inc) => inc.id} onOpen={open} />
         )}
       </Panel>
     </div>
@@ -116,43 +138,6 @@ function ruleSummary(inc: Incident): string {
   const counts = new Map<string, number>();
   for (const s of inc.signals ?? []) counts.set(s.rule_id, (counts.get(s.rule_id) ?? 0) + 1);
   return [...counts].map(([r, n]) => (n > 1 ? `${r} ×${n}` : r)).join(", ");
-}
-
-function IncidentRow({ inc, selected, onHover }: { inc: Incident; selected: boolean; onHover: () => void }) {
-  const navigate = useNavigate();
-  const ip = ipFromKey(inc.key);
-  return (
-    <tr
-      className={cn(
-        "cursor-pointer border-b border-line/60 last:border-0",
-        selected ? "bg-raised" : "hover:bg-raised/60",
-      )}
-      onMouseEnter={onHover}
-      onClick={() => navigate({ to: "/incidents/$id", params: { id: inc.id } })}
-    >
-      <td className="px-3 py-1.5">
-        <SeverityBadge severity={inc.severity} />
-      </td>
-      <td className="px-3 py-1.5">{ip ? <IpChip addr={ip} /> : <span className="mono">{inc.key}</span>}</td>
-      <td className="mono max-w-[26rem] truncate px-3 py-1.5 text-[12px] text-muted">{ruleSummary(inc)}</td>
-      <td className="px-3 py-1.5 text-[12px]">
-        {inc.assessment ? (
-          <span>
-            {inc.assessment.verdict}{" "}
-            <span className="tnum text-faint">{Math.round(inc.assessment.confidence * 100)}%</span>
-          </span>
-        ) : (
-          <span className="text-faint">—</span>
-        )}
-      </td>
-      <td className="px-3 py-1.5">
-        <StatusBadge status={inc.state} />
-      </td>
-      <td className="px-3 py-1.5 text-right">
-        <TimeAgo time={inc.updated} />
-      </td>
-    </tr>
-  );
 }
 
 export function IncidentDetail({ id }: { id: string }) {
@@ -190,7 +175,7 @@ export function IncidentDetail({ id }: { id: string }) {
         }
         sub={
           <span>
-            <Link to="/incidents" className="text-accent hover:underline">
+            <Link to="/incidents" className="text-primary hover:underline">
               Incidents
             </Link>{" "}
             / <span className="mono text-[12px]">{inc.id}</span>
@@ -218,7 +203,7 @@ export function IncidentDetail({ id }: { id: string }) {
               {(inc.signals ?? []).map((s) => (
                 <li
                   key={s.id}
-                  className="grid grid-cols-[4.5rem_1fr] gap-2 border-b border-line/60 px-3 py-2 last:border-0"
+                  className="grid grid-cols-[4.5rem_1fr] gap-2 border-b border-border/60 px-3 py-2 last:border-0"
                 >
                   <time className="tnum mono text-[12px] text-faint" title={fullTime(s.time)}>
                     {clockTime(s.time)}
@@ -226,12 +211,12 @@ export function IncidentDetail({ id }: { id: string }) {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <SeverityBadge severity={s.severity} />
-                      <Link to="/rules" className="mono font-medium hover:text-accent">
+                      <Link to="/rules" className="mono font-medium hover:text-primary">
                         {s.rule_id}
                       </Link>
                       <span className="tnum text-[11px] text-faint">{s.event_ids?.length ?? 0} events</span>
                     </div>
-                    <div className="mt-0.5 break-words text-muted">{s.summary}</div>
+                    <div className="mt-0.5 break-words text-muted-foreground">{s.summary}</div>
                   </div>
                 </li>
               ))}
@@ -252,10 +237,10 @@ export function IncidentDetail({ id }: { id: string }) {
           <Panel title="Summary">
             <dl>
               <Field label="Opened">
-                <TimeAgo time={inc.opened} className="text-fg" />
+                <TimeAgo time={inc.opened} className="text-foreground" />
               </Field>
               <Field label="Last signal">
-                <TimeAgo time={inc.updated} className="text-fg" />
+                <TimeAgo time={inc.updated} className="text-foreground" />
               </Field>
               <Field label="Correlation key">
                 <span className="mono">{inc.key}</span>
@@ -267,13 +252,15 @@ export function IncidentDetail({ id }: { id: string }) {
               <div className="space-y-1.5 p-3">
                 <div className="flex items-center gap-2">
                   <span className="font-semibold capitalize">{inc.assessment.verdict}</span>
-                  <span className="tnum text-muted">
+                  <span className="tnum text-muted-foreground">
                     {Math.round(inc.assessment.confidence * 100)}% confidence
                   </span>
                   <span className="mono ml-auto text-[11px] text-faint">{inc.assessment.by}</span>
                 </div>
                 {/* Model-written text: rendered as plain text, never as markup. */}
-                <p className="break-words whitespace-pre-wrap text-muted">{inc.assessment.summary}</p>
+                <p className="break-words whitespace-pre-wrap text-muted-foreground">
+                  {inc.assessment.summary}
+                </p>
               </div>
             ) : (
               <Empty title="Not assessed">
@@ -304,15 +291,15 @@ export function EventLines({ events, cited }: { events: Event[]; cited?: Set<str
         <li
           key={e.id}
           className={cn(
-            "grid grid-cols-[8.5rem_10rem_1fr] gap-2 border-b border-line/40 px-3 py-1 text-[12px]",
-            cited?.has(e.id) && "bg-accent/5",
+            "grid grid-cols-[8.5rem_10rem_1fr] gap-2 border-b border-border/40 px-3 py-1 text-[12px]",
+            cited?.has(e.id) && "bg-primary/5",
           )}
         >
           <time className="tnum mono text-faint" title={fullTime(e.time)}>
             {e.time.slice(5, 10)} {clockTime(e.time)}
           </time>
           <span className="mono truncate">{e.kind}</span>
-          <span className="mono break-all whitespace-pre-wrap text-muted">{e.raw}</span>
+          <span className="mono break-all whitespace-pre-wrap text-muted-foreground">{e.raw}</span>
         </li>
       ))}
     </ul>

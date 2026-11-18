@@ -1,6 +1,6 @@
 import { useConfig, useStatus } from "../api/queries";
 import type { ModuleView } from "../api/types";
-import { ErrorNote, Field, PageHeader, Panel, Spinner } from "../components/ui";
+import { ErrorNote, Field, PageHeader, Panel, Spinner } from "../components/kit";
 import { compactNumber, formatDuration } from "../lib/format";
 
 export function System() {
@@ -74,7 +74,7 @@ export function System() {
                   <li key={i} className="mono text-[12px]">
                     {r.kind || "*"} by {r.by || "*"}
                     {r.max_ttl ? ` ≤ ${formatDuration(r.max_ttl)}` : ""} →{" "}
-                    <span className="text-fg">{r.decide}</span>
+                    <span className="text-foreground">{r.decide}</span>
                   </li>
                 ))}
                 {c.policy.rules.length === 0 && <li className="text-faint">none</li>}
@@ -108,8 +108,8 @@ export function System() {
           <table className="w-full">
             <tbody>
               {counters.map(([k, v]) => (
-                <tr key={k} className="border-b border-line/50 last:border-0">
-                  <td className="mono px-3 py-1 text-[12px] break-all text-muted">{k}</td>
+                <tr key={k} className="border-b border-border/50 last:border-0">
+                  <td className="mono px-3 py-1 text-[12px] break-all text-muted-foreground">{k}</td>
                   <td className="tnum px-3 py-1 text-right">{v}</td>
                 </tr>
               ))}
@@ -131,7 +131,7 @@ function Mods({ label, items }: { label: string; items: ModuleView[] }) {
           {items.map((m) => (
             <li key={m.name} className="mono text-[12px]">
               {m.module}
-              {m.name !== m.module && <span className="text-muted"> ({m.name})</span>}
+              {m.name !== m.module && <span className="text-muted-foreground"> ({m.name})</span>}
               {m.tag && <span className="text-faint"> tag={m.tag}</span>}
             </li>
           ))}

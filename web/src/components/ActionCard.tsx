@@ -3,7 +3,7 @@ import { Check, Clock, X } from "lucide-react";
 import { useApprove, useNow, useReject, useStatus } from "../api/queries";
 import type { ActionRow } from "../api/types";
 import { countdown, formatDuration, splitBy } from "../lib/format";
-import { Button, cn, IpChip, StatusBadge, TimeAgo } from "./ui";
+import { Button, cn, IpChip, StatusBadge, TimeAgo } from "./kit";
 
 const byLabel: Record<string, string> = {
   rule: "Rule",
@@ -30,8 +30,8 @@ export function ActionCard({ action, compact }: { action: ActionRow; compact?: b
   return (
     <article
       className={cn(
-        "rounded-lg border bg-panel",
-        pending ? "border-warn/40" : "border-line",
+        "rounded-lg border bg-card",
+        pending ? "border-warn/40" : "border-border",
         compact ? "px-3 py-2" : "px-3.5 py-3",
       )}
       data-testid="action-card"
@@ -43,39 +43,39 @@ export function ActionCard({ action, compact }: { action: ActionRow; compact?: b
         ) : (
           <span className="mono">{action.target}</span>
         )}
-        <span className="text-muted">for</span>
+        <span className="text-muted-foreground">for</span>
         <span className="tnum font-medium">{formatDuration(action.ttl)}</span>
         <StatusBadge status={action.status} />
         <TimeAgo time={action.created} className="ml-auto text-[11px]" />
       </div>
 
       <dl className="mt-2 grid grid-cols-[5.5rem_1fr] gap-x-2 gap-y-0.5 text-[12px]">
-        <dt className="text-muted">Proposed by</dt>
+        <dt className="text-muted-foreground">Proposed by</dt>
         <dd>
           {byLabel[byKind] ?? byKind}
-          {byName && <span className="mono text-muted"> {byName}</span>}
+          {byName && <span className="mono text-muted-foreground"> {byName}</span>}
         </dd>
-        <dt className="text-muted">Reason</dt>
+        <dt className="text-muted-foreground">Reason</dt>
         <dd className="break-words whitespace-pre-wrap">{action.reason || "—"}</dd>
-        <dt className="text-muted">Policy</dt>
-        <dd className="break-words text-muted">{action.decision || "—"}</dd>
+        <dt className="text-muted-foreground">Policy</dt>
+        <dd className="break-words text-muted-foreground">{action.decision || "—"}</dd>
         {action.receipt && action.status === "applied" && (
           <>
-            <dt className="text-muted">Expires</dt>
+            <dt className="text-muted-foreground">Expires</dt>
             <dd className="tnum inline-flex items-center gap-1">
-              <Clock className="size-3 text-muted" />
+              <Clock className="size-3 text-muted-foreground" />
               {countdown(action.receipt.expires, now)}
             </dd>
           </>
         )}
         {action.incident_id && (
           <>
-            <dt className="text-muted">Incident</dt>
+            <dt className="text-muted-foreground">Incident</dt>
             <dd>
               <Link
                 to="/incidents/$id"
                 params={{ id: action.incident_id }}
-                className="mono text-[11px] text-accent hover:underline"
+                className="mono text-[11px] text-primary hover:underline"
               >
                 {action.incident_id}
               </Link>
@@ -104,14 +104,14 @@ export function ActionCard({ action, compact }: { action: ActionRow; compact?: b
             Reject
           </Button>
           {dry && (
-            <span className="text-[11px] text-muted">
+            <span className="text-[11px] text-muted-foreground">
               Policy is in dry-run mode: approving records the decision without blocking.
             </span>
           )}
         </div>
       )}
       {err && (
-        <div role="alert" className="mt-2 text-[12px] text-bad">
+        <div role="alert" className="mt-2 text-[12px] text-destructive">
           {err.message}
         </div>
       )}

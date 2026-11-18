@@ -43,6 +43,7 @@ audit), `warden modules`, `warden check`.
 
 ```bash
 make dev          # dashboard over replayed sample logs on http://127.0.0.1:9478
+make dev-live     # a real daemon tailing generated attack traffic, so everything updates live
 make dev-claude   # same, with the real chat agent (reads ANTHROPIC_API_KEY from .env)
 ```
 
@@ -63,6 +64,7 @@ make smoke    # enforcer + daemon end to end with real nftables bans, in a conta
 make cross    # static linux/amd64 + linux/arm64 binaries
 make build-ui # binary with the dashboard embedded (needs Node + pnpm)
 make web-check && (cd web && pnpm e2e)   # frontend lint, types, unit and browser tests
+make gen-types # regenerate the dashboard's TypeScript types after changing API structs
 ```
 
 Layout: `pkg/model` + `pkg/module` are the stable plugin API; `internal/*` is the

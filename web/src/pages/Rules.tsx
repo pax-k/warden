@@ -11,7 +11,7 @@ import {
   SeverityBadge,
   Spinner,
   TimeAgo,
-} from "../components/ui";
+} from "../components/kit";
 import { compactNumber } from "../lib/format";
 
 export function Rules() {
@@ -49,19 +49,19 @@ export function Rules() {
             {rules.map((r) => {
               const isOpen = open === r.id;
               return (
-                <li key={r.id} className="border-b border-line/60 last:border-0">
+                <li key={r.id} className="border-b border-border/60 last:border-0">
                   <button
                     type="button"
-                    className="grid w-full cursor-pointer grid-cols-[5rem_minmax(0,1fr)_8rem_3rem_6rem] items-center gap-3 px-3 py-2 text-left hover:bg-raised/60"
+                    className="grid w-full cursor-pointer grid-cols-[5rem_minmax(0,1fr)_8rem_3rem_6rem] items-center gap-3 px-3 py-2 text-left hover:bg-muted/60"
                     aria-expanded={isOpen}
                     onClick={() => setOpen(isOpen ? undefined : r.id)}
                   >
                     <SeverityBadge severity={r.severity} />
                     <span className="min-w-0">
                       <span className="mono font-medium">{r.id}</span>
-                      <span className="block truncate text-[12px] text-muted">{r.summary}</span>
+                      <span className="block truncate text-[12px] text-muted-foreground">{r.summary}</span>
                     </span>
-                    <span className="h-1.5 rounded-full bg-raised" aria-hidden>
+                    <span className="h-1.5 rounded-full bg-muted" aria-hidden>
                       <span
                         className="block h-full rounded-full bg-[#3987e5]"
                         style={{ width: `${(r.hits / max) * 100}%` }}
@@ -80,13 +80,13 @@ export function Rules() {
                   </button>
                   {isOpen && (
                     <div className="space-y-2 px-3 pb-3 text-[12px]">
-                      {r.description && <p className="text-muted">{r.description}</p>}
-                      <p className="text-muted">
-                        Detector <span className="mono text-fg">{r.detector}</span>
+                      {r.description && <p className="text-muted-foreground">{r.description}</p>}
+                      <p className="text-muted-foreground">
+                        Detector <span className="mono text-foreground">{r.detector}</span>
                         {r.proposes ? (
                           <>
-                            ; proposes <span className="mono text-fg">{r.proposes}</span> when it fires
-                            (policy decides whether that happens).
+                            ; proposes <span className="mono text-foreground">{r.proposes}</span> when it
+                            fires (policy decides whether that happens).
                           </>
                         ) : (
                           "; alerts only."
@@ -94,7 +94,7 @@ export function Rules() {
                       </p>
                       {approvedByRule.has(r.id) && (
                         <div className="flex items-center gap-2">
-                          <span className="text-muted">Loaded from an approved draft.</span>
+                          <span className="text-muted-foreground">Loaded from an approved draft.</span>
                           <Button
                             size="sm"
                             busy={decide.isPending}
@@ -105,7 +105,7 @@ export function Rules() {
                         </div>
                       )}
                       {r.yaml && (
-                        <pre className="overflow-auto rounded-md border border-line bg-bg p-2 text-[11.5px] leading-relaxed">
+                        <pre className="overflow-auto rounded-md border border-border bg-background p-2 text-[11.5px] leading-relaxed">
                           {r.yaml}
                         </pre>
                       )}

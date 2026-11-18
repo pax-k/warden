@@ -83,6 +83,11 @@ drafts, so treat it like an SSH key. To publish the dashboard behind a
 TLS-terminating reverse proxy instead, set `web.allow_remote: true` and list
 the proxy's host name under `web.hosts`.
 
+To show where source addresses are, point `web.geoip_db` at a MaxMind-format
+database (GeoLite2 or DB-IP Lite, both free). A Country database adds country
+codes; a City database also enables the map. warden only reads the file and
+makes no requests of its own, so keeping it up to date is up to you.
+
 To enable the chat agent, add `ANTHROPIC_API_KEY=…` to `warden.env` and:
 
 ```yaml

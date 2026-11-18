@@ -2,7 +2,7 @@ import { Bell, BellOff, Eye, Trash2 } from "lucide-react";
 import { useDeleteWatch, usePatchWatch, useWatches } from "../api/queries";
 import type { Watch } from "../api/types";
 import { formatDuration, splitBy } from "../lib/format";
-import { Button, cn, Empty, Panel, Spinner, TimeAgo } from "./ui";
+import { Button, cn, Empty, Panel, Spinner, TimeAgo } from "./kit";
 
 function summarize(w: Watch): string {
   const parts = [
@@ -22,7 +22,7 @@ export function WatchRow({ watch }: { watch: Watch }) {
   const [byKind] = splitBy(watch.by);
   return (
     <li
-      className={cn("border-b border-line/60 px-3 py-2 last:border-0", !watch.enabled && "opacity-60")}
+      className={cn("border-b border-border/60 px-3 py-2 last:border-0", !watch.enabled && "opacity-60")}
       data-testid="watch-row"
     >
       <div className="flex items-center gap-2">
@@ -30,7 +30,7 @@ export function WatchRow({ watch }: { watch: Watch }) {
         <span className="min-w-0 flex-1 truncate font-medium" title={watch.name}>
           {watch.name}
         </span>
-        <span className={cn("tnum text-[12px]", over ? "font-semibold text-warn" : "text-muted")}>
+        <span className={cn("tnum text-[12px]", over ? "font-semibold text-warn" : "text-muted-foreground")}>
           {watch.current} / {watch.threshold}
         </span>
         <Button
@@ -44,7 +44,7 @@ export function WatchRow({ watch }: { watch: Watch }) {
           }
           onClick={() => patch.mutate({ id: watch.id, notify: !watch.notify })}
         >
-          {watch.notify ? <Bell className="size-3.5 text-accent" /> : <BellOff className="size-3.5" />}
+          {watch.notify ? <Bell className="size-3.5 text-primary" /> : <BellOff className="size-3.5" />}
         </Button>
         <Button
           size="sm"
@@ -62,7 +62,7 @@ export function WatchRow({ watch }: { watch: Watch }) {
           <Trash2 className="size-3.5" />
         </Button>
       </div>
-      <div className="mt-1 h-1 rounded-full bg-raised" aria-hidden>
+      <div className="mt-1 h-1 rounded-full bg-muted" aria-hidden>
         <div
           className={cn("h-full rounded-full", over ? "bg-warn" : "bg-[#3987e5]")}
           style={{ width: `${pct}%` }}
@@ -106,10 +106,10 @@ export function WatchesPanel() {
 export function WatchById({ id }: { id: string }) {
   const q = useWatches();
   const w = q.data?.find((x) => x.id === id);
-  if (q.isLoading) return <div className="h-14 animate-pulse rounded-lg bg-raised/50" />;
+  if (q.isLoading) return <div className="h-14 animate-pulse rounded-lg bg-muted/50" />;
   if (!w) return <Empty title="Watch deleted" />;
   return (
-    <ul className="rounded-lg border border-line bg-panel">
+    <ul className="rounded-lg border border-border bg-card">
       <WatchRow watch={w} />
     </ul>
   );

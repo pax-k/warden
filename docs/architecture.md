@@ -133,6 +133,10 @@ browser ──HTTP (loopback, session cookie)──▶ internal/web ──▶ co
 - **Same API, two transports.** The unix socket serves the control API to
   `warden ctl` under file permissions; the web listener serves the same handler
   behind login, Host and Origin checks.
+- **Types.** The dashboard's TypeScript types are generated from the Go structs
+  the API serializes (`tygo.yaml`, `make gen-types`); CI fails when they drift.
+- **GeoIP.** `internal/geo` optionally reads a local MaxMind-format database to
+  place source addresses on a map. It is display-only and offline.
 - **Chat.** `internal/chat` owns the loop: which tools exist, input validation,
   the per-message cap on proposals, the turn limit and the daily token budget.
   History is stored append-only as the provider returned it and replayed

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ShieldCheck } from "lucide-react";
 import { api } from "../api/client";
-import { useHistogram, useIp, useNow, useUnban } from "../api/queries";
+import { useGeo, useHistogram, useIp, useNow, useUnban } from "../api/queries";
 import { ActionCard } from "../components/ActionCard";
 import { useAsk } from "../components/chat-context";
 import { EventChart } from "../components/EventChart";
@@ -17,7 +17,7 @@ import {
   Stat,
   StatusBadge,
   TimeAgo,
-} from "../components/ui";
+} from "../components/kit";
 import { compactNumber, countdown, relativeTime } from "../lib/format";
 import { EventLines } from "./Incidents";
 
@@ -31,6 +31,8 @@ export function Ip({ addr }: { addr: string }) {
   const unban = useUnban();
   const now = useNow();
   const ask = useAsk();
+  const geo = useGeo([addr]).data?.results[addr];
+  const place = geo ? [geo.city, geo.country_name ?? geo.country].filter(Boolean).join(", ") : "";
   const d = q.data;
   if (q.error) return <ErrorNote error={q.error} />;
   if (!d) return <Spinner />;
@@ -38,20 +40,25 @@ export function Ip({ addr }: { addr: string }) {
   return (
     <div className="mx-auto flex max-w-[1300px] flex-col gap-3">
       <PageHeader
-        title={<span className="mono">{d.addr}</span>}
+        title={
+          <span className="flex items-baseline gap-2">
+            <span className="mono">{d.addr}</span>
+            {place && <span className="text-[13px] font-normal text-muted-foreground">{place}</span>}
+          </span>
+        }
         sub={
           d.protected ? (
             <span className="inline-flex items-center gap-1 text-ok">
               <ShieldCheck className="size-3.5" /> In never_touch: warden will never block this address.
             </span>
           ) : d.ban ? (
-            <span className="text-bad">Blocked, {countdown(d.ban.expires, now)} left.</span>
+            <span className="text-destructive">Blocked, {countdown(d.ban.expires, now)} left.</span>
           ) : (
             "Not blocked."
           )
         }
       >
-        <Link to="/events" search={{ src_ip: d.addr }} className="text-[12px] text-accent hover:underline">
+        <Link to="/events" search={{ src_ip: d.addr }} className="text-[12px] text-primary hover:underline">
           search its events
         </Link>
         {ask && (
@@ -116,13 +123,13 @@ export function Ip({ addr }: { addr: string }) {
                 {d.incidents.map((inc) => (
                   <li
                     key={inc.id}
-                    className="flex items-center gap-2 border-b border-line/60 px-3 py-1.5 last:border-0"
+                    className="flex items-center gap-2 border-b border-border/60 px-3 py-1.5 last:border-0"
                   >
                     <SeverityBadge severity={inc.severity} />
                     <Link
                       to="/incidents/$id"
                       params={{ id: inc.id }}
-                      className="mono min-w-0 flex-1 truncate text-[12px] hover:text-accent"
+                      className="mono min-w-0 flex-1 truncate text-[12px] hover:text-primary"
                     >
                       {[...new Set((inc.signals ?? []).map((s) => s.rule_id))].join(", ")}
                     </Link>

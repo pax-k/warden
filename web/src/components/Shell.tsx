@@ -1,5 +1,4 @@
 import { Link, Outlet, useNavigate } from "@tanstack/react-router";
-import { Command } from "cmdk";
 import {
   Activity,
   Ban,
@@ -14,11 +13,20 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import {
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandShortcut,
+} from "@/components/ui/command";
 import { api } from "../api/client";
 import { useDrafts, useStatus } from "../api/queries";
 import { useStream } from "../api/stream";
 import { compactNumber } from "../lib/format";
-import { cn, Kbd } from "./ui";
+import { cn, Kbd } from "./kit";
 
 interface NavItem {
   to: string;
@@ -108,7 +116,7 @@ export function Shell({
       )}
       {s?.replay && (
         <div
-          className="flex h-7 shrink-0 items-center justify-center border-b border-line bg-raised text-[12px] text-muted"
+          className="flex h-7 shrink-0 items-center justify-center border-b border-border bg-muted text-[12px] text-muted-foreground"
           role="status"
         >
           Replayed data. Times are relative to {new Date(s.now).toLocaleString()}.
@@ -116,11 +124,11 @@ export function Shell({
       )}
       <div className="flex min-h-0 flex-1">
         <nav
-          className="flex w-[13.5rem] shrink-0 flex-col border-r border-line bg-panel"
+          className="flex w-[13.5rem] shrink-0 flex-col border-r border-border bg-card"
           aria-label="Sections"
         >
-          <div className="flex h-11 items-center gap-2 border-b border-line px-3">
-            <ShieldCheck className="size-4.5 text-accent" />
+          <div className="flex h-11 items-center gap-2 border-b border-border px-3">
+            <ShieldCheck className="size-4.5 text-primary" />
             <span className="font-semibold tracking-tight">warden</span>
             <span className="mono ml-auto truncate text-[11px] text-faint" title={s?.host}>
               {s?.host}
@@ -132,8 +140,8 @@ export function Shell({
                 <Link
                   to={n.to}
                   activeOptions={{ exact: n.to === "/" }}
-                  className="group flex h-8 items-center gap-2 rounded-md px-2 text-muted hover:bg-raised hover:text-fg"
-                  activeProps={{ className: "!bg-raised !text-fg" }}
+                  className="group flex h-8 items-center gap-2 rounded-md px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  activeProps={{ className: "!bg-muted !text-foreground" }}
                 >
                   <n.icon className="size-4" />
                   <span>{n.label}</span>
@@ -157,12 +165,12 @@ export function Shell({
               </li>
             ))}
           </ul>
-          <div className="space-y-1 border-t border-line p-2 text-[11px] text-faint">
+          <div className="space-y-1 border-t border-border p-2 text-[11px] text-faint">
             {chat && (
               <button
                 type="button"
                 onClick={chat.toggle}
-                className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-muted hover:bg-raised hover:text-fg"
+                className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 <MessageSquare className="size-3.5" /> Ask warden
                 <span className="ml-auto flex gap-0.5">
@@ -174,7 +182,7 @@ export function Shell({
             <button
               type="button"
               onClick={() => setPalette(true)}
-              className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-muted hover:bg-raised hover:text-fg"
+              className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               Go to…
               <span className="ml-auto flex gap-0.5">
@@ -185,7 +193,7 @@ export function Shell({
             <button
               type="button"
               onClick={logout}
-              className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-muted hover:bg-raised hover:text-fg"
+              className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               <LogOut className="size-3.5" /> Sign out
             </button>
@@ -193,13 +201,15 @@ export function Shell({
         </nav>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-11 shrink-0 items-center gap-4 border-b border-line px-4 text-[12px]">
+          <header className="flex h-11 shrink-0 items-center gap-4 border-b border-border px-4 text-[12px]">
             <span
               className="inline-flex items-center gap-1.5"
               title={stream.connected ? "Live updates connected" : "Reconnecting to live updates"}
             >
-              <span className={cn("size-2 rounded-full", stream.connected ? "pulse-dot bg-ok" : "bg-bad")} />
-              <span className={stream.connected ? "text-muted" : "text-bad"}>
+              <span
+                className={cn("size-2 rounded-full", stream.connected ? "pulse-dot bg-ok" : "bg-destructive")}
+              />
+              <span className={stream.connected ? "text-muted-foreground" : "text-destructive"}>
                 {stream.connected ? "live" : "offline"}
               </span>
             </span>
@@ -270,71 +280,52 @@ function Palette({
   };
   const term = q.trim();
   const looksLikeIp = IP_RE.test(term) && (term.includes(".") || term.includes(":"));
-  const itemClass =
-    "flex h-8 cursor-pointer items-center gap-2 rounded px-2 text-fg data-[selected=true]:bg-raised";
   return (
-    <Command.Dialog
+    <CommandDialog
       open={open}
       onOpenChange={setOpen}
-      label="Go to"
-      className="fixed top-[18%] left-1/2 z-50 w-[min(34rem,92vw)] -translate-x-1/2 overflow-hidden rounded-lg border border-line-strong bg-panel shadow-2xl"
-      overlayClassName="fixed inset-0 z-40 bg-black/50"
+      title="Go to"
+      description="Jump to a section or an address"
+      showCloseButton={false}
     >
-      <Command.Input
-        value={q}
-        onValueChange={setQ}
-        placeholder="Go to a section, or type an IP address…"
-        className="h-11 w-full border-b border-line bg-transparent px-3 text-[14px] outline-none placeholder:text-faint"
-      />
-      <Command.List className="max-h-80 overflow-auto p-1.5">
-        <Command.Empty className="p-3 text-muted">Nothing matches.</Command.Empty>
+      <CommandInput value={q} onValueChange={setQ} placeholder="Go to a section, or type an IP address…" />
+      <CommandList>
+        <CommandEmpty>Nothing matches.</CommandEmpty>
         {looksLikeIp && (
-          <Command.Group>
-            <Command.Item
+          <CommandGroup heading="Address">
+            <CommandItem
               forceMount
               value={`ip ${term}`}
-              className={itemClass}
               onSelect={() => go(() => navigate({ to: "/ips/$addr", params: { addr: term } }))}
             >
-              Open address <span className="mono text-accent">{term}</span>
-            </Command.Item>
-            <Command.Item
+              Open address <span className="mono text-primary">{term}</span>
+            </CommandItem>
+            <CommandItem
               forceMount
               value={`events ${term}`}
-              className={itemClass}
               onSelect={() => go(() => navigate({ to: "/events", search: { src_ip: term } }))}
             >
-              Events from <span className="mono text-accent">{term}</span>
-            </Command.Item>
-          </Command.Group>
+              Events from <span className="mono text-primary">{term}</span>
+            </CommandItem>
+          </CommandGroup>
         )}
-        <Command.Group
-          heading="Sections"
-          className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:text-faint"
-        >
+        <CommandGroup heading="Sections">
           {NAV.map((n) => (
-            <Command.Item
-              key={n.to}
-              value={n.label}
-              className={itemClass}
-              onSelect={() => go(() => navigate({ to: n.to }))}
-            >
-              <n.icon className="size-4 text-muted" />
+            <CommandItem key={n.to} value={n.label} onSelect={() => go(() => navigate({ to: n.to }))}>
+              <n.icon />
               {n.label}
-              <span className="ml-auto flex gap-0.5">
-                <Kbd>g</Kbd>
-                <Kbd>{n.key}</Kbd>
-              </span>
-            </Command.Item>
+              <CommandShortcut>g {n.key}</CommandShortcut>
+            </CommandItem>
           ))}
           {toggleChat && (
-            <Command.Item value="Ask warden chat" className={itemClass} onSelect={() => go(toggleChat)}>
-              <MessageSquare className="size-4 text-muted" />
+            <CommandItem value="Ask warden chat" onSelect={() => go(toggleChat)}>
+              <MessageSquare />
               Ask warden
-            </Command.Item>
+              <CommandShortcut>⌘J</CommandShortcut>
+            </CommandItem>
           )}
-        </Command.Group>
-      </Command.List>
-    </Command.Dialog>
+        </CommandGroup>
+      </CommandList>
+    </CommandDialog>
   );
 }

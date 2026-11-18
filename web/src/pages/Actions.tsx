@@ -1,21 +1,22 @@
 import { useEffect, useState } from "react";
 import { useActions, useApprove, useBans, useNow, useReject, useUnban } from "../api/queries";
-import type { ActionStatus } from "../api/types";
+import type { ActionRow, ActionStatus } from "../api/types";
 import { ActionCard } from "../components/ActionCard";
+import { columnHelper, DataTable } from "../components/DataTable";
 import {
   Button,
+  Choice,
   cn,
   Empty,
   ErrorNote,
   IpChip,
-  inputClass,
   Kbd,
   PageHeader,
   Panel,
   Spinner,
   StatusBadge,
   TimeAgo,
-} from "../components/ui";
+} from "../components/kit";
 import { countdown, formatDuration } from "../lib/format";
 
 const STATUSES: ActionStatus[] = [
@@ -27,6 +28,48 @@ const STATUSES: ActionStatus[] = [
   "expired",
   "failed",
   "pending",
+];
+
+const col = columnHelper<ActionRow>();
+const historyColumns = [
+  col.accessor("status", {
+    header: "Status",
+    sortFn: "alphanumeric",
+    cell: (c) => <StatusBadge status={c.getValue()} />,
+  }),
+  col.accessor("target", {
+    header: "Target",
+    sortFn: "alphanumeric",
+    cell: (c) =>
+      c.row.original.kind === "block_ip" ? (
+        <IpChip addr={c.getValue()} />
+      ) : (
+        <span className="mono">{c.getValue()}</span>
+      ),
+  }),
+  col.accessor("ttl", {
+    header: "TTL",
+    sortFn: "basic",
+    meta: { className: "tnum" },
+    cell: (c) => formatDuration(c.getValue()),
+  }),
+  col.accessor("by", {
+    header: "By",
+    sortFn: "alphanumeric",
+    meta: { className: "mono text-[12px] text-muted-foreground" },
+  }),
+  col.accessor("decision", {
+    header: "Why policy decided this",
+    enableSorting: false,
+    meta: { className: "max-w-[28rem] truncate text-[12px] text-muted-foreground" },
+    cell: (c) => <span title={c.getValue()}>{c.getValue()}</span>,
+  }),
+  col.accessor("created", {
+    header: "When",
+    sortFn: "alphanumeric",
+    meta: { align: "right" },
+    cell: (c) => <TimeAgo time={c.getValue()} />,
+  }),
 ];
 
 export function Actions() {
@@ -83,7 +126,7 @@ export function Actions() {
                 key={a.id}
                 className={cn(
                   "rounded-lg",
-                  i === Math.min(cursor, queue.length - 1) && "ring-1 ring-accent/60",
+                  i === Math.min(cursor, queue.length - 1) && "ring-1 ring-primary/60",
                 )}
                 onMouseEnter={() => setCursor(i)}
               >
@@ -101,10 +144,13 @@ export function Actions() {
               {bans.data.map((b) => (
                 <li
                   key={b.action_id}
-                  className="flex items-center gap-2 border-b border-line/60 px-3 py-1.5 last:border-0"
+                  className="flex items-center gap-2 border-b border-border/60 px-3 py-1.5 last:border-0"
                 >
                   <IpChip addr={b.target} />
-                  <span className="tnum ml-auto text-[12px] text-muted" title={`expires ${b.expires}`}>
+                  <span
+                    className="tnum ml-auto text-[12px] text-muted-foreground"
+                    title={`expires ${b.expires}`}
+                  >
                     {countdown(b.expires, now)} left
                   </span>
                   <Button
@@ -129,63 +175,19 @@ export function Actions() {
       <Panel
         title="Decision history"
         actions={
-          <select
-            aria-label="Status"
-            className={`${inputClass} h-6 text-[12px]`}
+          <Choice
+            label="Status"
+            className="h-6 text-[12px]"
             value={status}
-            onChange={(e) => setStatus(e.target.value)}
-          >
-            <option value="">All statuses</option>
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
+            onChange={setStatus}
+            options={[{ value: "", label: "All statuses" }, ...STATUSES.map((x) => ({ value: x, label: x }))]}
+          />
         }
       >
         {history.isLoading ? (
           <Spinner />
         ) : history.data?.length ? (
-          <table className="w-full text-left">
-            <thead className="text-[11px] tracking-wide text-muted uppercase">
-              <tr className="border-b border-line">
-                <th className="px-3 py-2 font-medium">Status</th>
-                <th className="px-3 py-2 font-medium">Target</th>
-                <th className="px-3 py-2 font-medium">TTL</th>
-                <th className="px-3 py-2 font-medium">By</th>
-                <th className="px-3 py-2 font-medium">Why policy decided this</th>
-                <th className="px-3 py-2 text-right font-medium">When</th>
-              </tr>
-            </thead>
-            <tbody>
-              {history.data.map((a) => (
-                <tr key={a.id} className="border-b border-line/60 last:border-0">
-                  <td className="px-3 py-1.5">
-                    <StatusBadge status={a.status} />
-                  </td>
-                  <td className="px-3 py-1.5">
-                    {a.kind === "block_ip" ? (
-                      <IpChip addr={a.target} />
-                    ) : (
-                      <span className="mono">{a.target}</span>
-                    )}
-                  </td>
-                  <td className="tnum px-3 py-1.5">{formatDuration(a.ttl)}</td>
-                  <td className="mono px-3 py-1.5 text-[12px] text-muted">{a.by}</td>
-                  <td
-                    className="max-w-[28rem] truncate px-3 py-1.5 text-[12px] text-muted"
-                    title={a.decision}
-                  >
-                    {a.decision}
-                  </td>
-                  <td className="px-3 py-1.5 text-right">
-                    <TimeAgo time={a.created} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <DataTable data={history.data} columns={historyColumns} getRowId={(a) => a.id} />
         ) : (
           <Empty title="No decisions yet" />
         )}

@@ -101,3 +101,14 @@ export const usePatchWatch = () =>
   );
 export const useDeleteWatch = () => useInvalidating(api.deleteWatch, ["watches"]);
 export const useCreateWatch = () => useInvalidating(api.createWatch, ["watches"]);
+
+/** GeoIP details for some addresses; `enabled` is false when no database is configured. */
+export const useGeo = (ips: string[]) => {
+  const key = [...ips].sort().join(",");
+  return useQuery({
+    queryKey: ["geo", key],
+    queryFn: () => api.geo(key ? key.split(",") : []),
+    staleTime: 10 * 60_000,
+    placeholderData: keepPreviousData,
+  });
+};

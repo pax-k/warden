@@ -31,7 +31,7 @@ test("approve a pending proposal", async ({ page }) => {
   await card.getByRole("button", { name: /Approve/ }).click();
   // The proposal leaves the queue and the address shows up as banned.
   await expect(page.getByTestId("action-card").filter({ hasText: "pending" }).filter({ hasText: target })).toHaveCount(0);
-  await expect(page.locator("section", { hasText: "Active bans" }).getByRole("link", { name: target })).toBeVisible();
+  await expect(page.getByRole("region", { name: /Active bans/ }).getByRole("link", { name: target })).toBeVisible();
 });
 
 test("incident detail and address page", async ({ page }) => {
@@ -109,7 +109,7 @@ test("a drafted rule is simulated, reviewed and loaded", async ({ page }) => {
 test("simulate a hand-written rule without saving it", async ({ page }) => {
   await login(page);
   await page.goto("/rules");
-  const editor = page.locator("section", { hasText: "Try a new rule" });
+  const editor = page.getByRole("region", { name: "Try a new rule" });
   await editor.getByLabel("Rule YAML").fill("id: bad id\nmatch: {kind: auth.fail}\ngroup_by: src_ip\ncount: 2\nwindow: 5m\n");
   await editor.getByRole("button", { name: "Simulate" }).click();
   await expect(editor.getByRole("alert")).toContainText("lowercase");
@@ -131,4 +131,38 @@ test("a watch created from chat shows on the live page with notifications off", 
   await expect(row).toContainText("/ 5");
   const bell = row.getByRole("button", { pressed: false }).first();
   await expect(bell).toHaveAttribute("title", /Notifications off/);
+});
+
+test("the map places sources and marks blocked ones", async ({ page }) => {
+  await login(page);
+  const map = page.getByRole("img", { name: /Map of \d+ source addresses/ });
+  await expect(map).toBeVisible();
+  // The replayed SSH brute-forcer is blocked; the demo GeoIP database puts it in São Paulo.
+  await expect(map.getByRole("button", { name: /São Paulo.*blocked/ })).toBeVisible();
+  await map.getByRole("button", { name: /Singapore/ }).click();
+  await expect(page).toHaveURL(/\/ips\/198\.51\.100\.99$/);
+  await expect(page.getByText("Singapore, Singapore")).toBeVisible();
+});
+
+test("incident table sorts by column", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "Incidents", exact: true }).click();
+  const header = page.getByRole("columnheader", { name: "Source" });
+  await header.getByRole("button").click();
+  await expect(header).toHaveAttribute("aria-sort", "ascending");
+  const first = page.getByRole("row").nth(1);
+  await expect(first).toContainText("10.0.0.5");
+  await header.getByRole("button").click();
+  await expect(header).toHaveAttribute("aria-sort", "descending");
+  await expect(page.getByRole("row").nth(1)).not.toContainText("10.0.0.5");
+});
+
+test("stop cancels a chat answer on the server", async ({ page, request }) => {
+  await login(page);
+  // Nothing is running, so the endpoint reports that rather than failing.
+  const conv = await (await page.request.post("/api/v1/chat/conversations")).json();
+  const resp = await page.request.post(`/api/v1/chat/conversations/${conv.id}/cancel`);
+  expect(resp.status()).toBe(200);
+  expect(await resp.json()).toEqual({ cancelled: false });
+  expect((await request.post(`/api/v1/chat/conversations/${conv.id}/cancel`)).status()).toBe(401);
 });

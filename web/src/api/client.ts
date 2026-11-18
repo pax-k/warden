@@ -5,6 +5,7 @@ import type {
   ConfigView,
   EventsPage,
   Findings,
+  GeoInfo,
   Histogram,
   Incident,
   IpSummary,
@@ -114,6 +115,11 @@ export const api = {
     request<SimResult>("POST", "/v1/drafts/simulate", undefined, body),
   decideDraft: (id: string, verb: "approve" | "reject" | "retire") =>
     request<RuleDraft>("POST", `/v1/drafts/${encodeURIComponent(id)}/${verb}`),
+
+  geo: (ips: string[]) =>
+    get<{ enabled: boolean; database?: string; results: Record<string, GeoInfo> }>("/v1/geo", {
+      ips: ips.join(","),
+    }),
 
   watches: () => get<Watch[]>("/v1/watches"),
   createWatch: (body: {

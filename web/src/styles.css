@@ -6,16 +6,32 @@
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
 
-  --color-bg: #0a0d12;
-  --color-panel: #10151c;
-  --color-raised: #161d27;
-  --color-line: #222b38;
-  --color-line-strong: #344154;
-  --color-fg: #e6ebf2;
-  --color-muted: #8b98ab;
+  /* shadcn/ui tokens (dark only). */
+  --color-background: #0a0d12;
+  --color-foreground: #e6ebf2;
+  --color-card: #10151c;
+  --color-card-foreground: #e6ebf2;
+  --color-popover: #161d27;
+  --color-popover-foreground: #e6ebf2;
+  --color-primary: #4ade80;
+  --color-primary-foreground: #052e16;
+  --color-secondary: #161d27;
+  --color-secondary-foreground: #e6ebf2;
+  --color-muted: #161d27;
+  --color-muted-foreground: #8b98ab;
+  --color-accent: #1d2633;
+  --color-accent-foreground: #e6ebf2;
+  --color-destructive: #f43f5e;
+  --color-border: #222b38;
+  --color-input: #344154;
+  --color-ring: #4ade80;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+
+  /* warden's own. */
   --color-faint: #5d6a7d;
-  --color-accent: #4ade80;
-  --color-accent-dim: #14532d;
 
   --color-sev-info: #64748b;
   --color-sev-low: #38bdf8;
@@ -25,7 +41,14 @@
 
   --color-ok: #4ade80;
   --color-warn: #facc15;
-  --color-bad: #f43f5e;
+}
+
+/* shadcn/ui expects every border and focus ring to default to the theme. */
+@layer base {
+  * {
+    border-color: var(--color-border);
+    outline-color: color-mix(in srgb, var(--color-ring) 50%, transparent);
+  }
 }
 
 html,
@@ -35,8 +58,8 @@ body,
 }
 
 body {
-  background: var(--color-bg);
-  color: var(--color-fg);
+  background: var(--color-background);
+  color: var(--color-foreground);
   font-family: var(--font-sans);
   font-size: 13px;
   line-height: 1.45;
@@ -57,18 +80,18 @@ pre {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--color-line-strong) transparent;
+  scrollbar-color: var(--color-input) transparent;
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-primary);
   outline-offset: 1px;
   border-radius: 3px;
 }
 
 @keyframes row-in {
   from {
-    background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+    background: color-mix(in srgb, var(--color-primary) 18%, transparent);
   }
   to {
     background: transparent;

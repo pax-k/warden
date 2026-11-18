@@ -4,8 +4,8 @@ import { api, setUnauthorizedHandler } from "./api/client";
 import { StreamProvider } from "./api/stream";
 import { useChat } from "./components/Chat";
 import { AskContext } from "./components/chat-context";
+import { Spinner } from "./components/kit";
 import { Shell } from "./components/Shell";
-import { Spinner } from "./components/ui";
 import { Login } from "./pages/Login";
 
 /** Root layout: decides between the login screen and the app shell. */

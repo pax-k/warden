@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import {
   useActions,
   useBans,
+  useGeo,
   useHistogram,
   useIncidents,
   useNow,
@@ -29,7 +30,8 @@ import {
   Stat,
   StatusBadge,
   TimeAgo,
-} from "../components/ui";
+} from "../components/kit";
+import { SourcesMap } from "../components/SourcesMap";
 import { WatchesPanel } from "../components/Watches";
 import { clockTime, compactNumber, countdown, ipFromKey } from "../lib/format";
 
@@ -57,7 +59,7 @@ export function Live() {
             : `What happened in the last ${range}.`
         }
       >
-        <div className="flex rounded-md border border-line-strong" role="group" aria-label="Time range">
+        <div className="flex rounded-md border border-input" role="group" aria-label="Time range">
           {RANGES.map((r) => (
             <button
               key={r}
@@ -66,7 +68,7 @@ export function Live() {
               aria-pressed={r === range}
               className={cn(
                 "tnum h-7 cursor-pointer px-2.5 text-[12px] first:rounded-l-md last:rounded-r-md",
-                r === range ? "bg-raised text-fg" : "text-muted hover:text-fg",
+                r === range ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground",
               )}
             >
               {r}
@@ -104,11 +106,13 @@ export function Live() {
         {hist.error ? <ErrorNote error={hist.error} /> : <EventChart data={hist.data} />}
       </Panel>
 
+      <SourcesMap range={range} />
+
       {(pending.data?.length ?? 0) > 0 && (
         <Panel
           title="Needs your decision"
           actions={
-            <Link to="/actions" className="text-[12px] text-accent hover:underline">
+            <Link to="/actions" className="text-[12px] text-primary hover:underline">
               all approvals
             </Link>
           }
@@ -129,7 +133,7 @@ export function Live() {
           <Panel
             title="Recent incidents"
             actions={
-              <Link to="/incidents" className="text-[12px] text-accent hover:underline">
+              <Link to="/incidents" className="text-[12px] text-primary hover:underline">
                 all
               </Link>
             }
@@ -141,13 +145,13 @@ export function Live() {
                 {incidents.data.slice(0, 6).map((inc) => (
                   <li
                     key={inc.id}
-                    className="flex items-center gap-2 border-b border-line/60 px-3 py-1.5 last:border-0"
+                    className="flex items-center gap-2 border-b border-border/60 px-3 py-1.5 last:border-0"
                   >
                     <SeverityBadge severity={inc.severity} />
                     <Link
                       to="/incidents/$id"
                       params={{ id: inc.id }}
-                      className="mono min-w-0 flex-1 truncate hover:text-accent"
+                      className="mono min-w-0 flex-1 truncate hover:text-primary"
                     >
                       {ipFromKey(inc.key) ?? inc.key}
                     </Link>
@@ -219,7 +223,7 @@ function Feed() {
       actions={
         <>
           {paused && queued > 0 && (
-            <span className="tnum rounded-full bg-accent/15 px-2 text-[11px] font-medium text-accent">
+            <span className="tnum rounded-full bg-primary/15 px-2 text-[11px] font-medium text-primary">
               {queued} new
             </span>
           )}
@@ -227,7 +231,7 @@ function Feed() {
             {paused ? <Play className="size-3" /> : <Pause className="size-3" />}
             {paused ? "Resume" : "Pause"}
           </Button>
-          <Link to="/events" className="text-[12px] text-accent hover:underline">
+          <Link to="/events" className="text-[12px] text-primary hover:underline">
             search
           </Link>
         </>
@@ -241,7 +245,7 @@ function Feed() {
             <li
               key={e.id}
               className={cn(
-                "grid grid-cols-[4.5rem_10.5rem_9.5rem_1fr] items-baseline gap-2 border-b border-line/40 px-3 py-1 text-[12px]",
+                "grid grid-cols-[4.5rem_10.5rem_9.5rem_1fr] items-baseline gap-2 border-b border-border/40 px-3 py-1 text-[12px]",
                 fresh.has(e.id) && "row-in",
               )}
             >
@@ -255,7 +259,7 @@ function Feed() {
               <span className="truncate">
                 {e.src_ip ? <IpChip addr={e.src_ip} /> : <span className="text-faint">—</span>}
               </span>
-              <span className="mono truncate text-muted" title={e.raw}>
+              <span className="mono truncate text-muted-foreground" title={e.raw}>
                 {e.raw}
               </span>
             </li>
@@ -269,6 +273,7 @@ function Feed() {
 function TopSources({ range }: { range: string }) {
   const top = useTop({ since: range, limit: 8 });
   const max = Math.max(1, ...(top.data?.sources.map((s) => s.count) ?? [1]));
+  const geo = useGeo(top.data?.sources.map((s) => s.src_ip) ?? []);
   return (
     <Panel title={`Top sources (${range})`}>
       {top.isLoading ? (
@@ -277,8 +282,18 @@ function TopSources({ range }: { range: string }) {
         <ul className="py-1">
           {top.data.sources.map((s) => (
             <li key={s.src_ip} className="grid grid-cols-[10rem_1fr_3rem] items-center gap-2 px-3 py-1">
-              <IpChip addr={s.src_ip} className="truncate" />
-              <div className="h-1.5 rounded-full bg-raised" aria-hidden>
+              <span className="flex min-w-0 items-center gap-1">
+                <IpChip addr={s.src_ip} className="truncate" />
+                {geo.data?.results[s.src_ip]?.country && (
+                  <span
+                    className="mono text-[10px] text-faint"
+                    title={geo.data.results[s.src_ip]?.country_name}
+                  >
+                    {geo.data.results[s.src_ip]?.country}
+                  </span>
+                )}
+              </span>
+              <div className="h-1.5 rounded-full bg-muted" aria-hidden>
                 <div
                   className="h-full rounded-full bg-[#3987e5]"
                   style={{ width: `${(s.count / max) * 100}%` }}
@@ -304,7 +319,7 @@ function ActiveBans() {
     <Panel
       title={`Active bans (${list.length})`}
       actions={
-        <Link to="/actions" className="text-[12px] text-accent hover:underline">
+        <Link to="/actions" className="text-[12px] text-primary hover:underline">
           manage
         </Link>
       }
@@ -316,10 +331,10 @@ function ActiveBans() {
           {list.slice(0, 8).map((b) => (
             <li
               key={b.action_id}
-              className="flex items-center gap-2 border-b border-line/60 px-3 py-1.5 last:border-0"
+              className="flex items-center gap-2 border-b border-border/60 px-3 py-1.5 last:border-0"
             >
               <IpChip addr={b.target} />
-              <span className="tnum ml-auto text-[12px] text-muted" title={b.expires}>
+              <span className="tnum ml-auto text-[12px] text-muted-foreground" title={b.expires}>
                 {countdown(b.expires, now)}
               </span>
               <Button
