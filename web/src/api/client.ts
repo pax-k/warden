@@ -9,9 +9,12 @@ import type {
   Incident,
   IpSummary,
   Receipt,
+  RuleDraft,
   RuleStatus,
+  SimResult,
   Status,
   TopStats,
+  Watch,
 } from "./types";
 
 export class ApiError extends Error {
@@ -102,4 +105,25 @@ export const api = {
   runAudit: () => request<AuditResult>("POST", "/v1/audit"),
   rules: (since?: string) => get<RuleStatus[]>("/v1/rules", { since }),
   ip: (addr: string) => get<IpSummary>(`/v1/ips/${encodeURIComponent(addr)}`),
+
+  drafts: (status?: string) => get<RuleDraft[]>("/v1/drafts", { status }),
+  draft: (id: string) => get<RuleDraft>(`/v1/drafts/${encodeURIComponent(id)}`),
+  createDraft: (body: { yaml: string; rationale: string }) =>
+    request<RuleDraft>("POST", "/v1/drafts", undefined, body),
+  simulateDraft: (body: { yaml: string }) =>
+    request<SimResult>("POST", "/v1/drafts/simulate", undefined, body),
+  decideDraft: (id: string, verb: "approve" | "reject" | "retire") =>
+    request<RuleDraft>("POST", `/v1/drafts/${encodeURIComponent(id)}/${verb}`),
+
+  watches: () => get<Watch[]>("/v1/watches"),
+  createWatch: (body: {
+    name: string;
+    query: Watch["query"];
+    window: string;
+    threshold: number;
+    severity?: string;
+  }) => request<Watch>("POST", "/v1/watches", undefined, body),
+  patchWatch: (id: string, body: { enabled?: boolean; notify?: boolean }) =>
+    request<Watch>("PATCH", `/v1/watches/${encodeURIComponent(id)}`, undefined, body),
+  deleteWatch: (id: string) => request<unknown>("DELETE", `/v1/watches/${encodeURIComponent(id)}`),
 };

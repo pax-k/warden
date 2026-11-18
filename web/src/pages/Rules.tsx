@@ -1,10 +1,25 @@
 import { useState } from "react";
-import { useRules } from "../api/queries";
-import { cn, Empty, ErrorNote, PageHeader, Panel, SeverityBadge, Spinner, TimeAgo } from "../components/ui";
+import { useDecideDraft, useDrafts, useRules } from "../api/queries";
+import { DraftCard, DraftEditor } from "../components/Drafts";
+import {
+  Button,
+  cn,
+  Empty,
+  ErrorNote,
+  PageHeader,
+  Panel,
+  SeverityBadge,
+  Spinner,
+  TimeAgo,
+} from "../components/ui";
 import { compactNumber } from "../lib/format";
 
-export function Rules({ extra }: { extra?: React.ReactNode }) {
+export function Rules() {
   const q = useRules("7d");
+  const pending = useDrafts("draft");
+  const approved = useDrafts("approved");
+  const decide = useDecideDraft();
+  const approvedByRule = new Map((approved.data ?? []).map((d) => [d.rule_id, d.id]));
   const [open, setOpen] = useState<string>();
   const rules = [...(q.data ?? [])].sort((a, b) => b.hits - a.hits || a.id.localeCompare(b.id));
   const max = Math.max(1, ...rules.map((r) => r.hits));
@@ -15,7 +30,13 @@ export function Rules({ extra }: { extra?: React.ReactNode }) {
         title="Rules"
         sub="Deterministic detection rules and how often each fired in the last 7 days."
       />
-      {extra}
+      {(pending.data?.length ?? 0) > 0 && (
+        <Panel title={`Drafts awaiting review (${pending.data!.length})`} bodyClassName="space-y-2 p-2">
+          {pending.data!.map((d) => (
+            <DraftCard key={d.id} draft={d} />
+          ))}
+        </Panel>
+      )}
       <Panel title={`Loaded rules (${rules.length})`}>
         {q.error ? (
           <ErrorNote error={q.error} />
@@ -71,6 +92,18 @@ export function Rules({ extra }: { extra?: React.ReactNode }) {
                           "; alerts only."
                         )}
                       </p>
+                      {approvedByRule.has(r.id) && (
+                        <div className="flex items-center gap-2">
+                          <span className="text-muted">Loaded from an approved draft.</span>
+                          <Button
+                            size="sm"
+                            busy={decide.isPending}
+                            onClick={() => decide.mutate({ id: approvedByRule.get(r.id)!, verb: "retire" })}
+                          >
+                            Unload this rule
+                          </Button>
+                        </div>
+                      )}
                       {r.yaml && (
                         <pre className="overflow-auto rounded-md border border-line bg-bg p-2 text-[11.5px] leading-relaxed">
                           {r.yaml}
@@ -84,6 +117,7 @@ export function Rules({ extra }: { extra?: React.ReactNode }) {
           </ul>
         )}
       </Panel>
+      <DraftEditor />
     </div>
   );
 }

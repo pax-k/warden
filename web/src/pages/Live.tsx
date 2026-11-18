@@ -30,6 +30,7 @@ import {
   StatusBadge,
   TimeAgo,
 } from "../components/ui";
+import { WatchesPanel } from "../components/Watches";
 import { clockTime, compactNumber, countdown, ipFromKey } from "../lib/format";
 
 const RANGES = ["1h", "6h", "24h", "7d"] as const;
@@ -122,6 +123,7 @@ export function Live() {
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Feed />
         <div className="flex min-w-0 flex-col gap-3">
+          <WatchesPanel />
           <TopSources range={range} />
           <ActiveBans />
           <Panel

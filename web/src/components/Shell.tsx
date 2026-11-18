@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
-import { useStatus } from "../api/queries";
+import { useDrafts, useStatus } from "../api/queries";
 import { useStream } from "../api/stream";
 import { compactNumber } from "../lib/format";
 import { cn, Kbd } from "./ui";
@@ -58,6 +58,7 @@ export function Shell({
   const [palette, setPalette] = useState(false);
   const s = status.data;
   const pending = s?.counts.actions_pending ?? 0;
+  const drafts = useDrafts("draft").data?.length ?? 0;
   const dry = s?.mode === "dryrun";
 
   useEffect(() => {
@@ -136,6 +137,14 @@ export function Shell({
                 >
                   <n.icon className="size-4" />
                   <span>{n.label}</span>
+                  {n.to === "/rules" && drafts > 0 && (
+                    <span
+                      className="tnum ml-auto rounded-full bg-warn/20 px-1.5 text-[11px] font-semibold text-warn"
+                      title={`${drafts} rule drafts awaiting review`}
+                    >
+                      {drafts}
+                    </span>
+                  )}
                   {n.to === "/actions" && pending > 0 && (
                     <span
                       className="tnum ml-auto rounded-full bg-warn/20 px-1.5 text-[11px] font-semibold text-warn"

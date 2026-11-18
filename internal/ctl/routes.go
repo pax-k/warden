@@ -29,7 +29,7 @@ func writeJSON(w http.ResponseWriter, v any, err error) {
 			code = http.StatusNotFound
 		case errors.Is(err, core.ErrNotPending), errors.Is(err, core.ErrConflict):
 			code = http.StatusConflict
-		case errors.Is(err, ErrBadRequest):
+		case errors.Is(err, ErrBadRequest), errors.Is(err, core.ErrInvalid):
 			code = http.StatusBadRequest
 		case errors.Is(err, core.ErrUnavailable):
 			code = http.StatusServiceUnavailable
@@ -243,6 +243,62 @@ func registerExtra(mux *http.ServeMux, e *core.Engine) {
 			}
 		}
 		writeJSON(w, out, err)
+	})
+
+	mux.HandleFunc("GET /v1/watches", func(w http.ResponseWriter, r *http.Request) {
+		v, err := e.Watches(r.Context())
+		writeJSON(w, emptyIfNil(v), err)
+	})
+	mux.HandleFunc("POST /v1/watches", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Name      string           `json:"name"`
+			Query     store.WatchQuery `json:"query"`
+			Window    string           `json:"window"`
+			Threshold int              `json:"threshold"`
+			Severity  string           `json:"severity"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			badRequest(w, err)
+			return
+		}
+		window, err := parseDuration(in.Window)
+		if err != nil {
+			badRequest(w, err)
+			return
+		}
+		sev, ok := model.ParseSeverity(in.Severity)
+		if !ok {
+			sev = model.SevMedium
+		}
+		v, err := e.CreateWatch(r.Context(), store.Watch{Name: in.Name, Query: in.Query, Window: window, Threshold: in.Threshold, Severity: sev, By: "operator"})
+		writeJSON(w, v, err)
+	})
+	mux.HandleFunc("PATCH /v1/watches/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Enabled *bool `json:"enabled"`
+			Notify  *bool `json:"notify"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			badRequest(w, err)
+			return
+		}
+		cur, err := st.GetWatch(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeJSON(w, nil, err)
+			return
+		}
+		if in.Enabled != nil {
+			cur.Enabled = *in.Enabled
+		}
+		if in.Notify != nil {
+			cur.Notify = *in.Notify
+		}
+		v, err := e.SetWatchFlags(r.Context(), cur.ID, cur.Enabled, cur.Notify)
+		writeJSON(w, v, err)
+	})
+	mux.HandleFunc("DELETE /v1/watches/{id}", func(w http.ResponseWriter, r *http.Request) {
+		err := e.DeleteWatch(r.Context(), r.PathValue("id"))
+		writeJSON(w, map[string]bool{"deleted": err == nil}, err)
 	})
 
 	mux.HandleFunc("GET /v1/config", func(w http.ResponseWriter, r *http.Request) {

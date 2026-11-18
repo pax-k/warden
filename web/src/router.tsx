@@ -58,7 +58,7 @@ const postureRoute = createRoute({ getParentRoute: () => rootRoute, path: "/post
 const rulesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/rules",
-  component: () => <Rules />,
+  component: Rules,
 });
 const systemRoute = createRoute({ getParentRoute: () => rootRoute, path: "/system", component: System });
 

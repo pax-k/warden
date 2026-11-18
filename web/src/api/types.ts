@@ -240,3 +240,57 @@ export type Update =
       data: { run_id: string; findings: number; added: number; resolved: number };
     }
   | { type: "bans_changed" | "rules" | "lagged" | "watch"; time: string; data?: unknown };
+
+export interface SimOutcome {
+  target: string;
+  time: string;
+  verdict: "auto" | "ask" | "deny" | "dryrun";
+  ttl: number;
+  reason: string;
+}
+
+export interface SimResult {
+  since: string;
+  until: string;
+  events_scanned: number;
+  truncated?: boolean;
+  fires: number;
+  distinct_keys: number;
+  top_keys: { key: string; fires: number }[];
+  first_fire?: string;
+  last_fire?: string;
+  would_block: number;
+  would_ask: number;
+  would_deny: number;
+  outcomes: SimOutcome[];
+  policy_mode: string;
+  proposes?: string;
+}
+
+export interface RuleDraft {
+  id: string;
+  rule_id: string;
+  yaml: string;
+  rationale?: string;
+  by: string;
+  status: "draft" | "approved" | "rejected" | "retired";
+  result: SimResult;
+  created: string;
+  decided?: string;
+}
+
+export interface Watch {
+  id: string;
+  name: string;
+  query: { kind?: string; src_ip?: string; user?: string; text?: string };
+  window: number;
+  threshold: number;
+  severity: Severity;
+  notify: boolean;
+  enabled: boolean;
+  by: string;
+  created: string;
+  last_fired?: string;
+  last_count: number;
+  current: number;
+}

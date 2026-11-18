@@ -32,9 +32,9 @@ import (
 
 // scripted is a provider that plays back fixed turns and records what it was sent.
 type scripted struct {
-	mu    sync.Mutex
-	turns []module.ChatResponse
-	seen  []module.ChatRequest
+	mu      sync.Mutex
+	turns   []module.ChatResponse
+	seen    []module.ChatRequest
 	block   chan struct{} // if set, Turn waits on it (or ctx)
 	entered chan struct{} // if set, receives when Turn is entered
 }
@@ -439,6 +439,67 @@ func TestDisabledChat(t *testing.T) {
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusServiceUnavailable {
 			t.Fatalf("disabled chat POST = %d, want 503", resp.StatusCode)
+		}
+	})
+}
+
+// fakeDrafts and fakeWatches record what the chat tools hand over.
+type fakeDrafts struct{ got []string }
+
+func (f *fakeDrafts) Create(_ context.Context, yaml, rationale, by string) (store.RuleDraft, error) {
+	f.got = append(f.got, by+"|"+rationale+"|"+yaml)
+	return store.RuleDraft{ID: "D1", RuleID: "new-rule", Status: store.DraftPending, Result: json.RawMessage(`{"fires":2}`)}, nil
+}
+
+func TestDraftAndWatchToolsOnlyCreateRecords(t *testing.T) {
+	withEngine(t, nil, func(e *core.Engine) {
+		ctx := context.Background()
+		p := &scripted{turns: []module.ChatResponse{
+			{Stop: module.ChatStopToolUse, Calls: []module.ChatToolCall{
+				call("d1", "draft_rule", `{"yaml":"id: new-rule","rationale":"seen in logs"}`),
+				call("w1", "create_watch", `{"name":"deploy logins","user":"deploy","window_minutes":30,"threshold":1,"notify":true}`),
+				call("w2", "create_watch", `{"name":"deploy logins","user":"deploy","window_minutes":30,"threshold":1}`),
+				call("w3", "create_watch", `{"name":"everything","window_minutes":30,"threshold":1}`),
+			}},
+			{Stop: module.ChatStopEnd, Text: "done"},
+		}}
+		svc := chat.NewWith(e, p, "test", chatCfg(), nil)
+		fd := &fakeDrafts{}
+		svc.SetDrafts(fd)
+		svc.SetWatches(e)
+		conv, _ := svc.Create(ctx)
+		var evs []chat.Event
+		if err := svc.Send(ctx, conv.ID, "watch deploy and draft a rule", nil, collect(&evs)); err != nil {
+			t.Fatal(err)
+		}
+		if len(fd.got) != 1 || !strings.HasPrefix(fd.got[0], "chat:test|seen in logs|") {
+			t.Fatalf("draft handed over: %v", fd.got)
+		}
+		ws, _ := e.Watches(ctx)
+		if len(ws) != 1 || ws[0].By != "chat:test" || ws[0].Notify || ws[0].Query.User != "deploy" {
+			t.Fatalf("watches: %+v", ws)
+		}
+		res := map[string]module.ChatToolResult{}
+		for _, r := range p.seen[1].Messages[len(p.seen[1].Messages)-1].Results {
+			res[r.CallID] = r
+		}
+		if r := res["w1"]; !r.IsError || !strings.Contains(r.Content, "unknown field") {
+			t.Errorf("the model must not be able to switch notifications on: %+v", r)
+		}
+		if r := res["w3"]; !r.IsError || !strings.Contains(r.Content, "at least one") {
+			t.Errorf("a watch without a filter should be refused: %+v", r)
+		}
+		if !strings.Contains(res["d1"].Content, `"simulation":{"fires":2}`) || !strings.Contains(res["d1"].Content, "not active") {
+			t.Errorf("draft result should carry the simulation and say it is not active: %s", res["d1"].Content)
+		}
+		kinds := map[string]int{}
+		for _, ev := range evs {
+			if ev.Card != nil {
+				kinds[ev.Card.Type]++
+			}
+		}
+		if kinds["rule_draft"] != 1 || kinds["watch"] != 1 {
+			t.Errorf("cards: %v", kinds)
 		}
 	})
 }

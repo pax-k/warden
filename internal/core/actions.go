@@ -240,6 +240,7 @@ func (e *Engine) housekeeping(ctx context.Context) {
 			e.publish(UpdateIncident, cloneIncident(inc))
 		}
 		e.mu.Unlock()
+		e.evalWatches(ctx, now)
 		if now.Sub(lastPrune) > time.Hour {
 			if n, err := e.store.Prune(ctx, now.Add(-e.cfg.Pipeline.Retention)); err == nil && n > 0 {
 				e.log.Info("pruned events", "count", n)

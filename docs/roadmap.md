@@ -1,7 +1,7 @@
 # Roadmap
 
-> Proposed reshuffle of v0.3/v0.4 work (baselines, feedback labels, model
-> evaluation, confidence-based policy): see [decision-models-plan.md](decision-models-plan.md).
+> Milestones v0.2–v1.0 include the phases of the
+> [decision-models plan](decision-models-plan.md) (marked P0a…P5).
 
 ## v0.1 (MVP)
 
@@ -31,9 +31,62 @@ auto-actions, LLM-authored rules, auto-applied hardening, fleet mode, web UI.
 
 ## Later
 
-- **v0.2 More signal**: `source.falco`, more parsers (postfix, JSON app logs), blocklist feeds, GeoIP/ASN `Enricher` module kind between parse and detect.
-- **v0.3 Adaptive**: per-host baselines (`detector.baseline`), feedback loop (`warden ctl mark benign|malicious`) tuning thresholds/allowlists.
-- **v0.4 Autonomous agent**: analyst proposals may be `auto` under narrow policy (e.g. block_ip ≤ 24h at confidence ≥ 0.9); agent drafts rules into a review queue.
-- **v0.5 eBPF**: `source.ebpf` (cilium/ebpf) for exec/connect/file; `kill_proc` and cgroup egress isolation actuators.
-- **v0.6 Hardening as code**: auditors emit fix diffs; `warden harden plan|apply` with backup and rollback; CIS profiles.
-- **v1.0 Fleet**: agents stream to a `warden-hub`; shared bans; UI.
+### v0.2 More signal
+
+- `source.falco`, more parsers (postfix, JSON app logs), blocklist feeds.
+- GeoIP/ASN `Enricher` module kind between parse and detect.
+- **P0a** Rule: successful login after failures from the same source (likely
+  compromise); "A then B within window" support in `detector.threshold`.
+  Can land early.
+- **P0b** Evidence builder: incident → trusted facts (counts, distinct users,
+  success after fail, first seen, path classes, UA class, ASN/hosting from the
+  enricher). The analyst reads evidence; raw lines become quoted extras.
+
+### v0.3 Adaptive
+
+- **P1** `detector.baseline`: per-minute series per key, per account and
+  host-wide; per-account profile (usual sources, hours). Prediction behind a
+  `Forecaster` interface: pure-Go EWMA + MAD by default, optional
+  time-series model sidecar (Chronos-Bolt, Toto 2.0). Target: low-and-slow
+  distributed spraying.
+- **P0c** Decision log: model id/version, evidence hash, per-question
+  probabilities, operator feedback.
+- **P0d** Feedback loop: confirm/reject in the web UI and
+  `warden ctl mark benign|malicious`, tuning thresholds/allowlists.
+- **P2** `warden eval`: replay a labelled corpus (testdata, AuditBench subset,
+  operator labels) through analysts (Qwen3.5-9B, Foundation-Sec-8B,
+  RedSage-8B, Claude; Jev opt-in) and forecasters (Go vs TSFM). Reports
+  accuracy, false-positive rate, calibration, latency, cost.
+
+### v0.4 Autonomous agent
+
+- **P3** Typed questions (intent, credential misuse, risk score); the engine,
+  not the model, builds ban proposals from the incident key; cascade (cheap
+  scorer first, LLM only for the uncertain band). Optional `analyst.jev` and
+  Prompt Guard 2 sidecar.
+- **P4** Confidence bands in `policy.Match` mapped to an action ladder (block /
+  short TTL or rate limit + notify / watch). Analyst proposals may be `auto`
+  under narrow policy (e.g. block_ip ≤ 24h at confidence ≥ 0.9) only after P2
+  numbers justify a new ADR superseding ADR-0004.
+- **P5** Pilot report: share reaching a model, attacks no rule caught, wrong
+  actions, added latency; funnel view in the web UI. Rollout watch → learn →
+  act.
+- Agent drafts rules into a review queue.
+
+### v0.5 eBPF
+
+- `source.ebpf` (cilium/ebpf) for exec/connect/file; `kill_proc` and cgroup
+  egress isolation actuators.
+- Forecasters on eBPF series (egress, process rates).
+
+### v0.6 Hardening as code
+
+- Auditors emit fix diffs; `warden harden plan|apply` with backup and
+  rollback; CIS profiles.
+
+### v1.0 Fleet
+
+- Agents stream to a `warden-hub`; shared bans; UI.
+- Cross-host forecasting; anonymised cross-host summaries (same attack on
+  several hosts within an hour).
+- Answer cache keyed on bucketed evidence.

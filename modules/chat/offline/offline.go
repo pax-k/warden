@@ -24,6 +24,16 @@ type Chat struct{}
 
 func (*Chat) Provision(context.Context, module.Deps, module.Config) error { return nil }
 
+const sampleRule = `id: offline-ssh-fail-fast
+description: Three failed logins from one address within ten minutes
+match: {kind: auth.fail}
+group_by: src_ip
+count: 3
+window: 10m
+severity: high
+propose: {kind: block_ip, ttl: 1h}
+`
+
 var blockRE = regexp.MustCompile(`(?i)\bblock\s+([0-9a-f:.]{3,45})`)
 
 func call(n int, name string, input any) module.ChatToolCall {
@@ -47,6 +57,18 @@ func (*Chat) Turn(ctx context.Context, req module.ChatRequest, emit func(module.
 				return &module.ChatResponse{Stop: module.ChatStopToolUse, Calls: []module.ChatToolCall{call(n, "propose_block",
 					map[string]any{"target": a.String(), "ttl_hours": 24, "reason": "Requested by the operator in chat (offline provider)."})}}, nil
 			}
+		}
+		lower := strings.ToLower(last.Text)
+		if strings.Contains(lower, "draft") && strings.Contains(lower, "rule") {
+			return &module.ChatResponse{Stop: module.ChatStopToolUse, Calls: []module.ChatToolCall{call(n, "draft_rule", map[string]any{
+				"yaml":      sampleRule,
+				"rationale": "A sample rule from the offline provider: three failed logins from one address within ten minutes.",
+			})}}, nil
+		}
+		if strings.Contains(lower, "watch") {
+			return &module.ChatResponse{Stop: module.ChatStopToolUse, Calls: []module.ChatToolCall{call(n, "create_watch", map[string]any{
+				"name": "Failed logins", "kind": "auth.fail", "window_minutes": 60, "threshold": 5,
+			})}}, nil
 		}
 		return &module.ChatResponse{Stop: module.ChatStopToolUse, Calls: []module.ChatToolCall{
 			call(n, "status", map[string]any{}),
@@ -98,6 +120,23 @@ func (*Chat) Turn(ctx context.Context, req module.ChatRequest, emit func(module.
 					fmt.Fprintf(&b, "- %s `%s` (%s): %s\n", inc.Severity, strings.TrimPrefix(inc.Key, "src_ip:"), inc.State, strings.Join(rules, ", "))
 				}
 			}
+		case strings.HasSuffix(r.CallID, "_draft_rule"):
+			var dr struct {
+				RuleID     string `json:"rule_id"`
+				Simulation struct {
+					Fires int `json:"fires"`
+					Keys  int `json:"distinct_keys"`
+				} `json:"simulation"`
+			}
+			_ = json.Unmarshal([]byte(body), &dr)
+			fmt.Fprintf(&b, "I drafted the rule `%s`. Replayed against stored events it would have fired %d times for %d sources. It is waiting for your review and is not active.\n",
+				dr.RuleID, dr.Simulation.Fires, dr.Simulation.Keys)
+		case strings.HasSuffix(r.CallID, "_create_watch"):
+			var cw struct {
+				Name string `json:"name"`
+			}
+			_ = json.Unmarshal([]byte(body), &cw)
+			fmt.Fprintf(&b, "I created the watch \"%s\". It shows on the Live page; notifications for it are off unless you switch them on.\n", cw.Name)
 		case strings.HasSuffix(r.CallID, "_propose_block"):
 			var pr struct {
 				Status   string `json:"status"`

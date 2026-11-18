@@ -1,0 +1,108 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+// Rule draft statuses.
+const (
+	DraftPending  = "draft"
+	DraftApproved = "approved"
+	DraftRejected = "rejected"
+	DraftRetired  = "retired" // was approved, later removed by the operator
+)
+
+// RuleDraft is a proposed detection rule awaiting the operator's review.
+type RuleDraft struct {
+	ID        string          `json:"id"`
+	RuleID    string          `json:"rule_id"`
+	YAML      string          `json:"yaml"`
+	Rationale string          `json:"rationale,omitempty"`
+	By        string          `json:"by"`
+	Status    string          `json:"status"`
+	Result    json.RawMessage `json:"result"`
+	Created   time.Time       `json:"created"`
+	Decided   *time.Time      `json:"decided,omitempty"`
+}
+
+// SaveDraft inserts a rule draft.
+func (s *Store) SaveDraft(ctx context.Context, d RuleDraft) error {
+	res := string(d.Result)
+	if res == "" {
+		res = "{}"
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO rule_drafts(id,rule_id,yaml,rationale,by,status,result,created) VALUES (?,?,?,?,?,?,?,?)`,
+		d.ID, d.RuleID, d.YAML, d.Rationale, d.By, d.Status, res, d.Created.UnixNano())
+	return err
+}
+
+const draftCols = `id,rule_id,yaml,rationale,by,status,result,created,decided`
+
+func scanDraft(sc interface{ Scan(...any) error }) (RuleDraft, error) {
+	var d RuleDraft
+	var res string
+	var created, decided int64
+	if err := sc.Scan(&d.ID, &d.RuleID, &d.YAML, &d.Rationale, &d.By, &d.Status, &res, &created, &decided); err != nil {
+		return d, err
+	}
+	d.Result, d.Created = json.RawMessage(res), time.Unix(0, created).UTC()
+	if decided > 0 {
+		t := time.Unix(0, decided).UTC()
+		d.Decided = &t
+	}
+	return d, nil
+}
+
+// GetDraft loads one rule draft.
+func (s *Store) GetDraft(ctx context.Context, id string) (RuleDraft, error) {
+	d, err := scanDraft(s.db.QueryRowContext(ctx, `SELECT `+draftCols+` FROM rule_drafts WHERE id=?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return d, ErrNotFound
+	}
+	return d, err
+}
+
+// ListDrafts returns drafts, newest first, optionally filtered by status.
+func (s *Store) ListDrafts(ctx context.Context, status string, limit int) ([]RuleDraft, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+draftCols+` FROM rule_drafts WHERE (?='' OR status=?) ORDER BY created DESC LIMIT ?`, status, status, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RuleDraft
+	for rows.Next() {
+		d, err := scanDraft(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// SetDraftStatus moves a draft from one status to another; it returns
+// ErrNotFound if the draft is not currently in the from status.
+func (s *Store) SetDraftStatus(ctx context.Context, id, from, to string, at time.Time) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE rule_drafts SET status=?, decided=? WHERE id=? AND status=?`, to, at.UnixNano(), id, from)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// CountDrafts counts drafts with a status.
+func (s *Store) CountDrafts(ctx context.Context, status string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM rule_drafts WHERE status=?`, status).Scan(&n)
+	return n, err
+}

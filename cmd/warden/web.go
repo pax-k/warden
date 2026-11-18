@@ -10,22 +10,28 @@ import (
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/core"
 	"github.com/pax-k/warden/internal/ctl"
+	"github.com/pax-k/warden/internal/drafts"
 	"github.com/pax-k/warden/internal/web"
 )
 
 // apiHandler is the control API plus the chat endpoints. Chat is optional: a
 // provider that fails to start disables chat but not the daemon.
-func apiHandler(ctx context.Context, cfg *config.Config, e *core.Engine, log *slog.Logger) http.Handler {
+// rulesDir is where approved rule drafts are kept; empty keeps them in memory only.
+func apiHandler(ctx context.Context, cfg *config.Config, e *core.Engine, log *slog.Logger, rulesDir string) http.Handler {
+	ds := drafts.New(e, rulesDir, log.With("component", "drafts"))
+	ds.Load(ctx)
 	register := chat.RegisterDisabled
 	if cfg.Chat.Enabled {
 		svc, err := chat.New(ctx, e, cfg, log.With("component", "chat"))
 		if err != nil {
 			log.Error("chat disabled: provider failed to start", "err", err)
 		} else {
+			svc.SetDrafts(ds)
+			svc.SetWatches(e)
 			register = svc.Register
 		}
 	}
-	return ctl.Handler(e, register)
+	return ctl.Handler(e, register, ds.Register)
 }
 
 // newWebServer builds the dashboard server over an API handler.

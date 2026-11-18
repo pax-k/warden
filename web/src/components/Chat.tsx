@@ -18,7 +18,9 @@ import { ApiError } from "../api/client";
 import { useAction } from "../api/queries";
 import { ActionCard } from "./ActionCard";
 import type { AskFn, PageContext } from "./chat-context";
+import { DraftById } from "./Drafts";
 import { Button, cn, IpChip, Kbd } from "./ui";
+import { WatchById } from "./Watches";
 
 interface Step {
   id: string;
@@ -631,7 +633,8 @@ function Steps({ steps }: { steps: Step[] }) {
 /** A record the assistant created, loaded from the server by id. */
 function CardView({ card }: { card: Card }) {
   if (card.type === "action") return <ActionById id={card.id} />;
-  return <ExtraCard card={card} />;
+  if (card.type === "rule_draft") return <DraftById id={card.id} />;
+  return <WatchById id={card.id} />;
 }
 
 function ActionById({ id }: { id: string }) {
@@ -640,18 +643,4 @@ function ActionById({ id }: { id: string }) {
     return <div className="text-[12px] text-bad">Could not load the proposal: {q.error.message}</div>;
   if (!q.data) return <div className="h-20 animate-pulse rounded-lg bg-raised/50" />;
   return <ActionCard action={q.data} compact />;
-}
-
-function ExtraCard({ card }: { card: Card }) {
-  const to = card.type === "rule_draft" ? "/rules" : "/";
-  return (
-    <Link
-      to={to}
-      className="block rounded-lg border border-warn/40 bg-panel px-3 py-2 text-[12px] hover:bg-raised"
-    >
-      {card.type === "rule_draft"
-        ? "Rule draft created. Review and approve it on the Rules page."
-        : "Watch created. It appears on the Live page."}
-    </Link>
-  );
 }

@@ -75,9 +75,7 @@ func (e *Engine) Rules(ctx context.Context, since time.Time) ([]RuleStatus, erro
 	if err != nil {
 		return nil, err
 	}
-	e.mu.Lock()
-	infos := e.pipe.Rules()
-	e.mu.Unlock()
+	infos := e.RuleInfos()
 	out := make([]RuleStatus, 0, len(infos))
 	for _, r := range infos {
 		rs := RuleStatus{RuleInfo: r}
@@ -114,4 +112,20 @@ func (e *Engine) Protected(addr netip.Addr) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return policy.Protected(addr, e.pol.Prefixes())
+}
+
+// RuleInfos lists every loaded rule, including detectors added at runtime.
+func (e *Engine) RuleInfos() []module.RuleInfo {
+	infos := e.pipe.Rules()
+	if p := e.extra.Load(); p != nil {
+		for _, d := range *p {
+			if rl, ok := d.d.(module.RuleLister); ok {
+				for _, r := range rl.Rules() {
+					r.Detector = d.name
+					infos = append(infos, r)
+				}
+			}
+		}
+	}
+	return infos
 }

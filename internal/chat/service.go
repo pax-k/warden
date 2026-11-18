@@ -120,6 +120,9 @@ type Service struct {
 	tools []tool
 	index map[string]*tool
 
+	drafts  RuleDrafter
+	watches WatchCreator
+
 	mu   sync.Mutex
 	busy map[string]bool
 }

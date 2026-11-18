@@ -83,3 +83,52 @@ test("chat answers through the tool loop and proposals need approval", async ({ 
   await page.getByRole("button", { name: /Ask warden/ }).click();
   await expect(page.getByRole("complementary", { name: "Ask warden" }).getByText("please block 203.0.113.99")).toBeVisible();
 });
+
+test("a drafted rule is simulated, reviewed and loaded", async ({ page }) => {
+  await login(page);
+  await page.getByRole("button", { name: /Ask warden/ }).click();
+  const panel = page.getByRole("complementary", { name: "Ask warden" });
+  await panel.getByRole("button", { name: "New conversation" }).click();
+  await panel.getByLabel("Message").fill("draft a rule for faster ssh brute force detection");
+  await panel.getByLabel("Message").press("Enter");
+  await expect(panel.getByTestId("draft-card")).toContainText("offline-ssh-fail-fast");
+  await expect(panel.getByTestId("draft-card")).toContainText("awaiting review");
+
+  await page.getByRole("link", { name: /^Rules/ }).click();
+  const main = page.getByRole("main");
+  const draft = main.getByTestId("draft-card").filter({ hasText: "offline-ssh-fail-fast" });
+  await expect(draft.getByTestId("simulation")).toContainText("Would have fired");
+  // 10.0.0.5 brute-forces in the sample logs but is in never_touch.
+  await expect(draft.getByTestId("simulation")).toContainText("refuse");
+  await expect(draft).toContainText("without asking");
+  await draft.getByRole("button", { name: "Approve and load rule" }).click();
+  await expect(main.getByText("Drafts awaiting review")).toHaveCount(0);
+  await expect(main.getByRole("button", { name: /offline-ssh-fail-fast/ })).toBeVisible();
+});
+
+test("simulate a hand-written rule without saving it", async ({ page }) => {
+  await login(page);
+  await page.goto("/rules");
+  const editor = page.locator("section", { hasText: "Try a new rule" });
+  await editor.getByLabel("Rule YAML").fill("id: bad id\nmatch: {kind: auth.fail}\ngroup_by: src_ip\ncount: 2\nwindow: 5m\n");
+  await editor.getByRole("button", { name: "Simulate" }).click();
+  await expect(editor.getByRole("alert")).toContainText("lowercase");
+  await editor.getByLabel("Rule YAML").fill("id: two-fails\nmatch: {kind: auth.fail}\ngroup_by: src_ip\ncount: 2\nwindow: 5m\nseverity: low\n");
+  await editor.getByRole("button", { name: "Simulate" }).click();
+  await expect(editor.getByTestId("simulation")).toContainText("Would have fired");
+  await expect(page.getByText("Drafts awaiting review")).toHaveCount(0);
+});
+
+test("a watch created from chat shows on the live page with notifications off", async ({ page }) => {
+  await login(page);
+  await page.getByRole("button", { name: /Ask warden/ }).click();
+  const panel = page.getByRole("complementary", { name: "Ask warden" });
+  await panel.getByRole("button", { name: "New conversation" }).click();
+  await panel.getByLabel("Message").fill("watch failed logins for me");
+  await panel.getByLabel("Message").press("Enter");
+  await expect(panel.getByTestId("watch-row")).toContainText("Failed logins");
+  const row = page.getByRole("main").getByTestId("watch-row").filter({ hasText: "Failed logins" });
+  await expect(row).toContainText("/ 5");
+  const bell = row.getByRole("button", { pressed: false }).first();
+  await expect(bell).toHaveAttribute("title", /Notifications off/);
+});

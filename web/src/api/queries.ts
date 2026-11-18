@@ -79,3 +79,25 @@ export const useApprove = () => useInvalidating(api.approve, ACTION_KEYS);
 export const useReject = () => useInvalidating(api.reject, ACTION_KEYS);
 export const useUnban = () => useInvalidating(api.unban, ACTION_KEYS);
 export const useRunAudit = () => useInvalidating(api.runAudit, ["findings"]);
+
+export const useDrafts = (status?: string) =>
+  useQuery({ queryKey: ["drafts", status ?? ""], queryFn: () => api.drafts(status) });
+export const useDraft = (id: string) =>
+  useQuery({ queryKey: ["drafts", "one", id], queryFn: () => api.draft(id) });
+export const useDecideDraft = () =>
+  useInvalidating(
+    (a: { id: string; verb: "approve" | "reject" | "retire" }) => api.decideDraft(a.id, a.verb),
+    ["drafts", "rules"],
+  );
+export const useCreateDraft = () => useInvalidating(api.createDraft, ["drafts"]);
+
+export const useWatches = () =>
+  useQuery({ queryKey: ["watches"], queryFn: api.watches, refetchInterval: 30_000 });
+export const usePatchWatch = () =>
+  useInvalidating(
+    (a: { id: string; enabled?: boolean; notify?: boolean }) =>
+      api.patchWatch(a.id, { enabled: a.enabled, notify: a.notify }),
+    ["watches"],
+  );
+export const useDeleteWatch = () => useInvalidating(api.deleteWatch, ["watches"]);
+export const useCreateWatch = () => useInvalidating(api.createWatch, ["watches"]);

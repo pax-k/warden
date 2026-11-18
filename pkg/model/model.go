@@ -232,6 +232,7 @@ const (
 	ReportApproval ReportKind = "approval"
 	ReportAudit    ReportKind = "audit"
 	ReportDigest   ReportKind = "digest"
+	ReportWatch    ReportKind = "watch"
 )
 
 // Report is what notifiers receive.

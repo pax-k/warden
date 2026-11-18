@@ -105,10 +105,20 @@ Rollout: watch → learn → act. Report four numbers, plus a funnel
   in warden-hub (v1.0).
 - Anonymised cross-host summaries (v1.0).
 
-## Order
+## Order and milestones
 
 0a and Phase 1 can start now, in parallel. 0b + 0c before Phase 2. Phase 2
 before Phase 4.
+
+| Milestone | Phases |
+|---|---|
+| v0.2 More signal | 0a, 0b |
+| v0.3 Adaptive | 0c, 0d, 1, 2 |
+| v0.4 Autonomous agent | 3, 4, 5 |
+| v0.5 eBPF | Forecasters on eBPF series |
+| v1.0 Fleet | cross-host forecasting, summaries, answer cache |
+
+See [roadmap](roadmap.md).
 
 ## Out of scope
 

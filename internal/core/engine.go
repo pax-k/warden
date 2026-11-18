@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -85,6 +86,9 @@ type Engine struct {
 	auditors []namedAuditor
 	analyst  *analystRunner
 	bus      *Bus
+	// extra holds detectors added at runtime (approved rule drafts). It is
+	// replaced wholesale, never mutated, so the hot path reads it lock-free.
+	extra atomic.Pointer[[]namedDetector]
 
 	mu     sync.Mutex // guards corr, active and action decisions
 	corr   *correlate.Correlator
@@ -322,7 +326,13 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 		e.store.AppendEvent(*ev)
 		e.publish(UpdateEvent, *ev)
 		e.Metrics.Inc(fmt.Sprintf(`warden_events_total{kind=%q}`, ev.Kind))
-		for _, s := range e.pipe.Detect(ev) {
+		sigs := e.pipe.Detect(ev)
+		if extra := e.extra.Load(); extra != nil {
+			for _, d := range *extra {
+				sigs = append(sigs, d.d.Observe(ev)...)
+			}
+		}
+		for _, s := range sigs {
 			e.Metrics.Inc(fmt.Sprintf(`warden_signals_total{rule=%q}`, s.RuleID))
 			e.onSignal(ctx, s)
 		}
@@ -406,3 +416,48 @@ func (e *Engine) rateLoop(ctx context.Context) {
 		e.publish(UpdateRate, r)
 	}
 }
+
+// AddDetector attaches a detector to the running pipeline (used for approved
+// rule drafts). It fails if a detector of that name is already attached.
+func (e *Engine) AddDetector(name string, d module.Detector) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var cur []namedDetector
+	if p := e.extra.Load(); p != nil {
+		cur = *p
+	}
+	for _, x := range cur {
+		if x.name == name {
+			return fmt.Errorf("%w: detector %q is already attached", ErrConflict, name)
+		}
+	}
+	next := append(append([]namedDetector{}, cur...), namedDetector{name, d})
+	e.extra.Store(&next)
+	e.publish(UpdateRules, nil)
+	return nil
+}
+
+// RemoveDetector detaches a detector added with AddDetector.
+func (e *Engine) RemoveDetector(name string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	p := e.extra.Load()
+	if p == nil {
+		return false
+	}
+	next := make([]namedDetector, 0, len(*p))
+	for _, x := range *p {
+		if x.name != name {
+			next = append(next, x)
+		}
+	}
+	if len(next) == len(*p) {
+		return false
+	}
+	e.extra.Store(&next)
+	e.publish(UpdateRules, nil)
+	return true
+}
+
+// NotifyRulesChanged tells live subscribers that rules or drafts changed.
+func (e *Engine) NotifyRulesChanged() { e.publish(UpdateRules, nil) }
