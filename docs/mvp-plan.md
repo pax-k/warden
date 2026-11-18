@@ -255,8 +255,8 @@ Done on 2026-11-19:
   with where each phase went; the Milestone columns in the plans, the
   extensibility map and the storage audit.
 
-Still to do: the v0.4 brief (`/milestone v0.4` writes it from the
-blueprint's template), and `docs/milestones/v0.5-mvp.md` when v0.5 starts.
+The v0.4 brief is [v0.4-production.md](milestones/v0.4-production.md)
+(2026-11-19). Still to do: `docs/milestones/v0.5-mvp.md` when v0.5 starts.
 
 ## Risks
 

@@ -235,8 +235,8 @@ v0.4: I13c (#78), X2b (#86) and I6b (#98).
 Goal: what already ships (SSH and web bans, intel, the nightly audit, alerts,
 the dashboard) runs in production on RareCloud's Debian 12 and Ubuntu 22.04 /
 24.04 Cloud VMs and VPSes. No new detection on the hot path. A pilot soak on
-real RareCloud hosts is the exit gate. Scope and acceptance: [MVP plan](mvp-plan.md). The
-milestone brief is written by `/milestone v0.4`.
+real RareCloud hosts is the exit gate. Scope and acceptance: [MVP plan](mvp-plan.md).
+Milestone brief: [v0.4-production.md](milestones/v0.4-production.md).
 
 - ✅ **G5** (#132, PR #143) Store role interfaces; P0c, J1 and A1 add their tables behind
   them rather than on `*store.Store`. (Done under the old v0.4 Adaptive.)
@@ -270,11 +270,12 @@ milestone brief is written by `/milestone v0.4`.
   and apk is G7b (#174, v0.6).
 - **R6** (#19) `warden init`: fingerprint the host, pick profiles (ssh, nginx,
   wordpress, docker…), merge them (maps deep, scalars override, lists
-  append), propose a config in dry-run; `warden config explain`. It also
-  configures the agent's model provider (A1). Log discovery becomes data
-  (H1's service catalogue, adding Caddy and Traefik) and `--analyst=`
-  replaces the hardcoded default model. Profiles use the parsers that exist
-  after G1; the postfix profile waits for #51 (v0.6).
+  append), propose a config in dry-run; `warden config explain`.
+  `--analyst=` replaces the hardcoded default model. Profiles use the
+  parsers that exist after G1 and D6's `catalogue/`; the postfix profile
+  waits for #51 (v0.6). H1's service catalogue is v0.6 and the agent-provider
+  prompt comes with A1 (v0.5); how R6 makes log discovery data before H1 is
+  an open question in the [brief](milestones/v0.4-production.md#gates).
 - **P0c** (#3) Decision log: model id/version, evidence hash, per-question
   probabilities, operator feedback.
 - **P0d** (#4) Feedback loop: confirm/reject in the web UI and
