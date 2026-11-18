@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Threat intel
+- `warden intel update` now updates every dataset the configured enrichers
+  declare (an `intel.Source` per dataset, offered by modules through
+  `intel.Provider`), so new feeds are new modules, not changes to the command.
+  IP lists behave as before.
+- IP lists accept `key_env` and `key_header` for sources that need the
+  operator's account key; the key is read from the environment and never
+  stored. List metadata records a SHA-256 of the content.
+
 ### Install
 - `install.sh`: one command picks the `.deb`, `.rpm` or tarball, checks the SHA-256
   (and the cosign signature of `checksums.txt` when cosign is installed), installs

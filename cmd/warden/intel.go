@@ -38,33 +38,64 @@ func intelConfig(load func() (*config.Config, error)) (dir string, lists []intel
 	return filepath.Join(cfg.DataDir, "intel"), nil, false, nil
 }
 
+// intelSources asks every configured module that implements intel.Provider
+// for the datasets `warden intel update` keeps current. dir, when set,
+// overrides where IP lists are written.
+func intelSources(load func() (*config.Config, error), dir string) ([]intel.Source, error) {
+	cfg, err := load()
+	if err != nil {
+		return nil, err
+	}
+	var out []intel.Source
+	for _, s := range cfg.Enrichers {
+		m, err := module.New(s.Module)
+		if err != nil {
+			return nil, err
+		}
+		p, ok := m.(intel.Provider)
+		if !ok {
+			continue
+		}
+		srcs, err := p.IntelSources(s.Cfg())
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", s.Module, err)
+		}
+		for _, src := range srcs {
+			if ls, ok := src.(intel.ListSource); ok && dir != "" {
+				ls.Dir = dir
+				src = ls
+			}
+			out = append(out, src)
+		}
+	}
+	return out, nil
+}
+
 func intelCmd(load func() (*config.Config, error)) *cobra.Command {
 	var dir string
 	var force bool
 	update := &cobra.Command{
 		Use:   "update",
-		Short: "Download the IP reputation lists enabled in enricher.iplist",
-		Long: `Downloads each list configured in enricher.iplist whose refresh interval has
-passed (all of them with --force), checks it (it parses, stays under max_bytes,
-and is not suddenly empty) and replaces the local copy atomically. A failed
-download keeps the previous copy. A running daemon picks new copies up within
-a few minutes. Run it hourly, e.g. with deploy/systemd/warden-intel.timer.`,
+		Short: "Download the intel data the configured enrichers use (IP lists and more)",
+		Long: `Downloads every dataset the configured enrichers need (today the lists in
+enricher.iplist) whose refresh interval has passed (all of them with --force).
+Each is checked (it parses, stays under its size cap, and is not suddenly
+empty) and replaces the local copy atomically. A failed download keeps the
+previous copy. A running daemon picks new copies up within a few minutes. Run
+it hourly, e.g. with deploy/systemd/warden-intel.timer.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cdir, lists, found, err := intelConfig(load)
+			srcs, err := intelSources(load, dir)
 			if err != nil {
 				return err
 			}
-			if !found || len(lists) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "no lists enabled: add enricher.iplist with lists to the config (see `warden intel lists`)")
+			if len(srcs) == 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), "nothing to download: add enricher.iplist with lists to the config (see `warden intel lists`)")
 				return nil
-			}
-			if dir == "" {
-				dir = cdir
 			}
 			ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Minute)
 			defer cancel()
 			var errs []error
-			for _, r := range intel.Update(ctx, nil, dir, lists, time.Now(), force) {
+			for _, r := range intel.UpdateSources(ctx, nil, srcs, time.Now(), force) {
 				switch {
 				case r.Err != nil:
 					errs = append(errs, r.Err)
@@ -72,7 +103,7 @@ a few minutes. Run it hourly, e.g. with deploy/systemd/warden-intel.timer.`,
 				case r.Skipped != "":
 					fmt.Fprintf(cmd.OutOrStdout(), "%-18s skipped: %s\n", r.Name, r.Skipped)
 				default:
-					fmt.Fprintf(cmd.OutOrStdout(), "%-18s updated: %d prefixes\n", r.Name, r.Prefixes)
+					fmt.Fprintf(cmd.OutOrStdout(), "%-18s updated: %d %s\n", r.Name, r.Count, r.Unit)
 				}
 			}
 			return errors.Join(errs...)

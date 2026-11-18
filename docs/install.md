@@ -290,7 +290,12 @@ suddenly empty; otherwise the previous copy stays. The daemon reloads changed
 lists within five minutes and keeps the last good copy if one fails to load.
 It stops using a list older than `max_age` (default 7 days). Your own lists
 take `name`, `url` (`https://` or `file://`), `format` (`plain` or
-`spamhaus-json`), `confidence`, `refresh` and `licence_note`.
+`spamhaus-json`), `confidence`, `refresh` and `licence_note`. A list that
+needs an account key takes `key_env` (the environment variable holding the key)
+and `key_header` (the request header it goes in); without the variable set,
+nothing is downloaded. Put the variable in the `warden-intel.service`
+environment (for example with `systemctl edit warden-intel.service`), not in the
+config. Each local copy's metadata records a SHA-256 of its content.
 
 `rules/intel.yaml` uses them: a single request from a DROP or Feodo address
 fires `intel-drop-listed`, and two failed SSH logins from any listed address
