@@ -1,0 +1,93 @@
+package model
+
+import "strings"
+
+// Event kinds. Every kind a parser, the core or an integration emits is
+// declared here once, with its owner and fields in Kinds. The dashboard gets
+// the same list through tygo (`make gen-types`).
+const (
+	KindAuthFail    = "auth.fail"
+	KindAuthOK      = "auth.ok"
+	KindAuthInvalid = "auth.invalid_user"
+	KindAuthPreauth = "auth.preauth_disconnect"
+	KindHTTPRequest = "http.req"
+	// KindIntegrationFinding is a finding submitted by an integration:
+	// untrusted, for correlation only.
+	KindIntegrationFinding = "integration.finding"
+	// KindServiceFault is a service crash or fault (segfault, core dump,
+	// sanitizer report). Planned for the runtime-exploits phase E2.
+	KindServiceFault = "service.fault"
+	// KindProcExec is a process execution. Planned for E5 (auditd).
+	KindProcExec = "proc.exec"
+)
+
+// Kind families: any kind with one of these prefixes is valid. Derived
+// events (E6) are made by warden from other events; custom kinds are an
+// operator's own, emitted by parser.regex or parser.json.
+const (
+	FamilyDerived = "derived."
+	FamilyCustom  = "custom."
+)
+
+// Well-known event field names. Parsers that fill one of these use the
+// name here, so rules and detectors work the same on every log format.
+const (
+	FieldService     = "service" // ssh, http, …
+	FieldMethod      = "method"  // HTTP method, or the SSH auth method
+	FieldPort        = "port"
+	FieldPath        = "path" // normalized: no query, decoded once, lower case
+	FieldURI         = "uri"  // the raw request target
+	FieldStatus      = "status"
+	FieldBytes       = "bytes"
+	FieldReferer     = "referer"
+	FieldUA          = "ua"
+	FieldUAClass     = "ua_class"
+	FieldProto       = "proto"
+	FieldReason      = "reason"
+	FieldInvalidUser = "invalid_user"
+	FieldTitle       = "title"
+	FieldRef         = "ref"
+)
+
+// KindInfo describes one event kind.
+type KindInfo struct {
+	Kind string `json:"kind"`
+	// Type groups kinds: auth, http, integration, runtime, derived, custom.
+	Type string `json:"type"`
+	// Owner is the module or package that emits it.
+	Owner       string `json:"owner"`
+	Description string `json:"description"`
+	// Fields are the well-known fields the kind usually carries.
+	Fields []string `json:"fields,omitempty"`
+	// Family is true for a prefix ("derived.") that covers many kinds.
+	Family bool `json:"family,omitempty"`
+}
+
+// Kinds is the event schema: every declared kind and family.
+var Kinds = []KindInfo{
+	{Kind: KindAuthFail, Type: "auth", Owner: "parser.sshd", Description: "A failed login", Fields: []string{FieldService, FieldMethod, FieldPort, FieldInvalidUser, FieldReason}},
+	{Kind: KindAuthOK, Type: "auth", Owner: "parser.sshd", Description: "A successful login", Fields: []string{FieldService, FieldMethod, FieldPort}},
+	{Kind: KindAuthInvalid, Type: "auth", Owner: "parser.sshd", Description: "A login attempt for a user that does not exist", Fields: []string{FieldService, FieldPort}},
+	{Kind: KindAuthPreauth, Type: "auth", Owner: "parser.sshd", Description: "A connection closed before authentication", Fields: []string{FieldService, FieldPort, FieldReason}},
+	{Kind: KindHTTPRequest, Type: "http", Owner: "parser.nginx", Description: "One HTTP request from an access log", Fields: []string{FieldService, FieldMethod, FieldPath, FieldURI, FieldStatus, FieldBytes, FieldReferer, FieldUA, FieldUAClass, FieldProto}},
+	{Kind: KindIntegrationFinding, Type: "integration", Owner: "core", Description: "A finding an integration submitted (untrusted)", Fields: []string{FieldTitle, FieldRef}},
+	{Kind: KindServiceFault, Type: "runtime", Owner: "planned (E2)", Description: "A service crashed or reported a fault"},
+	{Kind: KindProcExec, Type: "runtime", Owner: "planned (E5)", Description: "A process was executed"},
+	{Kind: FamilyDerived, Type: "derived", Owner: "planned (E6)", Description: "Events warden derives from other events", Family: true},
+	{Kind: FamilyCustom, Type: "custom", Owner: "parser.regex, parser.json", Description: "An operator's own kinds", Family: true},
+}
+
+// KnownKind reports whether k is a declared kind or belongs to a declared
+// family (a family needs a name after its prefix).
+func KnownKind(k string) bool {
+	for _, ki := range Kinds {
+		if ki.Family {
+			if len(k) > len(ki.Kind) && strings.HasPrefix(k, ki.Kind) {
+				return true
+			}
+		} else if k == ki.Kind {
+			return true
+		}
+	}
+	return false
+}
