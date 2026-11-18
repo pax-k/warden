@@ -171,9 +171,10 @@ func (d *Detector) Observe(e *model.Event) []model.Signal {
 		Key:      "src_ip:" + key,
 		Summary:  fmt.Sprintf("%s: probe score %d from %s within %s (last match %q)", d.ruleID, score, key, d.cfg.Window, hit),
 		EventIDs: ids,
+		Labels:   probeLabels,
 	}
 	if !d.cfg.NoPropose {
-		s.Proposes = []model.Proposal{{Kind: model.ActBlockIP, Target: key, TTL: d.cfg.BlockTTL, Reason: s.Summary, By: "rule:" + d.ruleID}}
+		s.Proposes = []model.Proposal{{Kind: model.ActBlockIP, Target: key, TTL: d.cfg.BlockTTL, Reason: s.Summary, By: "rule:" + d.ruleID, Labels: probeLabels}}
 	}
 	return []model.Signal{s}
 }
@@ -190,3 +191,7 @@ func (d *Detector) Rules() []module.RuleInfo {
 	}
 	return []module.RuleInfo{info}
 }
+
+// probeLabels: asking for paths only scanners know is a strong signal, and the
+// request completed a TCP handshake, so the address is not forged.
+var probeLabels = &model.Labels{Confidence: 2, Spoofable: 0, Attack: []string{"T1595.003"}, AttackVersion: "v19"}

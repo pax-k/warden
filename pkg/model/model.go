@@ -7,6 +7,7 @@ package model
 import (
 	"encoding/json"
 	"net/netip"
+	"strings"
 	"time"
 )
 
@@ -68,6 +69,51 @@ type Signal struct {
 	Summary  string     `json:"summary"`
 	EventIDs []string   `json:"event_ids,omitempty"`
 	Proposes []Proposal `json:"proposes,omitempty"`
+	Labels   *Labels    `json:"labels,omitempty"`
+}
+
+// Labels describe how much a rule's signal can be trusted and what it is
+// about. They travel from rule to signal, proposal, incident and evidence,
+// and policy rules can match them.
+type Labels struct {
+	// Confidence that a fire is a real attack: 1 low, 2 medium, 3 high
+	// (0: not stated, treated as low).
+	Confidence int `json:"confidence,omitempty" yaml:"confidence"`
+	// Spoofable is how easily the key can be forged or framed: 0 not at all
+	// (e.g. a completed TCP handshake), up to 3 (e.g. a forged header).
+	Spoofable int `json:"spoofable,omitempty" yaml:"spoofable"`
+	// Attack lists MITRE ATT&CK technique IDs, e.g. T1110.001.
+	Attack []string `json:"attack,omitempty" yaml:"attack"`
+	// AttackVersion is the ATT&CK release the IDs refer to, e.g. "v19".
+	AttackVersion string `json:"attack_version,omitempty" yaml:"attack_version"`
+}
+
+// Merge combines labels for an incident: the highest confidence and
+// spoofability, and the union of techniques. Either side may be nil.
+func (l *Labels) Merge(o *Labels) *Labels {
+	if o == nil {
+		return l
+	}
+	if l == nil {
+		c := *o
+		c.Attack = append([]string(nil), o.Attack...)
+		return &c
+	}
+	out := *l
+	out.Confidence = max(l.Confidence, o.Confidence)
+	out.Spoofable = max(l.Spoofable, o.Spoofable)
+	seen := map[string]bool{}
+	out.Attack = nil
+	for _, a := range append(append([]string(nil), l.Attack...), o.Attack...) {
+		if !seen[a] {
+			seen[a] = true
+			out.Attack = append(out.Attack, a)
+		}
+	}
+	if out.AttackVersion == "" {
+		out.AttackVersion = o.AttackVersion
+	}
+	return &out
 }
 
 // IncidentState is the lifecycle of an incident. The tstype tag on
@@ -91,6 +137,8 @@ type Incident struct {
 	State      IncidentState `json:"state" tstype:"'open' | 'actioned' | 'closed'"`
 	Signals    []Signal      `json:"signals"`
 	Assessment *Assessment   `json:"assessment,omitempty"`
+	// Labels merged from the incident's signals.
+	Labels *Labels `json:"labels,omitempty"`
 }
 
 // ActionKind names something an actuator can do.
@@ -108,6 +156,8 @@ type Proposal struct {
 	TTL    time.Duration `json:"ttl"`
 	Reason string        `json:"reason"`
 	By     string        `json:"by"` // "rule:<id>" or "analyst:<module>"
+	// Labels of the rule that proposed it, for policy rules to match.
+	Labels *Labels `json:"labels,omitempty"`
 }
 
 // Verdict is the policy outcome for a proposal.
@@ -213,4 +263,16 @@ type Report struct {
 	Incident *Incident  `json:"incident,omitempty"`
 	Actions  []Action   `json:"actions,omitempty"`
 	Findings []Finding  `json:"findings,omitempty"`
+}
+
+// KeyField returns a field's value from a signal or incident key:
+// "src_ip:1.2.3.4", or "src_ip:1.2.3.4|user:root" for rules grouped by
+// several fields.
+func KeyField(key, field string) (string, bool) {
+	for part := range strings.SplitSeq(key, "|") {
+		if v, ok := strings.CutPrefix(part, field+":"); ok {
+			return v, true
+		}
+	}
+	return "", false
 }

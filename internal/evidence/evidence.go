@@ -17,6 +17,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -52,6 +53,11 @@ type IncidentFacts struct {
 	Severity string   `json:"severity"`
 	Signals  string   `json:"signals"` // bucketed count
 	Rules    []string `json:"rules"`   // distinct rule ids, sorted
+	// Labels the rules declared (merged: highest confidence and
+	// spoofability, union of ATT&CK techniques).
+	Confidence int      `json:"confidence,omitempty"`
+	Spoofable  int      `json:"spoofable,omitempty"`
+	Attack     []string `json:"attack,omitempty"`
 }
 
 // SourceFacts are computed from the source address's stored events.
@@ -162,6 +168,10 @@ func Build(ctx context.Context, st Store, inc *model.Incident, now time.Time, pr
 		rules[s.RuleID] = true
 	}
 	ev.Incident = IncidentFacts{Key: inc.Key, Severity: inc.Severity.String(), Signals: Bucket(len(inc.Signals)), Rules: sorted(rules)}
+	if l := inc.Labels; l != nil {
+		ev.Incident.Confidence, ev.Incident.Spoofable = l.Confidence, l.Spoofable
+		ev.Incident.Attack = slices.Sorted(slices.Values(l.Attack))
+	}
 	from, to := inc.Opened.Add(-Lookback), inc.Updated.Add(time.Minute)
 	ev.Window = [2]string{minute(from), minute(to)}
 
@@ -177,7 +187,7 @@ func Build(ctx context.Context, st Store, inc *model.Incident, now time.Time, pr
 		return nil, err
 	}
 
-	ipStr, ok := strings.CutPrefix(inc.Key, "src_ip:")
+	ipStr, ok := model.KeyField(inc.Key, "src_ip")
 	addr, err := netip.ParseAddr(ipStr)
 	if !ok || err != nil {
 		return finish(ev)
@@ -326,3 +336,4 @@ func (ev *Evidence) JSON() string {
 	b, _ := json.MarshalIndent(ev, "", "  ")
 	return string(b)
 }
+

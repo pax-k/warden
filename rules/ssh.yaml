@@ -1,41 +1,62 @@
 # Default SSH rules for detector.threshold.
+#
+# Labels (Sigma-style): confidence 0-3 is how sure a match is malicious;
+# spoofable 0-3 is how easily the source address could be forged (0 for
+# completed TCP handshakes); attack lists MITRE ATT&CK technique ids.
 rules:
   - id: ssh-bruteforce
     description: Repeated failed SSH authentication from one address
+    type: event_count
     match: { kind: auth.fail, service: ssh }
     group_by: src_ip
     count: 5
-    window: 10m
+    timespan: 10m
     severity: high
     propose: { kind: block_ip }
+    labels: { confidence: 3, spoofable: 0, attack: [T1110.001], attack_version: v19 }
 
   - id: ssh-invalid-user-spray
     description: One address trying many different non-existent users
+    type: value_count
     match: { kind: auth.invalid_user, service: ssh }
     group_by: src_ip
     distinct: user
     count: 4
-    window: 30m
+    timespan: 30m
     severity: high
     propose: { kind: block_ip }
+    labels: { confidence: 3, spoofable: 0, attack: [T1110.003], attack_version: v19 }
 
   - id: ssh-preauth-churn
     description: Many connections dropped before authentication (scanners, banner grabbers)
+    type: event_count
     match: { kind: auth.preauth_disconnect, service: ssh }
     group_by: src_ip
     count: 15
-    window: 10m
+    timespan: 10m
     severity: medium
     propose: { kind: block_ip }
+    labels: { confidence: 2, spoofable: 0, attack: [T1046], attack_version: v19 }
+
+  # Match-only building blocks for correlation rules; they never fire alone.
+  - id: ssh-auth-fail
+    description: A failed SSH password or key attempt
+    type: match
+    match: { kind: auth.fail, service: ssh }
+
+  - id: ssh-auth-ok
+    description: A successful SSH login
+    type: match
+    match: { kind: auth.ok, service: ssh }
 
   - id: ssh-login-after-failures
     description: >-
       Successful SSH login from an address that just failed repeatedly: the
       password may have been guessed. Notify only; check the account.
-    match: { kind: auth.fail, service: ssh }
-    then:
-      match: { kind: auth.ok, service: ssh }
+    type: temporal_ordered
+    rules: [ssh-auth-fail, ssh-auth-ok]
     group_by: src_ip
-    count: 5
-    window: 30m
+    count: 5 # failures needed before the success
+    timespan: 30m
     severity: critical
+    labels: { confidence: 3, spoofable: 0, attack: [T1110.001, T1078], attack_version: v19 }

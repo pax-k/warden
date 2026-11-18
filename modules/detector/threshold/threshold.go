@@ -1,10 +1,21 @@
-// Package threshold implements generic "N matching events per key within a
-// window" rules defined in YAML, and two-stage sequence rules: "N matching
-// events, then an event matching `then`, for the same key within the window"
-// (e.g. a successful login after failed ones).
+// Package threshold implements detection rules in YAML with Sigma
+// correlation semantics:
+//
+//	type: event_count       N matching events per key within the timespan
+//	type: value_count       N distinct values of a field per key
+//	type: temporal_ordered  steps A, B, … in this order per key within the timespan
+//	type: temporal          all steps A, B, … in any order per key within the timespan
+//	type: match             a match-only rule other rules reference by id; never fires itself
+//
+// The older form keeps working as aliases: `count` alone is event_count,
+// `distinct` is value_count, and `then: {match}` is a two-step
+// temporal_ordered rule whose first step needs `count` events.
 //
 // Match values are globs: `*` matches any characters (including `/`), `?` one
 // character, `[...]` a character class; `a|b` matches either alternative.
+// `when:` is an optional expr-lang condition over the event (kind, src_ip,
+// user, source, the parser's fields by name, and fields["geo.country"] for
+// dotted names). `group_by` is a field or a list of fields.
 package threshold
 
 import (
@@ -13,10 +24,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/expr-lang/expr"
+	"github.com/expr-lang/expr/vm"
 	"gopkg.in/yaml.v3"
 
 	"github.com/pax-k/warden/modules/detector/internal/window"
@@ -26,6 +40,15 @@ import (
 
 func init() { module.Register("detector.threshold", func() module.Module { return &Detector{} }) }
 
+// Rule types.
+const (
+	TypeEventCount      = "event_count"
+	TypeValueCount      = "value_count"
+	TypeTemporal        = "temporal"
+	TypeTemporalOrdered = "temporal_ordered"
+	TypeMatch           = "match"
+)
+
 // Propose describes the action a rule suggests when it fires.
 type Propose struct {
 	Kind   model.ActionKind `yaml:"kind"`
@@ -33,28 +56,79 @@ type Propose struct {
 	TTL    time.Duration    `yaml:"ttl"`    // 0 = let policy escalation decide
 }
 
-// Rule is one threshold rule.
-type Rule struct {
-	ID          string            `yaml:"id"`
-	Description string            `yaml:"description"`
-	Match       map[string]string `yaml:"match"`    // field -> glob
-	GroupBy     string            `yaml:"group_by"` // field
-	Distinct    string            `yaml:"distinct"` // optional: count distinct values of this field
-	Count       int               `yaml:"count"`
-	Window      time.Duration     `yaml:"window"`
-	Severity    model.Severity    `yaml:"severity"`
-	Propose     *Propose          `yaml:"propose"`
-	// Then makes this a sequence rule: it fires when an event matching
-	// Then.Match arrives for a key that already has Count matching events
-	// within Window. The Then event is not counted itself.
-	Then *Then `yaml:"then,omitempty"`
+// GroupBy is one field or a list of fields that form the correlation key.
+type GroupBy []string
 
-	win *window.Windows
+// UnmarshalYAML accepts a string or a list.
+func (g *GroupBy) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.ScalarNode {
+		*g = GroupBy{n.Value}
+		return nil
+	}
+	var l []string
+	if err := n.Decode(&l); err != nil {
+		return err
+	}
+	*g = l
+	return nil
 }
 
-// Then is the second stage of a sequence rule.
+// MarshalYAML writes a single field as a plain string.
+func (g GroupBy) MarshalYAML() (any, error) {
+	if len(g) == 1 {
+		return g[0], nil
+	}
+	return []string(g), nil
+}
+
+func (g GroupBy) String() string { return strings.Join(g, ",") }
+
+// Rule is one rule.
+type Rule struct {
+	ID          string            `yaml:"id"`
+	Description string            `yaml:"description,omitempty"`
+	Type        string            `yaml:"type,omitempty"`
+	Match       map[string]string `yaml:"match,omitempty"` // field -> glob
+	When        string            `yaml:"when,omitempty"`  // expr-lang condition
+	Rules       []string          `yaml:"rules,omitempty"` // referenced match-only rules (the steps)
+	GroupBy     GroupBy           `yaml:"group_by,omitempty"`
+	Distinct    string            `yaml:"distinct,omitempty"` // value_count: the field whose distinct values are counted
+	Count       int               `yaml:"count,omitempty"`
+	Window      time.Duration     `yaml:"window,omitempty"`
+	Timespan    time.Duration     `yaml:"timespan,omitempty"` // alias of window
+	Severity    model.Severity    `yaml:"severity,omitempty"`
+	Propose     *Propose          `yaml:"propose,omitempty"`
+	Labels      *model.Labels     `yaml:"labels,omitempty"`
+	// Then is the older two-step form of temporal_ordered: it fires when an
+	// event matching Then.Match arrives for a key that already has Count
+	// matching events within the window. The Then event is not counted.
+	Then *Then `yaml:"then,omitempty"`
+
+	win   *window.Windows
+	steps []step
+	cond  *vm.Program
+	tmp   map[string]*temporalState
+	ops   int
+	maxK  int
+}
+
+// Then is the second stage of an older-form sequence rule.
 type Then struct {
 	Match map[string]string `yaml:"match"`
+}
+
+// step is one condition a correlation rule waits for.
+type step struct {
+	id    string
+	match map[string]string
+	cond  *vm.Program
+}
+
+type temporalState struct {
+	seen  []time.Time
+	ids   []string
+	last  time.Time
+	fired time.Time
 }
 
 type config struct {
@@ -63,8 +137,19 @@ type config struct {
 	MaxKeys   int      `yaml:"max_keys"`
 }
 
+// Detector evaluates a set of rules (match-only rules among them are only
+// referenced).
 type Detector struct {
 	rules []*Rule
+	only  string // when set, Rules() lists only this rule
+}
+
+// ListOnly makes Rules() list just the rule with this id. Packs compile each
+// correlation rule together with the match-only rules it references; those
+// are listed once, by their own detector.
+func (d *Detector) ListOnly(id string) *Detector {
+	d.only = id
+	return d
 }
 
 func (d *Detector) Provision(_ context.Context, _ module.Deps, c module.Config) error {
@@ -86,50 +171,62 @@ func (d *Detector) Provision(_ context.Context, _ module.Deps, c module.Config) 
 			rules = append(rules, rs...)
 		}
 	}
-	seen := map[string]bool{}
-	for i := range rules {
-		r := rules[i]
-		if err := r.validate(); err != nil {
-			return err
-		}
-		if seen[r.ID] {
-			return fmt.Errorf("threshold: duplicate rule id %q", r.ID)
-		}
-		seen[r.ID] = true
-		r.win = window.New(r.Window, cfg.MaxKeys)
-		d.rules = append(d.rules, &r)
+	nd, err := NewDetector(rules, cfg.MaxKeys)
+	if err != nil {
+		return err
 	}
+	d.rules = nd.rules
 	return nil
 }
 
-// NewDetector builds a detector for already-parsed rules (rule packs use one
-// detector per rule, so a reload can keep the state of unchanged rules).
+// NewDetector builds a detector for already-parsed rules. Rules that
+// reference match-only rules must be given together with them.
 func NewDetector(rules []Rule, maxKeys int) (*Detector, error) {
 	if err := ValidateRules(rules); err != nil {
 		return nil, err
 	}
+	byID := map[string]*Rule{}
 	d := &Detector{}
 	for i := range rules {
 		r := rules[i]
-		_ = r.validate() // fills defaults (propose target)
-		r.win = window.New(r.Window, maxKeys)
+		_ = r.validate()
+		r.maxK = maxKeys
+		r.win = window.New(r.span(), maxKeys)
+		byID[r.ID] = &r
 		d.rules = append(d.rules, &r)
+	}
+	for _, r := range d.rules {
+		if err := r.compile(byID); err != nil {
+			return nil, err
+		}
 	}
 	return d, nil
 }
 
-// ValidateRules checks rules and that their ids are unique.
+// ValidateRules checks rules, that their ids are unique, and that every
+// referenced rule exists in the list and is match-only.
 func ValidateRules(rules []Rule) error {
-	seen := map[string]bool{}
+	byID := map[string]*Rule{}
 	for i := range rules {
 		r := rules[i]
 		if err := r.validate(); err != nil {
 			return err
 		}
-		if seen[r.ID] {
+		if byID[r.ID] != nil {
 			return fmt.Errorf("threshold: duplicate rule id %q", r.ID)
 		}
-		seen[r.ID] = true
+		byID[r.ID] = &r
+	}
+	for _, r := range byID {
+		for _, ref := range r.Rules {
+			t, ok := byID[ref]
+			switch {
+			case !ok:
+				return fmt.Errorf("threshold rule %s: references unknown rule %q (it must be in the same file set or pack)", r.ID, ref)
+			case t.kind() != TypeMatch:
+				return fmt.Errorf("threshold rule %s: references %q, which is not a match-only rule (type: match)", r.ID, ref)
+			}
+		}
 	}
 	return nil
 }
@@ -153,32 +250,155 @@ func LoadFile(name string) ([]Rule, error) {
 	return list, nil
 }
 
-func (r *Rule) validate() error {
+// kind is the rule's type, derived from the older fields when not set.
+func (r *Rule) kind() string {
 	switch {
-	case r.ID == "":
+	case r.Type != "":
+		return r.Type
+	case r.Then != nil:
+		return TypeTemporalOrdered
+	case r.Distinct != "":
+		return TypeValueCount
+	default:
+		return TypeEventCount
+	}
+}
+
+// IsMatchOnly reports whether the rule only exists to be referenced.
+func (r *Rule) IsMatchOnly() bool { return r.kind() == TypeMatch }
+
+func (r *Rule) span() time.Duration {
+	if r.Timespan > 0 {
+		return r.Timespan
+	}
+	return r.Window
+}
+
+var attackRE = regexp.MustCompile(`^T\d{4}(\.\d{3})?$`)
+
+func (r *Rule) validate() error {
+	if r.ID == "" {
 		return fmt.Errorf("threshold: rule without id")
-	case r.GroupBy == "":
-		return fmt.Errorf("threshold rule %s: group_by is required", r.ID)
-	case r.Count <= 0:
-		return fmt.Errorf("threshold rule %s: count must be > 0", r.ID)
-	case r.Window <= 0:
-		return fmt.Errorf("threshold rule %s: window must be > 0", r.ID)
+	}
+	fail := func(format string, a ...any) error {
+		return fmt.Errorf("threshold rule %s: %s", r.ID, fmt.Sprintf(format, a...))
 	}
 	if err := validGlobs(r.Match); err != nil {
-		return fmt.Errorf("threshold rule %s: %w", r.ID, err)
+		return fail("%v", err)
 	}
-	if r.Then != nil {
-		if len(r.Then.Match) == 0 {
-			return fmt.Errorf("threshold rule %s: then.match must not be empty", r.ID)
+	if r.When != "" {
+		if _, err := compileWhen(r.When); err != nil {
+			return fail("when: %v", err)
 		}
-		if err := validGlobs(r.Then.Match); err != nil {
-			return fmt.Errorf("threshold rule %s: then: %w", r.ID, err)
+	}
+	if l := r.Labels; l != nil {
+		if l.Confidence < 0 || l.Confidence > 3 || l.Spoofable < 0 || l.Spoofable > 3 {
+			return fail("labels: confidence and spoofable are 0-3")
 		}
+		for _, a := range l.Attack {
+			if !attackRE.MatchString(a) {
+				return fail("labels.attack: %q is not an ATT&CK technique id (e.g. T1110.001)", a)
+			}
+		}
+	}
+	k := r.kind()
+	if k == TypeMatch {
+		switch {
+		case len(r.Match) == 0 && r.When == "":
+			return fail("a match-only rule needs match or when")
+		case len(r.Rules) > 0 || r.Then != nil || r.Propose != nil || r.Count != 0 || len(r.GroupBy) > 0:
+			return fail("a match-only rule takes only id, description, match and when")
+		}
+		return nil
+	}
+	switch {
+	case len(r.GroupBy) == 0:
+		return fail("group_by is required")
+	case r.span() <= 0:
+		return fail("window (or timespan) must be > 0")
+	case r.Then != nil && k != TypeTemporalOrdered:
+		return fail("then is the older form of temporal_ordered")
+	}
+	for _, f := range r.GroupBy {
+		if f == "" {
+			return fail("group_by has an empty field")
+		}
+	}
+	switch k {
+	case TypeEventCount, TypeValueCount:
+		if r.Count <= 0 {
+			return fail("count must be > 0")
+		}
+		if len(r.Match) == 0 && r.When == "" && len(r.Rules) == 0 {
+			return fail("needs match, when or rules")
+		}
+		if k == TypeValueCount && r.Distinct == "" {
+			return fail("value_count needs distinct (the field whose values are counted)")
+		}
+	case TypeTemporal, TypeTemporalOrdered:
+		if r.Then != nil {
+			if len(r.Then.Match) == 0 {
+				return fail("then.match must not be empty")
+			}
+			if err := validGlobs(r.Then.Match); err != nil {
+				return fail("then: %v", err)
+			}
+			if r.Count <= 0 {
+				return fail("count must be > 0")
+			}
+		} else if len(r.Rules) < 2 {
+			return fail("%s needs at least two rules", k)
+		}
+		if r.Count < 0 {
+			return fail("count must be >= 0")
+		}
+	default:
+		return fail("unknown type %q", k)
 	}
 	if r.Propose != nil && r.Propose.Target == "" {
-		r.Propose.Target = r.GroupBy
+		r.Propose.Target = r.GroupBy[0]
 	}
 	return nil
+}
+
+// compile builds the rule's steps from its own match/when or the rules it
+// references.
+func (r *Rule) compile(byID map[string]*Rule) error {
+	if r.When != "" {
+		p, err := compileWhen(r.When)
+		if err != nil {
+			return fmt.Errorf("threshold rule %s: when: %w", r.ID, err)
+		}
+		r.cond = p
+	}
+	r.steps = nil
+	switch {
+	case len(r.Rules) > 0:
+		for _, id := range r.Rules {
+			ref := byID[id]
+			s := step{id: id, match: ref.Match}
+			if ref.When != "" {
+				p, err := compileWhen(ref.When)
+				if err != nil {
+					return fmt.Errorf("threshold rule %s: when: %w", ref.ID, err)
+				}
+				s.cond = p
+			}
+			r.steps = append(r.steps, s)
+		}
+	case r.Then != nil:
+		r.steps = []step{{id: r.ID, match: r.Match, cond: r.cond}, {id: r.ID + ".then", match: r.Then.Match}}
+	default:
+		r.steps = []step{{id: r.ID, match: r.Match, cond: r.cond}}
+	}
+	if r.kind() == TypeTemporal {
+		r.tmp = map[string]*temporalState{}
+	}
+	return nil
+}
+
+func compileWhen(src string) (*vm.Program, error) {
+	return expr.Compile(src, expr.Env(map[string]any{}), expr.AsBool(), expr.AllowUndefinedVariables())
 }
 
 func validGlobs(m map[string]string) error {
@@ -211,8 +431,6 @@ func matchAll(m map[string]string, e *model.Event) bool {
 	return true
 }
 
-func (r *Rule) matches(e *model.Event) bool { return matchAll(r.Match, e) }
-
 // slashSub stands in for '/' so path.Match's '*' also spans slashes (log
 // fields such as URL paths are not file paths).
 const slashSub = "\x00"
@@ -225,90 +443,248 @@ func globMatch(pattern, v string) bool {
 	return ok
 }
 
+// env is the variables a `when` condition sees, built once per event.
+type env struct {
+	e *model.Event
+	m map[string]any
+}
+
+func (v *env) get() map[string]any {
+	if v.m == nil {
+		fields := map[string]any{}
+		v.m = map[string]any{"kind": v.e.Kind, "user": v.e.User, "source": v.e.Source, "src_ip": v.e.Field("src_ip"), "fields": fields}
+		for k, val := range v.e.Fields {
+			fields[k] = val
+			if !strings.ContainsAny(k, ".-") {
+				if _, taken := v.m[k]; !taken {
+					v.m[k] = val
+				}
+			}
+		}
+	}
+	return v.m
+}
+
+func (s *step) matches(e *model.Event, ev *env) bool {
+	if !matchAll(s.match, e) {
+		return false
+	}
+	if s.cond == nil {
+		return true
+	}
+	out, err := expr.Run(s.cond, ev.get())
+	b, _ := out.(bool)
+	return err == nil && b
+}
+
+// key builds the correlation key ("src_ip:1.2.3.4" or
+// "src_ip:1.2.3.4|user:root"); empty if any group field is missing.
+func (r *Rule) key(e *model.Event) (string, string) {
+	parts := make([]string, 0, len(r.GroupBy))
+	vals := make([]string, 0, len(r.GroupBy))
+	for _, f := range r.GroupBy {
+		v := e.Field(f)
+		if v == "" {
+			return "", ""
+		}
+		parts = append(parts, f+":"+v)
+		vals = append(vals, v)
+	}
+	return strings.Join(parts, "|"), strings.Join(vals, "|")
+}
+
 func (d *Detector) Observe(e *model.Event) []model.Signal {
 	var out []model.Signal
+	ev := &env{e: e}
 	for _, r := range d.rules {
-		if r.Then != nil && matchAll(r.Then.Match, e) {
-			if sig, ok := r.observeThen(e); ok {
-				out = append(out, sig)
-			}
+		if r.IsMatchOnly() {
 			continue
 		}
-		if !r.matches(e) {
-			continue
+		var sig *model.Signal
+		switch r.kind() {
+		case TypeEventCount, TypeValueCount:
+			sig = r.observeCount(e, ev)
+		case TypeTemporalOrdered:
+			sig = r.observeOrdered(e, ev)
+		case TypeTemporal:
+			sig = r.observeTemporal(e, ev)
 		}
-		key := e.Field(r.GroupBy)
-		if key == "" {
-			continue
+		if sig != nil {
+			out = append(out, *sig)
 		}
-		val := ""
-		if r.Distinct != "" {
-			val = e.Field(r.Distinct)
-		}
-		score := r.win.Add(key, e.Time, val, 1, e.ID, r.Distinct != "")
-		if r.Then != nil || score < r.Count {
-			continue // sequence rules only fire on their `then` event
-		}
-		ids, ok := r.win.Fire(key, e.Time)
-		if !ok {
-			continue
-		}
-		unit := "events"
-		if r.Distinct != "" {
-			unit = "distinct " + r.Distinct + " values"
-		}
-		s := model.Signal{
-			ID:       model.NewID(e.Time),
-			Time:     e.Time,
-			RuleID:   r.ID,
-			Severity: r.Severity,
-			Key:      r.GroupBy + ":" + key,
-			Summary:  fmt.Sprintf("%s: %d %s from %s=%s within %s", r.ID, score, unit, r.GroupBy, key, r.Window),
-			EventIDs: ids,
-		}
-		if r.Propose != nil {
-			if t := e.Field(r.Propose.Target); t != "" {
-				s.Proposes = []model.Proposal{{
-					Kind: r.Propose.Kind, Target: t, TTL: r.Propose.TTL,
-					Reason: s.Summary, By: "rule:" + r.ID,
-				}}
-			}
-		}
-		out = append(out, s)
 	}
 	return out
 }
 
-// observeThen handles the second stage of a sequence rule.
-func (r *Rule) observeThen(e *model.Event) (model.Signal, bool) {
-	key := e.Field(r.GroupBy)
-	if key == "" {
-		return model.Signal{}, false
-	}
-	score := r.win.Score(key, e.Time, r.Distinct != "")
-	if score < r.Count {
-		return model.Signal{}, false
-	}
-	r.win.AddEventID(key, e.ID)
-	ids, ok := r.win.Fire(key, e.Time)
-	if !ok {
-		return model.Signal{}, false
-	}
-	s := model.Signal{
-		ID:       model.NewID(e.Time),
-		Time:     e.Time,
-		RuleID:   r.ID,
-		Severity: r.Severity,
-		Key:      r.GroupBy + ":" + key,
-		Summary:  fmt.Sprintf("%s: %s after %d matching events from %s=%s within %s", r.ID, describeMatch(r.Then.Match), score, r.GroupBy, key, r.Window),
-		EventIDs: ids,
+func (r *Rule) signal(e *model.Event, key, summary string, ids []string) *model.Signal {
+	s := &model.Signal{
+		ID: model.NewID(e.Time), Time: e.Time, RuleID: r.ID, Severity: r.Severity,
+		Key: key, Summary: summary, EventIDs: ids, Labels: r.Labels,
 	}
 	if r.Propose != nil {
 		if t := e.Field(r.Propose.Target); t != "" {
-			s.Proposes = []model.Proposal{{Kind: r.Propose.Kind, Target: t, TTL: r.Propose.TTL, Reason: s.Summary, By: "rule:" + r.ID}}
+			s.Proposes = []model.Proposal{{Kind: r.Propose.Kind, Target: t, TTL: r.Propose.TTL, Reason: summary, By: "rule:" + r.ID, Labels: r.Labels}}
 		}
 	}
-	return s, true
+	return s
+}
+
+func (r *Rule) anyStep(e *model.Event, ev *env) bool {
+	for i := range r.steps {
+		if r.steps[i].matches(e, ev) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Rule) observeCount(e *model.Event, ev *env) *model.Signal {
+	if !r.anyStep(e, ev) {
+		return nil
+	}
+	key, vals := r.key(e)
+	if key == "" {
+		return nil
+	}
+	val := ""
+	if r.Distinct != "" {
+		val = e.Field(r.Distinct)
+	}
+	score := r.win.Add(key, e.Time, val, 1, e.ID, r.Distinct != "")
+	if score < r.Count {
+		return nil
+	}
+	ids, ok := r.win.Fire(key, e.Time)
+	if !ok {
+		return nil
+	}
+	unit := "events"
+	if r.Distinct != "" {
+		unit = "distinct " + r.Distinct + " values"
+	}
+	return r.signal(e, key, fmt.Sprintf("%s: %d %s from %s=%s within %s", r.ID, score, unit, r.GroupBy, vals, r.span()), ids)
+}
+
+// observeOrdered: step 0 needs Count events (default 1) in the sliding
+// window; each later step must follow the previous one within the timespan.
+// An event is handled by the latest step it matches.
+func (r *Rule) observeOrdered(e *model.Event, ev *env) *model.Signal {
+	j := -1
+	for i := len(r.steps) - 1; i >= 0; i-- {
+		if r.steps[i].matches(e, ev) {
+			j = i
+			break
+		}
+	}
+	if j < 0 {
+		return nil
+	}
+	key, vals := r.key(e)
+	if key == "" {
+		return nil
+	}
+	need := max(r.Count, 1)
+	if j == 0 {
+		r.win.Add(key, e.Time, "", 1, e.ID, false)
+		return nil
+	}
+	st := r.orderedState(key)
+	if j == 1 {
+		if r.win.Score(key, e.Time, false) < need {
+			return nil
+		}
+	} else if st.seen[j-1].IsZero() || e.Time.Sub(st.seen[j-1]) > r.span() {
+		return nil
+	}
+	r.win.AddEventID(key, e.ID)
+	if j < len(r.steps)-1 {
+		st.seen[j] = e.Time
+		return nil
+	}
+	score := r.win.Score(key, e.Time, false)
+	ids, ok := r.win.Fire(key, e.Time)
+	if !ok {
+		return nil
+	}
+	delete(r.tmp, key)
+	what := r.steps[j].id
+	if r.Then != nil {
+		what = describeMatch(r.Then.Match)
+	}
+	return r.signal(e, key, fmt.Sprintf("%s: %s after %d matching events from %s=%s within %s", r.ID, what, score, r.GroupBy, vals, r.span()), ids)
+}
+
+func (r *Rule) orderedState(key string) *temporalState {
+	if r.tmp == nil {
+		r.tmp = map[string]*temporalState{}
+	}
+	st := r.tmp[key]
+	if st == nil {
+		st = &temporalState{seen: make([]time.Time, len(r.steps))}
+		r.tmp[key] = st
+	}
+	return st
+}
+
+// observeTemporal fires when every step has been seen for the key within the
+// timespan, in any order.
+func (r *Rule) observeTemporal(e *model.Event, ev *env) *model.Signal {
+	var hit []int
+	for i := range r.steps {
+		if r.steps[i].matches(e, ev) {
+			hit = append(hit, i)
+		}
+	}
+	if len(hit) == 0 {
+		return nil
+	}
+	key, vals := r.key(e)
+	if key == "" {
+		return nil
+	}
+	r.ops++
+	if r.ops%4096 == 0 {
+		r.sweep(e.Time)
+	}
+	st := r.tmp[key]
+	if st == nil {
+		if r.maxK > 0 && len(r.tmp) >= r.maxK {
+			return nil // shed load rather than grow unbounded
+		}
+		st = &temporalState{seen: make([]time.Time, len(r.steps))}
+		r.tmp[key] = st
+	}
+	for _, i := range hit {
+		st.seen[i] = e.Time
+	}
+	if len(st.ids) < 50 {
+		st.ids = append(st.ids, e.ID)
+	}
+	st.last = e.Time
+	cut := e.Time.Add(-r.span())
+	for _, t := range st.seen {
+		if t.IsZero() || t.Before(cut) {
+			return nil
+		}
+	}
+	if !st.fired.IsZero() && e.Time.Sub(st.fired) < r.span() {
+		return nil
+	}
+	ids := st.ids
+	*st = temporalState{seen: make([]time.Time, len(r.steps)), fired: e.Time, last: e.Time}
+	names := make([]string, len(r.steps))
+	for i := range r.steps {
+		names[i] = r.steps[i].id
+	}
+	return r.signal(e, key, fmt.Sprintf("%s: all of %s from %s=%s within %s", r.ID, strings.Join(names, ", "), r.GroupBy, vals, r.span()), ids)
+}
+
+func (r *Rule) sweep(now time.Time) {
+	for k, st := range r.tmp {
+		if now.Sub(st.last) > r.span() && now.Sub(st.fired) > r.span() {
+			delete(r.tmp, k)
+		}
+	}
 }
 
 func describeMatch(m map[string]string) string {
@@ -343,15 +719,11 @@ func ParseRules(b []byte) ([]Rule, error) {
 	if len(list) == 0 {
 		return nil, fmt.Errorf("threshold: no rules found")
 	}
-	seen := map[string]bool{}
+	if err := ValidateRules(list); err != nil {
+		return nil, err
+	}
 	for i := range list {
-		if err := list[i].validate(); err != nil {
-			return nil, err
-		}
-		if seen[list[i].ID] {
-			return nil, fmt.Errorf("threshold: duplicate rule id %q", list[i].ID)
-		}
-		seen[list[i].ID] = true
+		_ = list[i].validate()
 	}
 	return list, nil
 }
@@ -362,22 +734,40 @@ func (r *Rule) Describe() string {
 	if len(r.Match) > 0 {
 		what = "events with " + describeMatch(r.Match)
 	}
-	var first string
-	if r.Distinct != "" {
-		first = fmt.Sprintf("%d distinct %s values across %s per %s within %s", r.Count, r.Distinct, what, r.GroupBy, r.Window)
-	} else {
-		first = fmt.Sprintf("%d %s per %s within %s", r.Count, what, r.GroupBy, r.Window)
+	if r.When != "" {
+		what += " where " + r.When
 	}
-	if r.Then != nil {
-		return "an event with " + describeMatch(r.Then.Match) + " after " + first
+	if len(r.Rules) > 0 && r.kind() != TypeTemporal && r.kind() != TypeTemporalOrdered {
+		what = "events matching " + strings.Join(r.Rules, " or ")
 	}
-	return first
+	switch r.kind() {
+	case TypeMatch:
+		return "match-only (referenced by other rules): " + what
+	case TypeValueCount:
+		return fmt.Sprintf("%d distinct %s values across %s per %s within %s", r.Count, r.Distinct, what, r.GroupBy, r.span())
+	case TypeTemporal:
+		return fmt.Sprintf("all of %s, in any order, per %s within %s", strings.Join(r.Rules, ", "), r.GroupBy, r.span())
+	case TypeTemporalOrdered:
+		if r.Then != nil {
+			return "an event with " + describeMatch(r.Then.Match) + " after " + fmt.Sprintf("%d %s per %s within %s", r.Count, what, r.GroupBy, r.span())
+		}
+		first := r.Rules[0]
+		if r.Count > 1 {
+			first = fmt.Sprintf("%d× %s", r.Count, first)
+		}
+		return fmt.Sprintf("%s, then %s, in order, per %s within %s", first, strings.Join(r.Rules[1:], ", then "), r.GroupBy, r.span())
+	}
+	return fmt.Sprintf("%d %s per %s within %s", r.Count, what, r.GroupBy, r.span())
 }
 
-// Rules implements module.RuleLister.
+// Rules implements module.RuleLister. Match-only rules are listed too: their
+// ids are taken, and the dashboard shows what correlation rules build on.
 func (d *Detector) Rules() []module.RuleInfo {
 	out := make([]module.RuleInfo, 0, len(d.rules))
 	for _, r := range d.rules {
+		if d.only != "" && r.ID != d.only {
+			continue
+		}
 		info := module.RuleInfo{ID: r.ID, Description: r.Description, Severity: r.Severity, Summary: r.Describe()}
 		if r.Propose != nil {
 			info.Proposes = r.Propose.Kind

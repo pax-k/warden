@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +27,13 @@ type Match struct {
 	Kind   string        `yaml:"kind"`    // glob, e.g. "block_ip"
 	By     string        `yaml:"by"`      // glob, e.g. "rule:*"
 	MaxTTL time.Duration `yaml:"max_ttl"` // matches only if decided TTL <= MaxTTL
+	// Label conditions on the proposing rule's labels. Confidence and
+	// Spoofable take a comparison such as ">=2", "<3" or "3"; Attack is a
+	// glob over technique ids ("T1110*"). A proposal without labels matches
+	// no label condition.
+	Confidence string `yaml:"confidence,omitempty"`
+	Spoofable  string `yaml:"spoofable,omitempty"`
+	Attack     string `yaml:"attack,omitempty"`
 }
 
 // Rule maps a match to a verdict.
@@ -96,7 +104,12 @@ func (c *Config) Validate() error {
 		if !okVerdict(r.Decide) {
 			errs = append(errs, fmt.Errorf("policy.rules[%d].decide: invalid verdict %q", i, r.Decide))
 		}
-		for _, g := range []string{r.Match.Kind, r.Match.By} {
+		for _, c := range []string{r.Match.Confidence, r.Match.Spoofable} {
+			if _, _, err := parseCmp(c); err != nil {
+				errs = append(errs, fmt.Errorf("policy.rules[%d]: %w", i, err))
+			}
+		}
+		for _, g := range []string{r.Match.Kind, r.Match.By, r.Match.Attack} {
 			if _, err := path.Match(g, ""); err != nil {
 				errs = append(errs, fmt.Errorf("policy.rules[%d]: bad glob %q", i, g))
 			}
@@ -257,5 +270,67 @@ func (m Match) matches(p model.Proposal, ttl time.Duration) bool {
 	if m.MaxTTL > 0 && ttl > m.MaxTTL {
 		return false
 	}
+	if m.Confidence == "" && m.Spoofable == "" && m.Attack == "" {
+		return true
+	}
+	l := p.Labels
+	if l == nil {
+		return false
+	}
+	if m.Confidence != "" && !cmpMatch(m.Confidence, l.Confidence) {
+		return false
+	}
+	if m.Spoofable != "" && !cmpMatch(m.Spoofable, l.Spoofable) {
+		return false
+	}
+	if m.Attack != "" {
+		found := false
+		for _, a := range l.Attack {
+			if ok, _ := path.Match(m.Attack, a); ok {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
 	return true
+}
+
+// parseCmp parses ">=2", "<3", "=1" or "2" (0-3). Empty is no condition.
+func parseCmp(s string) (string, int, error) {
+	if s == "" {
+		return "", 0, nil
+	}
+	op := "="
+	for _, o := range []string{">=", "<=", ">", "<", "="} {
+		if rest, ok := strings.CutPrefix(s, o); ok {
+			op, s = o, rest
+			break
+		}
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil || n < 0 || n > 3 {
+		return "", 0, fmt.Errorf("bad label comparison %q (want e.g. \">=2\", values 0-3)", op+s)
+	}
+	return op, n, nil
+}
+
+func cmpMatch(cond string, v int) bool {
+	op, n, err := parseCmp(cond)
+	if err != nil {
+		return false
+	}
+	switch op {
+	case ">=":
+		return v >= n
+	case "<=":
+		return v <= n
+	case ">":
+		return v > n
+	case "<":
+		return v < n
+	}
+	return v == n
 }

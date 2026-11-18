@@ -1,28 +1,35 @@
 # Default HTTP rules for detector.threshold (path probes live in detector.pathprobe).
+# Labels: see rules/ssh.yaml.
 rules:
   - id: http-404-flood
     description: Many 404s from one client (content discovery / fuzzing)
+    type: event_count
     match: { kind: http.req, status: "404" }
     group_by: src_ip
     count: 30
-    window: 5m
+    timespan: 5m
     severity: medium
     propose: { kind: block_ip }
+    labels: { confidence: 2, spoofable: 0, attack: [T1595.003], attack_version: v19 }
 
   - id: http-4xx-flood
     description: Very many client errors from one client
+    type: event_count
     match: { kind: http.req, status: "4??" }
     group_by: src_ip
     count: 100
-    window: 5m
+    timespan: 5m
     severity: medium
     propose: { kind: block_ip }
+    labels: { confidence: 1, spoofable: 0, attack: [T1595], attack_version: v19 }
 
   - id: http-scanner-ua
     description: Request from a known attack/scanner tool (sqlmap, nikto, nuclei, …) by its User-Agent
+    type: event_count
     match: { kind: http.req, ua_class: scanner }
     group_by: src_ip
     count: 1
-    window: 10m
+    timespan: 10m
     severity: high
     propose: { kind: block_ip }
+    labels: { confidence: 3, spoofable: 0, attack: [T1595.002], attack_version: v19 }

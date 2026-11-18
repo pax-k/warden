@@ -305,10 +305,24 @@ func compile(p *Pack, reuse, keep map[string]module.Detector) ([]core.PackDetect
 		out = append(out, core.PackDetector{Name: name, Detector: &annotated{Detector: inner, p: p, mode: p.Meta.Mode}})
 		return nil
 	}
+	byID := map[string]threshold.Rule{}
 	for _, r := range p.Threshold {
-		r := r
-		if err := add("pack:"+p.Meta.ID+"/"+r.ID, r, func() (module.Detector, error) {
-			return threshold.NewDetector([]threshold.Rule{r}, 0)
+		byID[r.ID] = r
+	}
+	for _, r := range p.Threshold {
+		// A correlation rule carries the match-only rules it references, so
+		// editing one of those also changes its definition hash.
+		set := []threshold.Rule{r}
+		for _, ref := range r.Rules {
+			set = append(set, byID[ref])
+		}
+		id := r.ID
+		if err := add("pack:"+p.Meta.ID+"/"+r.ID, set, func() (module.Detector, error) {
+			d, err := threshold.NewDetector(set, 0)
+			if err != nil {
+				return nil, err
+			}
+			return d.ListOnly(id), nil
 		}); err != nil {
 			return nil, err
 		}

@@ -55,6 +55,32 @@ export interface Signal {
   summary: string;
   event_ids?: string[];
   proposes?: Proposal[];
+  labels?: Labels;
+}
+/**
+ * Labels describe how much a rule's signal can be trusted and what it is
+ * about. They travel from rule to signal, proposal, incident and evidence,
+ * and policy rules can match them.
+ */
+export interface Labels {
+  /**
+   * Confidence that a fire is a real attack: 1 low, 2 medium, 3 high
+   * (0: not stated, treated as low).
+   */
+  confidence: number /* int */;
+  /**
+   * Spoofable is how easily the key can be forged or framed: 0 not at all
+   * (e.g. a completed TCP handshake), up to 3 (e.g. a forged header).
+   */
+  spoofable: number /* int */;
+  /**
+   * Attack lists MITRE ATT&CK technique IDs, e.g. T1110.001.
+   */
+  attack: string[];
+  /**
+   * AttackVersion is the ATT&CK release the IDs refer to, e.g. "v19".
+   */
+  attack_version: string;
 }
 /**
  * IncidentState is the lifecycle of an incident. The tstype tag on
@@ -77,6 +103,10 @@ export interface Incident {
   state: 'open' | 'actioned' | 'closed';
   signals: Signal[];
   assessment?: Assessment;
+  /**
+   * Labels merged from the incident's signals.
+   */
+  labels?: Labels;
 }
 /**
  * ActionKind names something an actuator can do.
@@ -93,6 +123,10 @@ export interface Proposal {
   ttl: number /* nanoseconds */;
   reason: string;
   by: string; // "rule:<id>" or "analyst:<module>"
+  /**
+   * Labels of the rule that proposed it, for policy rules to match.
+   */
+  labels?: Labels;
 }
 /**
  * Verdict is the policy outcome for a proposal.
