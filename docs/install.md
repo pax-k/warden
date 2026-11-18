@@ -412,6 +412,26 @@ threat-intel platform, with your token:
   mode (with the `rules import sigma` converter) for normal review; YARA
   indicators are counted and left for file scanning (v0.5).
 
+**Telling your threat-intel platform what you saw.** `notifier.sighting`
+(opt-in) sends a **sighting** for each incident at or above `min_severity`
+(default high) whose key is a source address, and a **false-positive
+sighting** when you reject a proposal or unban an address:
+
+```yaml
+notifiers:
+  - module: notifier.sighting
+    config: { target: misp, url: "https://misp.example", key_env: MISP_KEY }
+  # or STIX 2.1 bundles, one per line, for OpenCTI's STIX import connector or
+  # a TAXII pipeline:
+  # - module: notifier.sighting
+  #   config: { target: stix-file, path: /var/lib/warden/sightings.jsonl }
+```
+
+Only the address, the number of matching signals, first and last time and
+the rule ids leave the host; never log lines, usernames, paths or hostnames.
+Set `negative: false` to send no false-positive sightings. Other notifiers
+never receive these reject / unban notices.
+
 ## Feed sets: dropping whole lists
 
 A list in `enricher.iplist` can also be dropped in the firewall before any of

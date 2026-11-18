@@ -192,6 +192,11 @@ chat:
     effort: medium
     api_key_env: ANTHROPIC_API_KEY
 
+# Sightings back to MISP or as STIX 2.1 files (OpenCTI import), opt-in; only
+# address, counts, times and rule ids leave the host. Add under notifiers:
+#   - module: notifier.sighting
+#     config: { target: misp, url: "https://misp.example", key_env: MISP_KEY }
+
 # Ship incidents, actions and audit findings to a SIEM as OCSF records
 # (exporter.otlp, exporter.http with json_lines | splunk_hec | elastic_bulk,
 # exporter.syslog with json | cef). At least once, never blocking detection.

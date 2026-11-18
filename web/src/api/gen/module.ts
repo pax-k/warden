@@ -287,6 +287,12 @@ export interface ExportRecord {
   ocsf: { [key: string]: any};
 }
 /**
+ * ReportFilter is implemented by notifiers that choose which report kinds
+ * they receive. Notifiers without it get every kind except operator
+ * feedback (model.FeedbackReport).
+ */
+export type ReportFilter = any;
+/**
  * Notifier delivers reports.
  */
 export type Notifier = 

@@ -261,6 +261,12 @@ export const ReportAudit: ReportKind = "audit";
 export const ReportDigest: ReportKind = "digest";
 export const ReportWatch: ReportKind = "watch";
 /**
+ * Operator feedback: a proposal rejected, a ban lifted. Delivered only
+ * to notifiers that ask for them (module.ReportFilter), e.g. sightings.
+ */
+export const ReportRejected: ReportKind = "rejected";
+export const ReportUnbanned: ReportKind = "unbanned";
+/**
  * Report is what notifiers receive.
  */
 export interface Report {
