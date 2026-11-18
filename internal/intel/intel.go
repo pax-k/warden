@@ -28,6 +28,8 @@ import (
 	"time"
 
 	"go4.org/netipx"
+
+	"github.com/pax-k/warden/internal/policy"
 )
 
 // List describes one source.
@@ -297,6 +299,9 @@ func Parse(r io.Reader, format string) ([]netip.Prefix, error) {
 			tok = f[0]
 		}
 		p, err := parsePrefix(tok)
+		if errors.Is(err, errTooWide) {
+			continue // well-formed but refused; not a format problem
+		}
 		if err != nil {
 			bad++
 			continue
@@ -310,11 +315,24 @@ func Parse(r io.Reader, format string) ([]netip.Prefix, error) {
 	if bad > 0 && bad > n/10 {
 		return nil, fmt.Errorf("%d of %d entries do not parse; wrong format?", bad, bad+n)
 	}
-	set, err := b.IPSet()
+	set, err := cleanSet(&b)
 	if err != nil {
 		return nil, err
 	}
 	return set.Prefixes(), nil
+}
+
+// errTooWide marks a prefix wider than policy allows for any feed or list.
+var errTooWide = errors.New("prefix too wide")
+
+// cleanSet builds the set with the special ranges (private, loopback,
+// link-local, multicast, reserved) cut out. A reputation list never needs
+// them, and a poisoned one must not turn them into a ban or a feed set.
+func cleanSet(b *netipx.IPSetBuilder) (*netipx.IPSet, error) {
+	for _, p := range policy.SpecialRanges {
+		b.RemovePrefix(p)
+	}
+	return b.IPSet()
 }
 
 func parsePrefix(s string) (netip.Prefix, error) {
@@ -323,10 +341,19 @@ func parsePrefix(s string) (netip.Prefix, error) {
 		if err != nil {
 			return p, err
 		}
-		if p.Addr().Is4In6() {
-			p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
+		if p.Addr().Is4In6() && p.Bits() < 96 {
+			// Wider than all of IPv4; also has no IPv4 form.
+			return netip.Prefix{}, fmt.Errorf("%w: %s", errTooWide, s)
 		}
-		return p.Masked(), nil
+		p = policy.UnmapPrefix(p)
+		minBits := policy.MinFeedBits6
+		if p.Addr().Is4() {
+			minBits = policy.MinFeedBits4
+		}
+		if p.Bits() < minBits {
+			return netip.Prefix{}, fmt.Errorf("%w: %s", errTooWide, p)
+		}
+		return p, nil
 	}
 	a, err := netip.ParseAddr(s)
 	if err != nil {
@@ -664,7 +691,7 @@ func loadFile(name string) (*netipx.IPSet, error) {
 	for _, p := range prefixes {
 		b.AddPrefix(p)
 	}
-	return b.IPSet()
+	return cleanSet(&b)
 }
 
 // parseThreatFox reads a ThreatFox API answer ({"query_status":"ok",
@@ -699,7 +726,7 @@ func parseThreatFox(r io.Reader) ([]netip.Prefix, error) {
 			b.AddPrefix(p)
 		}
 	}
-	set, err := b.IPSet()
+	set, err := cleanSet(&b)
 	if err != nil {
 		return nil, err
 	}

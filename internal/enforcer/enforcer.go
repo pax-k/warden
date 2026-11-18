@@ -163,6 +163,9 @@ func (l *Local) validate(kind model.ActionKind, target string, ttl time.Duration
 		if err != nil {
 			return fmt.Errorf("%w: bad ip %q", ErrRefused, target)
 		}
+		if err := policy.CheckBanAddr(addr); err != nil {
+			return fmt.Errorf("%w: %s: %v", ErrRefused, target, err)
+		}
 		if policy.Protected(addr, l.neverTouch) {
 			return fmt.Errorf("%w: %s is in never_touch", ErrRefused, target)
 		}

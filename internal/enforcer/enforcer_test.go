@@ -59,6 +59,13 @@ func TestSocketRoundTrip(t *testing.T) {
 		{ID: "a4", Kind: model.ActBlockIP, Target: "198.51.100.2", TTL: 0},
 		{ID: "a5", Kind: model.ActBlockIP, Target: "198.51.100.2", TTL: 365 * 24 * time.Hour},
 		{ID: "a6", Kind: "exec", Target: "rm -rf /"},
+		// A zone used to slip past never_touch: Prefix.Contains is false for
+		// a zoned address, and the actuator drops the zone.
+		{ID: "a7", Kind: model.ActBlockIP, Target: "::1%lo", TTL: time.Hour},
+		{ID: "a8", Kind: model.ActBlockIP, Target: "2001:db8::5%x", TTL: time.Hour},
+		{ID: "a9", Kind: model.ActBlockIP, Target: "fe80::1", TTL: time.Hour},
+		{ID: "a10", Kind: model.ActBlockIP, Target: "169.254.169.254", TTL: time.Hour},
+		{ID: "a11", Kind: model.ActBlockIP, Target: "224.0.0.1", TTL: time.Hour},
 	} {
 		if _, err := c.Apply(ctx, bad); err == nil {
 			t.Fatalf("expected refusal for %+v", bad)
@@ -137,6 +144,12 @@ func TestBlockSet(t *testing.T) {
 		"bad name":             feedAction("Drop List", "203.0.113.0/24"),
 		"over per-set cap":     feedAction("drop", "203.0.113.0/26", "203.0.113.64/26", "203.0.113.128/26", "203.0.113.192/26"),
 		"no ttl":               {Kind: model.ActBlockSet, Target: "drop", Set: &model.SetSpec{Count: 1, Prefixes: []string{"203.0.113.0/24"}}},
+		"half of ipv4":         feedAction("drop", "128.0.0.0/1"),
+		"everything":           feedAction("drop", "0.0.0.0/0"),
+		"private range":        feedAction("drop", "10.0.0.0/8"),
+		"link-local":           feedAction("drop", "169.254.0.0/16"),
+		"v6 link-local":        feedAction("drop", "fe80::/10"),
+		"wide v6":              feedAction("drop", "2000::/3"),
 	} {
 		if _, err := l.Apply(ctx, a); !errors.Is(err, ErrRefused) {
 			t.Errorf("%s: want refused, got %v", name, err)

@@ -50,6 +50,48 @@ func TestParse(t *testing.T) {
 	}
 }
 
+// A poisoned list must not become a ban on huge or special ranges: wide
+// prefixes are skipped, special ranges are cut out, and neither counts as a
+// format error.
+func TestParseFiltersPoison(t *testing.T) {
+	poison := `0.0.0.0/0
+128.0.0.0/1
+::/0
+2000::/3
+10.0.0.0/8
+192.168.1.5
+169.254.169.254
+fe80::/64
+198.51.100.7
+203.0.113.0/24
+::ffff:0:0/80
+`
+	ps, err := Parse(strings.NewReader(poison), "plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, p := range ps {
+		got = append(got, p.String())
+	}
+	if want := "198.51.100.7/32,203.0.113.0/24"; strings.Join(got, ",") != want {
+		t.Fatalf("got %v, want %s", got, want)
+	}
+	// A wide prefix that only partly covers a special range keeps the rest.
+	ps, err = Parse(strings.NewReader("172.0.0.0/8\n"), "plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range ps {
+		if p.Overlaps(netip.MustParsePrefix("172.16.0.0/12")) {
+			t.Fatalf("%s overlaps 172.16.0.0/12", p)
+		}
+	}
+	if len(ps) == 0 {
+		t.Fatal("172.0.0.0/8 minus 172.16.0.0/12 should keep the rest")
+	}
+}
+
 func TestUpdateAndLoad(t *testing.T) {
 	body := atomic.Value{}
 	body.Store("198.51.100.0/24\n203.0.113.5\n")
