@@ -32,7 +32,7 @@ starts in monitor mode (rule packs plan).
 | **cdncheck** (ProjectDiscovery) | **Integrate its data** | CDN / WAF / cloud CIDRs as `cdn.*` fields; never ban a CDN edge; warn when behind a CDN ([I11](projectdiscovery-plan.md#i11-enrichercdncheck-v03-threat-intel-merged-74)) |
 | **Nuclei CVE templates, KEV / EPSS, vulnx** | **Integrate as content and evidence** | generated CVE path pack, "probe answered 200" rule, KEV / EPSS facts ([I12, I13](projectdiscovery-plan.md)) |
 | **nuclei scanner** | **Integrate, out of the daemon** | allowlisted self-scan job ([I14](projectdiscovery-plan.md#i14-warden-scan-exposure-a-self-scan-with-nuclei-v05-files-and-host-state)) |
-| Falco / Tetragon / Tracee | Design reference for v0.7 eBPF | lists, macros, exceptions, maturity tags, monitor/enforce modes |
+| Falco / Tetragon / Tracee | Design reference for v0.7 eBPF and v0.9 Prevention ([prevention plan](prevention-plan.md)) | lists, macros, exceptions, maturity tags, monitor/enforce modes |
 | OCSF / ECS | Field names on export only | sightings, webhooks |
 | YARA C / go-yara / YARA-X Go bindings | **No** | all need cgo |
 | Coraza / CRS inline WAF | **No** | puts warden in the request path (rule packs plan, out of scope) |
@@ -474,8 +474,9 @@ Start with I1 and I2: they improve every later phase.
 ## Out of scope
 
 - **cgo YARA bindings** (go-yara, YARA-X Go): ADR 0003.
-- **Process-memory scanning.** It needs root or `CAP_SYS_PTRACE` against every process,
-  and it is the opposite of a small enforcer.
+- **Process-memory scanning in the daemon or the enforcer.** It needs root or
+  `CAP_SYS_PTRACE` against every process, the opposite of a small enforcer. It is
+  planned as a one-shot job instead: K2 in the [prevention plan](prevention-plan.md).
 - **A full STIX pattern engine.** Only IP equality is supported; everything else becomes a draft pack.
 - **Running osquery's audit or BPF tables, or bundling osquery.**
 - **Inline WAF (Coraza / CRS in the request path).**

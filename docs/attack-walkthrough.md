@@ -88,5 +88,6 @@ happened.
 - Not an inline proxy or WAF: it never sits in the request path, so it can't
   slow down or take down your service.
 - Not a replacement for patching, an edge WAF or in-app checks.
-- Not an EDR: it does not watch processes or files in real time (eBPF sensors
-  are on the roadmap for v0.7).
+- Not an EDR yet: it does not watch processes or files in real time. Kernel
+  telemetry is planned for v0.7, and exec blocking, memory protections and
+  self-protection for v0.9 ([prevention plan](prevention-plan.md)).
