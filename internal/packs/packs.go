@@ -35,6 +35,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -188,13 +189,23 @@ type Result struct {
 	Modes     map[string]string // rule id -> mode
 	Info      []core.PackInfo   // every pack, including failed and inactive ones
 	Errors    []error
+	// Cache maps each compiled detector's key (name + rule definition hash)
+	// to its inner detector, so the next Build can reuse unchanged ones and
+	// keep their window state.
+	Cache map[string]module.Detector
 }
 
 // Build loads the built-in packs and every *.yaml file in dirs, validates each
 // pack on its own, and compiles the active ones. taken holds rule ids already
 // in use (configured detectors, approved drafts) with their owner.
 func Build(dirs []string, taken map[string]string, now time.Time) *Result {
-	res := &Result{Modes: map[string]string{}}
+	return BuildReusing(dirs, taken, now, nil)
+}
+
+// BuildReusing is Build, reusing detectors from a previous Result's Cache
+// whose rule definition is unchanged.
+func BuildReusing(dirs []string, taken map[string]string, now time.Time, cache map[string]module.Detector) *Result {
+	res := &Result{Modes: map[string]string{}, Cache: map[string]module.Detector{}}
 	used := map[string]string{}
 	for k, v := range taken {
 		used[k] = v
@@ -219,6 +230,9 @@ func Build(dirs []string, taken map[string]string, now time.Time) *Result {
 		}
 		sort.Strings(files)
 		for _, f := range files {
+			if strings.HasPrefix(filepath.Base(f), ".") {
+				continue // hidden: editor swap and temp files
+			}
 			b, err := os.ReadFile(f)
 			if err != nil {
 				fail(core.PackInfo{Source: f}, err)
@@ -244,7 +258,7 @@ func Build(dirs []string, taken map[string]string, now time.Time) *Result {
 				res.Info = append(res.Info, info)
 				continue
 			}
-			dets, err := Compile(p)
+			dets, err := compile(p, cache, res.Cache)
 			if err != nil {
 				fail(info, fmt.Errorf("%s: %w", f, err))
 				continue
@@ -271,23 +285,52 @@ func clash(p *Pack, used map[string]string) error {
 
 // Compile turns a pack into detectors: one per threshold rule (so a reload can
 // keep the state of unchanged rules) and one for its path-probe patterns.
-func Compile(p *Pack) ([]core.PackDetector, error) {
+func Compile(p *Pack) ([]core.PackDetector, error) { return compile(p, nil, nil) }
+
+func compile(p *Pack, reuse, keep map[string]module.Detector) ([]core.PackDetector, error) {
 	var out []core.PackDetector
+	add := func(name string, def any, build func() (module.Detector, error)) error {
+		key := name + "@" + defHash(def)
+		inner, ok := reuse[key]
+		if !ok {
+			d, err := build()
+			if err != nil {
+				return err
+			}
+			inner = d
+		}
+		if keep != nil {
+			keep[key] = inner
+		}
+		out = append(out, core.PackDetector{Name: name, Detector: &annotated{Detector: inner, p: p}})
+		return nil
+	}
 	for _, r := range p.Threshold {
-		d, err := threshold.NewDetector([]threshold.Rule{r}, 0)
-		if err != nil {
+		r := r
+		if err := add("pack:"+p.Meta.ID+"/"+r.ID, r, func() (module.Detector, error) {
+			return threshold.NewDetector([]threshold.Rule{r}, 0)
+		}); err != nil {
 			return nil, err
 		}
-		out = append(out, core.PackDetector{Name: "pack:" + p.Meta.ID + "/" + r.ID, Detector: &annotated{Detector: d, p: p}})
 	}
 	if len(p.PathProbe) > 0 {
-		d, err := pathprobe.New(PathProbeRuleID(p.Meta.ID), p.PathProbe, pathprobe.Options{})
-		if err != nil {
+		if err := add("pack:"+p.Meta.ID+"/path-probe", p.PathProbe, func() (module.Detector, error) {
+			return pathprobe.New(PathProbeRuleID(p.Meta.ID), p.PathProbe, pathprobe.Options{})
+		}); err != nil {
 			return nil, err
 		}
-		out = append(out, core.PackDetector{Name: "pack:" + p.Meta.ID + "/path-probe", Detector: &annotated{Detector: d, p: p}})
 	}
 	return out, nil
+}
+
+// defHash identifies a rule definition: same YAML, same detector state.
+func defHash(v any) string {
+	b, err := yaml.Marshal(v)
+	if err != nil {
+		return "?"
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
 }
 
 // annotated adds the pack's identity to a detector's rule listing.

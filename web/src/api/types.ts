@@ -10,7 +10,7 @@ import type { AuditSummary, Rate, WatchStatus } from "./gen/core";
 import type { Action, Event, Finding, Incident, Receipt, Severity } from "./gen/model";
 import type { ActionRow, Bucket, SourceStat } from "./gen/store";
 
-export type { AuditResult, AuditSummary, Rate, RuleStatus, Status } from "./gen/core";
+export type { AuditResult, AuditSummary, PackInfo, Rate, RuleStatus, Status } from "./gen/core";
 export type { Outcome as SimOutcome, Result as SimResult } from "./gen/drafts";
 export type {
   Action,
@@ -24,7 +24,15 @@ export type {
   Signal,
   Verdict,
 } from "./gen/model";
-export type { ActionRow, Bucket, Conversation, RuleDraft, SourceStat, WatchQuery } from "./gen/store";
+export type {
+  ActionRow,
+  Bucket,
+  Conversation,
+  RuleDraft,
+  RuleReload,
+  SourceStat,
+  WatchQuery,
+} from "./gen/store";
 
 export type ActionStatus = Action["status"];
 export type IncidentState = Incident["state"];

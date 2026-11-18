@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -135,19 +136,27 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// Rule packs: each pack loads or fails on its own; a bad pack never
-			// stops the daemon (see `warden rules list`).
-			pr := packs.Apply(e, cfg.Rules.Dirs, time.Now())
+			// Rule packs: at startup each pack loads or fails on its own, so a
+			// bad pack never stops the daemon (see `warden rules list`). Later
+			// reloads (file change, SIGHUP, `warden ctl rules reload`) are all
+			// or nothing and keep the running set on any error.
+			reloader := packs.NewReloader(e, cfg.Rules.Dirs, st, log.With("component", "packs"))
+			pr := reloader.Load(ctx)
 			for _, err := range pr.Errors {
 				log.Error("rule pack not loaded", "err", err)
 			}
 			log.Info("rule packs loaded", "detectors", len(pr.Detectors))
+			go func() {
+				if err := reloader.Watch(ctx); err != nil {
+					log.Error("rule pack watcher stopped; reload with SIGHUP or `warden ctl rules reload`", "err", err)
+				}
+			}()
 
 			ln, err := enforcer.Listen(cfg.CtlSocket, cfg.Enforcer.SocketGroup)
 			if err != nil {
 				return fmt.Errorf("ctl socket: %w", err)
 			}
-			api := apiHandler(ctx, cfg, e, log, filepath.Join(cfg.DataDir, "rules.d"))
+			api := apiHandler(ctx, cfg, e, log, filepath.Join(cfg.DataDir, "rules.d"), reloader.Register(st))
 			ctlSrv := &http.Server{Handler: api, ReadHeaderTimeout: 10 * time.Second}
 			go func() { _ = ctlSrv.Serve(ln) }()
 			defer ctlSrv.Close()
@@ -185,9 +194,10 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 					nc, err := load()
 					if err != nil {
 						log.Error("reload failed; keeping current policy", "err", err)
-						continue
+					} else {
+						e.ReloadPolicy(nc.Policy)
 					}
-					e.ReloadPolicy(nc.Policy)
+					_, _ = reloader.Reload(ctx, packs.TriggerSignal) // logs its own errors
 				}
 			}()
 
@@ -305,6 +315,46 @@ TAG selects a parser (sshd, nginx); without it every parser is tried.`,
 	cmd.Flags().StringVar(&serve, "serve", "", "after replaying, serve the dashboard over the result on this address (e.g. 127.0.0.1:9478)")
 	cmd.Flags().StringVar(&now, "now", "", "RFC3339 time to anchor the simulated clock (syslog lines have no year)")
 	return cmd
+}
+
+// rulesCtl is `warden ctl rules reload|reloads`.
+func rulesCtl(client func() (*ctl.Client, error), printJSON func(*cobra.Command, any) error) *cobra.Command {
+	reload := &cobra.Command{
+		Use:   "reload",
+		Short: "Reload rule packs now (all or nothing: on any error the running set is kept)",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := client()
+			if err != nil {
+				return err
+			}
+			var rec map[string]any
+			err = c.Do(cmd.Context(), "POST", "/v1/rules/reload", nil, &rec)
+			if rec != nil {
+				_ = printJSON(cmd, rec)
+			}
+			return err
+		},
+	}
+	var limit int
+	reloads := &cobra.Command{
+		Use:   "reloads",
+		Short: "Show recent rule-pack loads and reloads",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := client()
+			if err != nil {
+				return err
+			}
+			var v any
+			if err := c.Do(cmd.Context(), "GET", "/v1/rules/reloads", url.Values{"limit": {strconv.Itoa(limit)}}, &v); err != nil {
+				return err
+			}
+			return printJSON(cmd, v)
+		},
+	}
+	reloads.Flags().IntVar(&limit, "limit", 10, "how many")
+	c := &cobra.Command{Use: "rules", Short: "Rule packs on a running daemon"}
+	c.AddCommand(reload, reloads)
+	return c
 }
 
 func rulesCmd(load func() (*config.Config, error)) *cobra.Command {
@@ -508,6 +558,7 @@ func ctlCmd(load func() (*config.Config, error)) *cobra.Command {
 		simple("unban IP", "Remove all active bans for an IP", "DELETE", "/v1/bans/{}", nil, anyOut),
 		simple("audit", "Run an audit now (via the daemon) and show the result", "POST", "/v1/audit", nil, anyOut),
 		simple("findings", "Show the latest audit findings", "GET", "/v1/findings", nil, anyOut),
+		rulesCtl(client, printJSON),
 	)
 	return cmd
 }

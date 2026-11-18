@@ -61,6 +61,10 @@ export const useFindings = () => useQuery({ queryKey: ["findings"], queryFn: api
 
 export const useRules = (since = "7d") =>
   useQuery({ queryKey: ["rules", since], queryFn: () => api.rules(since) });
+/** Rule packs and the most recent (re)loads; both refresh on "rules" updates. */
+export const usePacks = () => useQuery({ queryKey: ["rules", "packs"], queryFn: () => api.packs() });
+export const useRuleReloads = (limit = 5) =>
+  useQuery({ queryKey: ["rules", "reloads", limit], queryFn: () => api.ruleReloads(limit) });
 
 export const useIp = (addr: string) => useQuery({ queryKey: ["ip", addr], queryFn: () => api.ip(addr) });
 
@@ -90,6 +94,7 @@ export const useDecideDraft = () =>
     ["drafts", "rules"],
   );
 export const useCreateDraft = () => useInvalidating(api.createDraft, ["drafts"]);
+export const useReloadRules = () => useInvalidating((_: undefined) => api.reloadRules(), ["rules"]);
 
 export const useWatches = () =>
   useQuery({ queryKey: ["watches"], queryFn: api.watches, refetchInterval: 30_000 });
