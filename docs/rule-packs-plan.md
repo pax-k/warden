@@ -155,7 +155,7 @@ Every failure path gets a metric and shows on the dashboard health tile.
 - Reading this needs the Docker API, which is root-equivalent. The daemon must
   not get it (ADR 0002). Run it as a **separate one-shot job**: root, no
   network, read-only API calls only, findings handed to the daemon over the
-  ctl socket, started by a systemd timer. Needs ADR 0006 to amend ADR 0002.
+  ctl socket, started by a systemd timer. Needs [ADR 0006](adr/0006-one-shot-jobs.md) to amend ADR 0002.
 - Podman: the same auditor against the rootless socket where available.
 
 ## R9: proxy deny-map actuator (behind a CDN)
@@ -187,8 +187,8 @@ R10 needs R3.
 | Milestone | Phases |
 |---|---|
 | v0.2 More signal | R0, R1, R2, R3, R4, R5 |
-| v0.3 Adaptive | R6, R7, R8 |
-| v0.5 eBPF | R9 (with the other new actuators) |
+| v0.4 Adaptive | R6, R7, R8 |
+| v0.7 eBPF | R9 (with the other new actuators) |
 | v1.0 Fleet | R10 |
 
 ## Out of scope

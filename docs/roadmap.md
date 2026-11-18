@@ -1,8 +1,15 @@
 # Roadmap
 
 > Milestones v0.2–v1.0 include the phases of the
-> [decision-models plan](decision-models-plan.md) (marked P0a…P5) and the
-> [rule packs plan](rule-packs-plan.md) (marked R0…R10).
+> [decision-models plan](decision-models-plan.md) (marked P0a…P5), the
+> [rule packs plan](rule-packs-plan.md) (marked R0…R10) and the
+> [integrations plan](integrations-plan.md) (marked I1…I10).
+>
+> **Renumbered on 2026-11-18.** Two new milestones were added (v0.3 Threat intel and
+> v0.5 Files and host state), so later milestones moved: Adaptive v0.3 → v0.4,
+> Autonomous agent v0.4 → v0.6, eBPF v0.5 → v0.7, Hardening as code v0.6 → v0.8.
+> Accepted ADRs keep the old numbers. ADR 0004's "v0.4" and ADR 0005's
+> "roadmap v0.6" now mean v0.6 Autonomous agent and v0.8 Hardening as code.
 
 ## v0.1 (MVP) — released as v0.1.0
 
@@ -36,8 +43,8 @@ summaries. Safe to run unattended (starts in dry-run).
 
 ### Not in v0.1 (interfaces leave room)
 
-eBPF sensors, behavioural baselines, Falco/Suricata ingest, analyst
-auto-actions, auto-applied hardening, fleet mode. (The web UI and
+eBPF sensors, behavioural baselines, Falco/Suricata ingest, threat-intel
+feeds, file scanning, analyst auto-actions, auto-applied hardening, fleet mode. (The web UI and
 LLM-drafted rules behind a review queue were pulled forward; see ADR 0005.)
 
 ## Later
@@ -65,8 +72,46 @@ LLM-drafted rules behind a review queue were pulled forward; see ADR 0005.)
   empty); scanner UA fires on the first request; feeds P0b.
 - **R5** Failure behaviour as settings (enforcer unreachable, bad pack,
   store full), each with a metric and a health tile.
+- **I1** Threshold rules on Sigma correlation semantics: `event_count`,
+  `value_count`, `temporal`, `temporal_ordered`; match-only rules referenced
+  by id; optional `when:` condition in expr-lang; labels `confidence`,
+  `spoofable`, `attack` (ATT&CK IDs) carried into incidents and matchable by
+  policy. Delivers P0a. Existing rule fields stay as aliases.
+- **I2** Pack test fixtures: `tests/` with a log file, parser tag and expected
+  incidents and counts; `warden rules test --pack`, `--generate`, `warden rules coverage`;
+  CI runs every built-in pack; hot reload (R2) refuses a pack that fails its
+  own tests. Corpora from `testdata/` plus Nuclei / CRS-generated traffic
+  (`make corpus`).
+- **I3** `Enricher` module kind (shared with GeoIP/ASN): `enricher.iplist`
+  (Spamhaus DROP, abuse.ch Feodo, blocklist.de; all off by default; keyed
+  sources need the operator's key) and `enricher.warninglist` (bundled MISP
+  warninglists, CC0). Intel is evidence for rules and the analyst, not a
+  verdict. Feed-flagged benign keys (CDNs, crawlers, research scanners) are
+  never `auto`-banned by low-confidence rules.
 
-### v0.3 Adaptive
+### v0.3 Threat intel
+
+Goal: consume and contribute threat intelligence without letting a feed ban
+anything the operator has not promoted.
+
+- **I4** Feed-driven set blocking: action kind `block_set` (list id, content
+  hash, expiry) loaded into an nftables interval set by atomic swap;
+  never-touch checked by **prefix overlap** in daemon and enforcer; size caps;
+  feeds start in monitor ("would have dropped N") and the operator promotes
+  them. [ADR 0007](adr/0007-feed-derived-blocking.md).
+- **I5** Indicator consumers: `enricher.taxii` (TAXII 2.1 polling),
+  `enricher.opencti` (resumable SSE live stream; honours `valid_until`,
+  decay and revocation), `enricher.misp` (feeds / events, `to_ids` IP
+  attributes). Only the STIX IP-equality pattern is used. `warden intel pull-rules`
+  turns Sigma/YARA indicators into a draft pack for normal review.
+- **I6** `notifier.sighting` (OpenCTI, MISP, STIX file): sightings for
+  incidents, negative / false-positive sightings when the operator rejects,
+  unbans or marks benign. Opt-in; sends only key, counts, times and rule ids.
+- **Sigma import:** `warden rules import sigma`, an offline converter for
+  `product: linux` (sshd, auth, syslog) and `category: webserver`, with a
+  field-mapping file. Output is a normal pack (tests, backtest, monitor).
+
+### v0.4 Adaptive
 
 - **P1** `detector.baseline`: per-minute series per key, per account and
   host-wide; per-account profile (usual sources, hours). Prediction behind a
@@ -87,10 +132,33 @@ LLM-drafted rules behind a review queue were pulled forward; see ADR 0005.)
 - **R7** Container logs through the Docker journald driver; container name on
   events and incidents; parser chosen per container.
 - **R8** Container posture audit (privileged, caps, root, Docker socket mounts,
-  `0.0.0.0` ports) as a separate root one-shot job without network; ADR 0006
-  amends ADR 0002.
+  `0.0.0.0` ports) as a separate root one-shot job without network;
+  [ADR 0006](adr/0006-one-shot-jobs.md) amends ADR 0002.
 
-### v0.4 Autonomous agent
+### v0.5 Files and host state
+
+Goal: see what logs cannot — dropped webshells and miners, new SSH keys, cron
+entries and units — and tie it back to the traffic that caused it.
+
+- **I7** `warden scan`: YARA file scanning as a one-shot systemd job outside
+  the daemon (no network, CPU / IO quotas, its own hardening; ADR 0006).
+  Engines: pure-Go `yargo` (default, in the static binary) and an optional
+  pinned YARA-X `yr` binary for modules. Webroots, upload dirs, tmp,
+  `/dev/shm`, cron and systemd paths; size, time and mtime/hash caching. Built-in pack of
+  MIT/DRL rules with attribution in findings; larger sets fetched at runtime.
+  New YARA packs start in monitor and are checked against a clean scan
+  first. No quarantine or delete.
+- **I8** Files × traffic correlation: `file.yara` events in the same store as
+  web events (requests to a flagged path → block the requester; upload
+  followed by a flagged file → critical). `source.fswatch` (inotify) triggers
+  single-path scans in the scan unit. The chat agent may draft YARA rules for
+  review, not promote them.
+- **I9** `parser.osquery` for osquery's differential results log, plus a
+  shipped osquery pack (`authorized_keys`, crontab, systemd units, kernel
+  modules, listeners, SUID, users) and a matching warden rule pack.
+  Optional; warden never depends on osquery or uses its audit/BPF tables.
+
+### v0.6 Autonomous agent
 
 - **P3** Typed questions (intent, credential misuse, risk score); the engine,
   not the model, builds ban proposals from the incident key; cascade (cheap
@@ -105,7 +173,7 @@ LLM-drafted rules behind a review queue were pulled forward; see ADR 0005.)
   act.
 - Agent drafts rules into a review queue.
 
-### v0.5 eBPF
+### v0.7 eBPF
 
 - `source.ebpf` (cilium/ebpf) for exec/connect/file; `kill_proc` and cgroup
   egress isolation actuators.
@@ -113,10 +181,15 @@ LLM-drafted rules behind a review queue were pulled forward; see ADR 0005.)
   an nginx / Caddy deny-map actuator in the enforcer (not an inline proxy).
 - Forecasters on eBPF series (egress, process rates).
 
-### v0.6 Hardening as code
+### v0.8 Hardening as code
 
 - Auditors emit fix diffs; `warden harden plan|apply` with backup and
   rollback; CIS profiles.
+- **I10** Check packs: declarative audit checks as data (Wazuh SCA style:
+  `condition: all|any|none`, file / regex / dir / allowlisted command /
+  process / sysctl / listener rules, rationale, remediation, CIS IDs), with
+  Velociraptor-style `precondition` and parameters. Go auditors stay for
+  checks that need code.
 
 ### v1.0 Fleet
 
@@ -125,4 +198,8 @@ LLM-drafted rules behind a review queue were pulled forward; see ADR 0005.)
   several hosts within an hour).
 - Answer cache keyed on bucketed evidence.
 - **R10** Signed rule feeds (minisign / Sigstore), always starting in
-  monitor; distributed by warden-hub.
+  monitor; distributed by warden-hub. Also carries runtime-fetched YARA sets
+  (I7).
+- Hub consensus (CrowdSec-style): only signals from hash-pinned, unmodified
+  packs count; a quorum of independent hosts; every shared decision expires.
+  The hub never redistributes feeds whose terms forbid it.

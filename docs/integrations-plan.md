@@ -1,0 +1,455 @@
+# Plan: learning from YARA, OpenCTI, osquery and friends
+
+Status: proposed (2026-11-18). Phases are marked I1…I10. They extend the
+[rule packs plan](rule-packs-plan.md) (R…) and the
+[decision-models plan](decision-models-plan.md) (P…), and do not replace them.
+Versions and licences were checked on 2026-11-18; recheck before you depend on any of them.
+
+## Question
+
+Which tools in the host-detection and threat-intel space should warden
+integrate with, which should it copy ideas from, and which should it leave alone?
+The hard constraints come from the ADRs: pure Go and no cgo (0003), an
+unprivileged networked daemon plus a tiny root enforcer (0002), an
+advisory-only LLM (0004), and protection that ships as data, is backtested and
+starts in monitor mode (rule packs plan).
+
+## Short answer
+
+| Tool / format | Verdict | How |
+|---|---|---|
+| **Sigma** (spec 2.1 correlation) | **Adopt the semantics** | warden's threshold rules become Sigma correlation types in warden YAML; an offline `sigma import` for Linux/web rules |
+| **CrowdSec** (scenarios, hubtest, labels) | **Copy ideas** | per-pack test fixtures, `confidence`/`spoofable`/ATT&CK labels, consensus for the hub |
+| **Threat-intel feeds** (Spamhaus DROP, abuse.ch Feodo, blocklist.de…) | **Integrate** | `Enricher` modules with refreshing IP sets; feed bans go through policy in monitor first |
+| **MISP warninglists** (CC0) | **Integrate, bundle** | a "never auto-ban from intel" layer next to `never_touch` |
+| **OpenCTI / MISP / TAXII 2.1** | **Integrate both ways** | consume IP indicators (TAXII pull or OpenCTI SSE); produce STIX Sightings, including false positives |
+| **YARA** | **Integrate, out of the daemon** | file-scan auditor run as a separate one-shot job; pure-Go `yargo` by default, `yr` (YARA-X) optional |
+| **osquery** | **Integrate as an optional source** | tail its differential results log; warden never depends on it |
+| **Wazuh SCA / Velociraptor artifacts** | **Copy ideas** | declarative "check packs" for auditors, with preconditions and parameters |
+| **Nuclei templates / OWASP CRS** | **Use as content and test traffic** | seed path-probe packs; generate replay corpora |
+| Falco / Tetragon / Tracee | Design reference for v0.7 eBPF | lists, macros, exceptions, maturity tags, monitor/enforce modes |
+| OCSF / ECS | Field names on export only | sightings, webhooks |
+| YARA C / go-yara / YARA-X Go bindings | **No** | all need cgo |
+| Coraza / CRS inline WAF | **No** | puts warden in the request path (rule packs plan, out of scope) |
+| XCCDF/OVAL, Wazuh 4.x XML | **No** | heavy; keep CIS IDs as metadata only |
+
+The idea that matters most is not a format. warden already has two pieces most of these tools
+lack: **stored events to backtest against** and **a policy gate between
+detection and action**. Everything below is designed to plug into both, so that YARA hits,
+feed entries, osquery rows and imported Sigma rules all become ordinary
+events or signals. They are backtested and monitored like rules, and they can only
+act through `policy.Decide` and the enforcer.
+
+```
+feeds (DROP, TAXII, OpenCTI) ─► Enricher ─► event.Fields[intel.*] ─┐
+osquery results log ─► source.file + parser.osquery ─► events ─────┼─► detectors ─► signals ─► correlator
+yara scan job ─► findings + file events (over ctl socket) ─────────┘          │
+                                                                               ▼
+warninglists + never_touch ─────────────────────────────────────────►  policy.Decide ─► enforcer
+incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
+```
+
+## What each tool does well (and what it does not)
+
+### Sigma
+- Spec 2.1 (2025-08) defines correlation rules with `event_count`,
+  `value_count`, `temporal` and `temporal_ordered` types, plus `group-by`,
+  `timespan` and `condition: {gte: N, field: x}`. This is warden's
+  `count` / `distinct` / `group_by` / `window` nearly one-to-one, plus
+  **sequences**, which roadmap item P0a ("success after failures") needs anyway.
+- About 3,160 SigmaHQ rules exist, but only about 211 target Linux: about 123 are
+  process_creation (needs eBPF/auditd), 53 are auditd, and 1 is sshd. Web
+  server rules are few (about 13 generic). SigmaHQ ships no correlation rules
+  and has no Linux regression data.
+- Go evaluators (`bradleyjkemp/sigma-go`, `runreveal/sigmalite`) handle the
+  detection section and none of them supports correlation.
+- **Lesson:** adopt the semantics and vocabulary, which makes rules familiar and
+  portable. Importing the Sigma corpus buys compatibility more than coverage.
+
+### CrowdSec
+- It is the closest tool to warden: pure Go, log → leaky bucket → decision with a duration.
+- Worth copying:
+  - **`cscli hubtest`:** each item ships a log file plus assertions; empty assertions are
+    generated; a coverage report shows untested rules.
+  - **Scenario labels:** `confidence 0–3`, `spoofable 0–3`,
+    `classification: [attack.T1110]`, `remediation`.
+  - **A content-addressed hub:** a versioned index with per-item hashes.
+  - **Consensus blocklist:** only signals from unmodified, hash-pinned scenarios count,
+    a quorum of independent installs is required, and everything expires.
+- **Lesson:** this is how a pack is tested and labelled, and how a future
+  warden-hub should accept signals (R10).
+
+### Threat-intel feeds, MISP and OpenCTI
+- **Free feeds that need no key:**
+  - Spamhaus DROP (EDROP merged into it in 2024): JSON; attribution required;
+    commercial use goes through Spamhaus.
+  - abuse.ch Feodo Tracker and SSLBL: CC0.
+  - blocklist.de: entries live 48h; licence unconfirmed.
+- **Keyed or non-commercial sources:**
+  - abuse.ch ThreatFox and URLhaus: free Auth-Key; non-profit use only since the
+    Nov 2025 terms.
+  - AbuseIPDB: 1k checks a day.
+  - GreyNoise Community: a handful of lookups.
+  - Shodan InternetDB: non-commercial.
+- **MISP warninglists** (CC0): cloud/CDN ranges, public DNS, benign scanners
+  (Shodan, Censys, Shadowserver), crawlers. The JSON is usable without a MISP server.
+  This is the missing complement to `never_touch`: not "never ban", but
+  "never ban *because a feed said so*".
+- **OpenCTI v7:**
+  - **Data:** STIX 2.1 indicators with `pattern_type` (stix, sigma, yara, suricata…), a
+    score that **decays** over time, and a `valid_until` set from that decay.
+  - **Consuming:** a TAXII 2.1 server and a resumable SSE live stream
+    (`/stream/{id}`, `last-event-id`).
+  - **Producing:** STIX Sightings (`count`, `first_seen`, `last_seen`), plus
+    `x_opencti_negative` for false positives.
+  - "OpenCTI rules" are its *inference* engine (derived relationships), not a
+    detection format.
+- **Go libraries:**
+  - `TcM1911/stix2` (BSD-2) builds STIX objects.
+  - TAXII 2.1 is a few REST calls; no maintained Go client exists.
+  - No Go STIX-pattern parser exists, but `[ipv4-addr:value = '…']` and
+    `[ipv6-addr:value = '…']` cover almost all IP indicators.
+- **Lesson:**
+  - A feed entry is an *indicator* with a source, a confidence and an expiry, not a ban.
+  - Feeds help most as **evidence** (a fact for rules and the analyst); blocking from
+    them comes second.
+  - The way warden gives back is sightings, including "this was a false positive".
+
+### YARA
+- YARA (C) is in maintenance mode; YARA-X (Rust, 1.0 since 2025-06, v1.23 now)
+  is the future. Every Go binding (hillu/go-yara, YARA-X `go/`) uses cgo.
+- **sansecio/yargo:**
+  - Pure Go, MIT. It does strings, hex patterns and the common conditions, but has no
+    modules (pe/elf/hash/math), uses RE2 regex semantics, and is young (24 stars,
+    last pushed 2026-10-31).
+  - It is built for webshell and source scanning, which is warden's main use case.
+  - Its regex runs RE2-in-WASM through wazero.
+- **`yr` CLI:** has `scan -o ndjson`, `--compiled-rules` and `check`/`fmt`. Its
+  release binaries are glibc-only, and its JIT needs executable memory.
+- **The daemon sets `MemoryDenyWriteExecute=yes`.** Neither engine should run inside it:
+  wazero's compiler and wasmtime's JIT both want `PROT_EXEC` mappings.
+- **How other tools use it:**
+  - Loki-RS and THOR Lite: on-demand sweeps as root.
+  - osquery and Wazuh: scans triggered by file-create events.
+  - Elastic Defend and Velociraptor: process-memory scans, which need root or
+    `CAP_SYS_PTRACE`.
+- **Rule sources:**
+  - Can be bundled with warden: ReversingLabs and bartblaze (MIT), and
+    signature-base (DRL 1.1, where attribution must reach the output).
+  - Fetch at runtime only: Elastic protections-artifacts (ELv2, about 248 Linux
+    files), YARA Forge packages (core about 5k rules), Malpedia (CC BY-SA),
+    YARAify.
+- **Lesson:**
+  - On a VPS, YARA is about **webshells, miners and dropped tools in webroots,
+    upload dirs, /tmp, /dev/shm, cron and systemd paths**.
+  - It is a scheduled or triggered scan with hard CPU, IO and time caps, run as
+    its own process.
+  - Memory scanning is out of scope.
+
+### osquery
+- 5.24.1 (2026-10). SQL over virtual tables; scheduled queries log
+  **differential results** (`action: added|removed`) as JSON lines.
+- Event tables on Linux (`process_events`, `socket_events`, `file_events`) need root
+  and clash with a running auditd. The BPF tables are deprecated.
+- The shipped packs are marked unmaintained, but their *queries* are a good list of things
+  to watch: `authorized_keys`, crontab, systemd units, kernel modules, listening
+  ports, startup items.
+- `osquery-go` (MIT, pure Go) speaks the extension socket. `modernc.org/sqlite/vtab`
+  would let warden expose its own tables to SQL without cgo.
+- **Lesson:**
+  - Differential results are the right shape for auditors: warden already diffs
+    findings, so make the diff an event.
+  - If the operator already runs osquery, reading its log costs nothing.
+  - Depending on osquery or embedding a SQL engine costs a lot.
+
+### Wazuh SCA, Velociraptor, Falco, Elastic
+- **Wazuh SCA** policies are YAML checks: `condition: all|any|none`, typed
+  rules (`f:/etc/ssh/sshd_config -> r:^PermitRootLogin\s+no`, `c:` command,
+  `p:` process), `rationale`, `remediation`, `compliance: [cis…]`. That is
+  most of `auditor.sshd` and `auditor.sysctl`, expressed as data.
+- **Velociraptor** artifacts add typed `parameters` and a `precondition` (skip on
+  this distro / service absent).
+- **Falco** has `list`/`macro`/`exceptions`, `maturity_*` tags, and only stable rules on
+  by default. Tetragon has enforcement / monitor modes. Both feed the v0.7 eBPF design.
+- **Elastic** detection-rules have `new_terms` (first time this user was seen from
+  this ASN), which is a cheap and strong rule type for P1, and `[[rule.threat]]` ATT&CK
+  blocks.
+
+## Phases
+
+### I1: rule model on Sigma correlation semantics (v0.2, with R1)
+
+- `detector.threshold` gains a `type` field: `event_count` (today's `count`),
+  `value_count` (today's `distinct`), `temporal` and `temporal_ordered`
+  (A then B within the window per key). The current fields stay as aliases, so no
+  existing rule breaks.
+
+  ```yaml
+  - id: ssh-success-after-fail
+    type: temporal_ordered
+    rules: [ssh-fail, ssh-success]   # match-only rules, as in Sigma
+    group_by: [src_ip]
+    timespan: 30m
+    severity: critical
+    labels: { confidence: 3, spoofable: 0, attack: [T1110.001] }
+    propose: { kind: block_ip }
+  ```
+
+- Match-only rules (`kind: match`) so correlation can reference them by id.
+- Optional `when:` condition in **expr-lang/expr** (MIT, pure Go, the
+  language CrowdSec uses and pySigma can target). It is compiled at load and limited
+  to event fields, with no function calls that touch I/O.
+- **Labels** (`confidence`, `spoofable`, `attack`) flow into Signal →
+  Incident → evidence (P0b), and policy can match on them
+  (`match: {spoofable: ">=2"}` → `ask`). ATT&CK IDs record the version they use (v19 split
+  Defense Evasion).
+- This phase delivers P0a.
+
+### I2: pack test fixtures (v0.2, with R1/R3)
+
+- Each pack may carry `tests/` with `log_file`, `log_type` (parser tag) and
+  `expect:`: incidents, keys and rule ids, plus counts (Sigma's `match_count`).
+- `warden rules test --pack p.yaml` runs them through replay. CI runs every
+  built-in pack. Hot reload (R2) refuses a pack whose own tests fail.
+- `--generate` writes the current output as the expectation (hubtest style);
+  `warden rules coverage` lists rules with no fixture.
+- Corpora: the existing `testdata/`, plus traffic generated from Nuclei templates
+  (MIT) and CRS regression tests (Apache-2.0) against a throwaway nginx
+  (`make corpus`).
+
+### I3: intel enrichers and warninglists (v0.2)
+
+- New module kind **`Enricher`**, already planned for GeoIP/ASN, between parse
+  and detect. `Enrich(*Event)` must be O(1) and must not block.
+- `enricher.iplist`: one or more lists (plain text, CIDR per line, or
+  Spamhaus JSON), each with `url`, `refresh`, `confidence`, `licence_note`.
+  - It is fetched by the daemon (which has network), held as an immutable prefix
+    set (`netipx.IPSet` or a BART table), and swapped atomically on refresh.
+  - Last-good is kept on fetch failure. A per-list max size and max age apply.
+  - Sets `intel.lists=spamhaus-drop,feodo`, `intel.confidence=3`.
+- Built-in, no-key defaults, all **off** until enabled: Spamhaus DROP,
+  Feodo, blocklist.de. Keyed sources (ThreatFox, AbuseIPDB) need the
+  operator's key, and their licence is shown in `warden modules`.
+- `enricher.warninglist` bundles the MISP warninglists (CC0) as data and sets
+  `intel.benign=googlebot|cloudflare|shodan…`.
+- **Rules use intel as evidence, not as a verdict:**
+  - "Any single request from a DROP-listed address" fires at once.
+  - A brute force rule with `intel.lists` present gets a shorter
+    count and a higher confidence.
+  - The analyst sees intel hits as trusted facts.
+- **Policy:**
+  - A built-in rule after the operator's rules: proposals whose key is
+    `intel.benign`, and whose rule has `confidence < 3`, are `ask`, never `auto`.
+  - `never_touch` is unchanged and still checked twice.
+  - Every suppression is logged and counted.
+
+### I4: feed-driven set blocking (v0.3 Threat intel, ADR 0007)
+
+- Pre-emptive blocking of whole lists (not per-event bans): action kind
+  `block_set` with the list id, content hash and expiry. The enforcer loads it
+  into its own nftables **interval** set (`flags interval; auto-merge`) by
+  building a new set and swapping it atomically.
+- **The enforcer re-checks `never_touch` per prefix, by overlap.** A feed CIDR
+  that *overlaps* any never-touch prefix is split around it or rejected. Today
+  `block_ip` accepts single addresses only (`internal/enforcer/enforcer.go`
+  `validate`), and `policy.Protected` checks whether a point is inside a prefix. A
+  prefix action needs a new `Overlaps` check in both the daemon and the enforcer.
+- **Lifecycle:**
+  - Feed sets start in monitor: the daemon logs "would have dropped N packets / N
+    events" from stored events.
+  - Promotion is an operator action, as for packs (R3).
+  - TTL = a small multiple of the refresh interval, so a dead feed expires.
+- Caps are max prefixes per set and max total. Pin and test kernel versions:
+  large interval sets hit rbtree regressions on 6.18/6.19 in 2026.
+
+### I5: TAXII 2.1 / OpenCTI / MISP consumer (v0.3 Threat intel)
+
+- `enricher.taxii`: polls a TAXII 2.1 collection with `added_after` and `next`.
+  It accepts only Indicators whose pattern is the IP equality subset; everything else is
+  counted and ignored.
+- `enricher.opencti`: the same through the SSE live stream, resumable with
+  `last-event-id`, filtered to IP indicators with `detection=true`. It honours
+  `valid_until` and revocation (OpenCTI's decay does the ageing for us).
+- `enricher.misp`: MISP feed or event JSON, IP attributes with `to_ids`.
+- All of these feed I3's prefix set, carry source, score and expiry per entry,
+  and can never bypass I4's monitor → promote flow.
+- Non-IP indicators (Sigma, YARA patterns) are **not** auto-loaded. An
+  operator command (`warden intel pull-rules`) can turn them into a draft pack
+  that goes through the normal review, backtest and monitor path.
+
+### I6: sightings out (v0.3 Threat intel)
+
+- `notifier.sighting`, behind an `opencti` / `misp` / `stix-file` switch:
+  - On an incident above a severity threshold, it sends a STIX Sighting
+    (indicator or observable → warden's Identity, `count`, `first_seen`,
+    `last_seen`, rule id and ATT&CK labels) or MISP `/sightings/add` type 0.
+  - When the operator rejects a proposal, unbans, or marks a key benign (P0d), it sends a
+    negative sighting (OpenCTI `x_opencti_negative`, MISP type 1).
+- **Privacy defaults:** opt-in; only the key (IP), counts, times and rule ids.
+  **Never** raw lines, usernames, paths or hostnames, unless each one is turned on
+  explicitly.
+- STIX objects via `TcM1911/stix2`; field names follow OCSF / ECS on export.
+
+### I7: YARA file scanning (v0.5 Files and host state, ADR 0006)
+
+- **The scan runs out of the daemon.** `warden scan` is a one-shot job started by a systemd timer
+  (`warden-scan.service`, the same pattern as R8):
+  - It runs as a dedicated user with group read on webroots, with no network
+    (`PrivateNetwork=yes`) and `CPUQuota=`, `IOWeight=` and `Nice=`.
+  - `MemoryDenyWriteExecute` is off for this unit only, as
+    [ADR 0006](adr/0006-one-shot-jobs.md) allows.
+  - Results go to the daemon over the ctl socket as findings and `file.yara` events.
+- **Engines** sit behind one small interface:
+  - **`yargo`** (default): pure Go and in the static binary. Rules must stay inside its
+    subset, and `warden rules check` rejects the rest.
+  - **`yr`** (optional): a pinned, checksum-verified YARA-X binary, used for modules
+    (elf, hash, math). It reads rules precompiled with `yr compile` and is invoked as
+    `yr scan -o ndjson`.
+  - Fall back to wazero's interpreter if the compiler cannot get exec memory.
+- **Scope:**
+  - Configured roots (webroots, upload dirs, `/tmp`, `/var/tmp`, `/dev/shm`,
+    `/etc/cron*`, systemd unit dirs, `~/.ssh` when readable).
+  - Caps: file size, per-file timeout, total time budget.
+  - An mtime + hash cache, so nightly runs only rescan what changed.
+- **Content:**
+  - A built-in pack of MIT/DRL rules (curated signature-base webshell and miner rules,
+    ReversingLabs Linux, bartblaze), with `meta.author` and the licence kept on every
+    finding.
+  - Larger sets (YARA Forge core, Elastic Linux) are fetched at runtime through
+    the signed-feed path (R10) and never vendored.
+- **Rule packs work as for logs:**
+  - A new YARA pack starts in **monitor**: its findings are `info` until promoted.
+  - Its "backtest" is a scan of a known-clean snapshot of the webroot (or the previous
+    clean run), to count false positives on real CMS and plugin code before it
+    alerts.
+- **No automatic quarantine or delete.** A hit is a finding and an event. The
+  only automatic action stays `block_ip`, via I8.
+
+### I8: correlate files with traffic (v0.5 Files and host state)
+
+- This is something warden can do that standalone scanners cannot. `file.yara`
+  events land in the same store as nginx events, so a threshold rule can say:
+  - Requests to a path that a YARA rule flagged → `critical`, keyed by the
+    requesting `src_ip` → `block_ip` (policy decides).
+  - A file flagged in an upload dir after a POST to an upload endpoint from the same
+    IP within 10 min → `critical`.
+- **Triggered scans:**
+  - `source.fswatch` (inotify, pure Go) on upload and tmp dirs emits `file.created`.
+  - The daemon asks the scan unit to scan just that path, through a socket-activated
+    unit or a queue on the ctl socket. The daemon itself still never scans.
+- The chat agent may **draft** YARA rules (e.g. from a suspicious file the
+  operator points at). Drafts go through the same review and clean-scan simulation as rule
+  drafts (ADR 0005); the agent cannot promote them.
+
+### I9: osquery as an optional source (v0.5 Files and host state)
+
+- `parser.osquery` for `osqueryd.results.log` (read through `source.file`; it
+  needs read access to the log, not root).
+  - Each differential row becomes an event: `kind: osquery.<query name>`,
+    `fields.action: added|removed`, plus the columns.
+  - Snapshot rows are supported but noisier.
+- A shipped **osquery pack** (`deploy/osquery/warden.conf`) for things warden's logs
+  cannot see: `authorized_keys`, crontab, systemd units, kernel modules,
+  listening ports, new SUID files, users and groups. A matching warden rule pack
+  turns `added` rows into signals. Example: a new authorized key plus an SSH success
+  from a new IP within 1h → `critical`.
+- Not done: no dependency on osquery, no embedded osquery, and no audit or BPF
+  event tables (root, and they clash with auditd). The osquery-go extension that exposes
+  warden's bans and incidents as tables is a later nice-to-have for Fleet users.
+- The same queries are worth writing natively later as auditors whose findings
+  diff into `added` / `removed` events. That is the osquery idea without osquery.
+
+### I10: check packs for auditors (v0.8 Hardening as code)
+
+- Declarative audit checks as data, modelled on Wazuh SCA, plus Velociraptor
+  preconditions and parameters:
+
+  ```yaml
+  pack: { id: ssh-baseline, version: 1, compliance: [cis-debian-12] }
+  checks:
+    - id: ssh-no-root-login
+      title: SSH does not allow root login
+      precondition: { file_exists: /etc/ssh/sshd_config }
+      condition: all
+      rules:
+        - file: /etc/ssh/sshd_config
+          regex: '^\s*PermitRootLogin\s+(no|prohibit-password)'
+      severity: high
+      rationale: …
+      remediation: …
+  ```
+
+- Rule types: `file` + `regex`, `dir`, `command` (allowlisted binaries only;
+  the auditor stays read-only), `process`, `sysctl`, `listener`.
+- The existing Go auditors stay for checks that need code. CIS and ComplianceAsCode
+  IDs are metadata only; there is no XCCDF / OVAL parser.
+
+### Sigma import (v0.3 Threat intel; any time after I1)
+
+- `warden rules import sigma <dir> --out pack.yaml`: an **offline**
+  converter, not a runtime engine.
+  - Supports `product: linux` with `service: sshd/auth/syslog`, and
+    `category: webserver`.
+  - A field mapping file translates Sigma names to warden event fields (the
+    Chainsaw idea).
+  - Correlation rules map to I1 types.
+- Unsupported modifiers or logsources are reported, not guessed. The output is
+  a normal pack, so it gets tests, backtest and monitor like any other.
+- This is worth doing for portability (operators bring their own Sigma, and
+  OpenCTI holds Sigma indicators), not for the volume of SigmaHQ Linux rules.
+
+## Order and milestones
+
+| Milestone | Phases | Depends on |
+|---|---|---|
+Two milestones are new: **v0.3 Threat intel** and **v0.5 Files and host
+state**. Later milestones moved up by one or two numbers (see the note at the top of the
+[roadmap](roadmap.md)).
+
+| Milestone | Phases | Depends on |
+|---|---|---|
+| v0.2 More signal | I1, I2, I3 | R1 (packs); I3 is the planned Enricher kind |
+| **v0.3 Threat intel** (new) | I4, I5, I6, Sigma import | I3; I4 needs ADR 0007 |
+| v0.4 Adaptive | — (R8 lands ADR 0006 here) | |
+| **v0.5 Files and host state** (new) | I7, I8, I9 | ADR 0006; I8 needs I7 and `source.fswatch` |
+| v0.6 Autonomous agent | — | |
+| v0.7 eBPF | Falco / Tetragon ideas feed the design | |
+| v0.8 Hardening as code | I10 | |
+| v1.0 Fleet | hub consensus (CrowdSec-style): hash-pinned packs, quorum, expiry; never redistribute feeds whose terms forbid it | R10, I6 |
+
+Start with I1 and I2: they improve every later phase, and they ship P0a.
+
+## ADRs this needs
+
+- [ADR 0006](adr/0006-one-shot-jobs.md) (also needed by R8): jobs that run
+  outside the daemon (container audit, YARA scan), each with no network and its own systemd
+  hardening. It also covers the scan unit's exec-memory exception.
+- [ADR 0007](adr/0007-feed-derived-blocking.md): feed-derived blocking
+  (`block_set`), the prefix-overlap never-touch check, set size caps, and the
+  monitor → promote flow for feeds.
+
+## Out of scope
+
+- **cgo YARA bindings** (go-yara, YARA-X Go): ADR 0003.
+- **Process-memory scanning.** It needs root or `CAP_SYS_PTRACE` against every process,
+  and it is the opposite of a small enforcer.
+- **A full STIX pattern engine.** Only IP equality is supported; everything else becomes a draft pack.
+- **Running osquery's audit or BPF tables, or bundling osquery.**
+- **Inline WAF (Coraza / CRS in the request path).**
+- **Redistributing feeds** whose terms forbid it (abuse.ch derivatives without
+  consent, Spamhaus commercial use, ELv2 rules). Fetch these at runtime with the
+  operator's own key and acceptance.
+
+## Sources
+
+- Sigma correlation spec 2.1: https://github.com/SigmaHQ/sigma-specification/blob/main/specification/sigma-correlation-rules-specification.md
+- CrowdSec scenarios and hubtest: https://docs.crowdsec.net/docs/log_processor/scenarios/format , https://docs.crowdsec.net/docs/cscli/cscli_hubtest
+- CrowdSec community blocklist: https://docs.crowdsec.net/docs/central_api/community_blocklist
+- OpenCTI streams, feeds, decay: https://docs.opencti.io/latest/reference/streaming/ , https://docs.opencti.io/latest/usage/feeds/ , https://docs.opencti.io/latest/usage/indicators-lifecycle
+- MISP warninglists and sightings: https://github.com/MISP/misp-warninglists , https://circl.lu/doc/misp/sightings/
+- Spamhaus DROP terms: https://www.spamhaus.org/drop/terms/ ; abuse.ch terms: https://abuse.ch/terms-of-use/
+- YARA-X: https://virustotal.github.io/yara-x/ ; yargo: https://github.com/sansecio/yargo ; YARA Forge: https://github.com/YARAHQ/yara-forge
+- osquery: https://osquery.readthedocs.io/en/latest/deployment/process-auditing/ ; osquery-go: https://github.com/osquery/osquery-go
+- Wazuh SCA: https://documentation.wazuh.com/current/user-manual/capabilities/sec-config-assessment/
+- Velociraptor preconditions: https://docs.velociraptor.app/docs/artifacts/preconditions/
+- nftables sets: https://wiki.nftables.org/wiki-nftables/index.php/Sets

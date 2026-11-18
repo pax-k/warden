@@ -1,6 +1,6 @@
 # Plan: decision models, baselines and calibrated actions
 
-Status: proposed (2026-11-18). Pulls parts of v0.3/v0.4 forward; see
+Status: proposed (2026-11-18). Pulls parts of v0.4/v0.6 forward; see
 [roadmap](roadmap.md). Background in [research](research.md).
 
 ## Principle
@@ -24,7 +24,7 @@ events ─► rules / correlator ─► baseline (Forecaster) ─► evidence bu
 | 0a | Rule: successful login after failures from the same source (likely compromise). May need an "A then B within window" form in `detector.threshold`. | `rules/ssh.yaml`, `modules/detector/threshold` |
 | 0b | Evidence builder: incident → trusted facts (counts, distinct users, success after fail, first seen, path classes, UA class). Raw lines become optional, quoted extras. | new package, used by `modules/analyst/internal/triage` |
 | 0c | Decision log: model id + version, evidence hash, per-question probabilities, operator feedback. | `pkg/model.Assessment`, store migration `0003` |
-| 0d | Confirm / reject on incidents (the v0.3 `ctl mark`, pulled forward). | `internal/web`, `internal/ctl` |
+| 0d | Confirm / reject on incidents (the v0.4 `ctl mark`, pulled forward). | `internal/web`, `internal/ctl` |
 
 ## Phase 1: `detector.baseline` with a pluggable Forecaster
 
@@ -85,7 +85,7 @@ Depends on 0b and 0c.
 | low | watch only |
 
 The ADR-0004 forced `ask` for analyst proposals stays until Phase 2 numbers
-justify a new ADR allowing narrow `auto` (v0.4).
+justify a new ADR allowing narrow `auto` (v0.6).
 
 ## Phase 5: pilot report
 
@@ -101,7 +101,7 @@ Rollout: watch → learn → act. Report four numbers, plus a funnel
 
 - GeoIP/ASN enricher (v0.2) feeding "hosting network" into evidence.
 - Answer cache keyed on bucketed evidence.
-- Forecasters on eBPF series (egress, process rates) in v0.5, and cross-host
+- Forecasters on eBPF series (egress, process rates) in v0.7, and cross-host
   in warden-hub (v1.0).
 - Anonymised cross-host summaries (v1.0).
 
@@ -113,9 +113,9 @@ before Phase 4.
 | Milestone | Phases |
 |---|---|
 | v0.2 More signal | 0a, 0b |
-| v0.3 Adaptive | 0c, 0d, 1, 2 |
-| v0.4 Autonomous agent | 3, 4, 5 |
-| v0.5 eBPF | Forecasters on eBPF series |
+| v0.4 Adaptive | 0c, 0d, 1, 2 |
+| v0.6 Autonomous agent | 3, 4, 5 |
+| v0.7 eBPF | Forecasters on eBPF series |
 | v1.0 Fleet | cross-host forecasting, summaries, answer cache |
 
 See [roadmap](roadmap.md).
