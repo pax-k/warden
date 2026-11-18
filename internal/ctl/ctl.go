@@ -68,7 +68,7 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 			write(w, nil, err)
 			return
 		}
-		ev, err := evidence.Build(r.Context(), st, inc, e.Now(), e.Protected)
+		ev, err := evidence.Build(r.Context(), st, inc, e.Now(), e.Protected, e.CVEFacts)
 		if err != nil {
 			write(w, nil, err)
 			return
