@@ -135,6 +135,7 @@ type ActionStatus string
 
 const (
 	ActionPending  ActionStatus = "pending" // waiting for approval
+	ActionQueued   ActionStatus = "queued"  // enforcer unreachable; retried until it answers or the queue times out
 	ActionApplied  ActionStatus = "applied"
 	ActionDryRun   ActionStatus = "dryrun"
 	ActionDenied   ActionStatus = "denied"

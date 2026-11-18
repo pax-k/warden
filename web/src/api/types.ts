@@ -14,6 +14,8 @@ export type {
   AuditResult,
   AuditSummary,
   BacktestSummary,
+  Health,
+  HealthItem,
   PackInfo,
   Rate,
   RuleStatus,
@@ -144,4 +146,4 @@ export type Update =
   | { type: "action"; time: string; data: Action }
   | { type: "rate"; time: string; data: Rate }
   | { type: "audit"; time: string; data: AuditSummary }
-  | { type: "bans_changed" | "rules" | "lagged" | "watch"; time: string; data?: unknown };
+  | { type: "bans_changed" | "rules" | "lagged" | "watch" | "health"; time: string; data?: unknown };

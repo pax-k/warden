@@ -23,7 +23,7 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { api } from "../api/client";
-import { useDrafts, useStatus } from "../api/queries";
+import { useDrafts, useHealth, useStatus } from "../api/queries";
 import { useStream } from "../api/stream";
 import { compactNumber } from "../lib/format";
 import { cn, Kbd } from "./kit";
@@ -61,6 +61,8 @@ export function Shell({
   chat?: { open: boolean; toggle: () => void; panel: React.ReactNode };
 }) {
   const status = useStatus();
+  const health = useHealth().data;
+  const unhealthy = (health?.items ?? []).filter((i) => i.status === "warn" || i.status === "fail");
   const stream = useStream();
   const navigate = useNavigate();
   const [palette, setPalette] = useState(false);
@@ -223,6 +225,31 @@ export function Shell({
             <StripItem label="events" value={s ? compactNumber(s.counts.events ?? 0) : "…"} />
             <StripItem label="blocked" value={s ? String(s.counts.bans_active ?? 0) : "…"} />
             <StripItem label="pending" value={String(pending)} tone={pending > 0 ? "warn" : undefined} />
+            {health && (
+              <Link
+                to="/system"
+                className="inline-flex items-baseline gap-1.5 hover:underline"
+                title={
+                  unhealthy.length
+                    ? unhealthy.map((i) => `${i.component}: ${i.reason ?? i.status}`).join("\n")
+                    : "All components healthy"
+                }
+              >
+                <span className="text-faint">health</span>
+                <span
+                  className={cn(
+                    "mono font-medium",
+                    health.status === "fail"
+                      ? "text-destructive"
+                      : health.status === "warn"
+                        ? "text-warn"
+                        : "text-ok",
+                  )}
+                >
+                  {health.status === "ok" ? "ok" : unhealthy.map((i) => i.component).join(", ")}
+                </span>
+              </Link>
+            )}
             <span className="ml-auto text-faint">
               {s?.version && <span className="mono">{s.version} · </span>}up {s?.uptime ?? "…"}
             </span>

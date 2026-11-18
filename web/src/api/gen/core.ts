@@ -55,6 +55,10 @@ export const UpdateRules = "rules"; // Data: nil (rule set or drafts changed)
 /**
  * Update types published on the bus.
  */
+export const UpdateHealth = "health"; // Data: Health (a component's state changed)
+/**
+ * Update types published on the bus.
+ */
 export const UpdateLagged = "lagged"; // Data: nil (subscriber missed updates; re-fetch)
 /**
  * Update is one live notification for UI subscribers.
@@ -86,6 +90,43 @@ export interface Rate {
  * falls behind loses updates and is told so with a single UpdateLagged.
  */
 export interface Bus {
+}
+
+//////////
+// source: health.go
+
+/**
+ * Health statuses, from good to bad.
+ */
+export const HealthOK = "ok";
+/**
+ * Health statuses, from good to bad.
+ */
+export const HealthOff = "off"; // not configured
+/**
+ * Health statuses, from good to bad.
+ */
+export const HealthWarn = "warn";
+/**
+ * Health statuses, from good to bad.
+ */
+export const HealthFail = "fail";
+/**
+ * HealthItem is one component's state.
+ */
+export interface HealthItem {
+  component: string;
+  status: string;
+  reason?: string;
+  since?: string /* RFC3339 */;
+}
+/**
+ * Health is the daemon's overall state: the worst component wins.
+ */
+export interface Health {
+  status: string;
+  time: string /* RFC3339 */;
+  items: HealthItem[];
 }
 
 //////////

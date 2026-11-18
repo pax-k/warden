@@ -147,6 +147,9 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 			for _, err := range pr.Errors {
 				log.Error("rule pack not loaded", "err", err)
 			}
+			if len(pr.Errors) > 0 && cfg.Rules.OnError == "fail" {
+				return fmt.Errorf("rules.on_error is fail and %d rule pack(s) failed to load: %w", len(pr.Errors), errors.Join(pr.Errors...))
+			}
 			log.Info("rule packs loaded", "detectors", len(pr.Detectors))
 			go func() {
 				if err := reloader.Watch(ctx); err != nil {
@@ -598,6 +601,7 @@ func ctlCmd(load func() (*config.Config, error)) *cobra.Command {
 		simple("unban IP", "Remove all active bans for an IP", "DELETE", "/v1/bans/{}", nil, anyOut),
 		simple("audit", "Run an audit now (via the daemon) and show the result", "POST", "/v1/audit", nil, anyOut),
 		simple("findings", "Show the latest audit findings", "GET", "/v1/findings", nil, anyOut),
+		simple("health", "Show the health of each component (enforcer, events, analyst, rules)", "GET", "/v1/health", nil, anyOut),
 		rulesCtl(client, printJSON),
 	)
 	return cmd

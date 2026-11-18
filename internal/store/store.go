@@ -357,6 +357,7 @@ func (s *Store) SaveAction(ctx context.Context, a model.Action, decisionReason s
 	_, err := s.db.ExecContext(ctx, `INSERT INTO actions(id,incident_id,kind,target,ttl,reason,by,status,created,decision,receipt,expires)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET status=excluded.status, ttl=excluded.ttl,
+			decision=CASE WHEN excluded.decision<>'' THEN excluded.decision ELSE actions.decision END,
 			receipt=COALESCE(excluded.receipt, actions.receipt),
 			expires=CASE WHEN excluded.expires>0 THEN excluded.expires ELSE actions.expires END`,
 		a.ID, a.IncidentID, string(a.Kind), a.Target, int64(a.TTL), a.Reason, a.By, string(a.Status), a.Created.UnixNano(),

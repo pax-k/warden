@@ -52,7 +52,7 @@ body needs the web server to log it, an edge WAF, or a fix in the application.
 | The ban is applied | The root enforcer re-checks it and adds the address to an nftables set with a timeout; this covers Docker-published ports too | enforcer |
 | A high-severity incident | The analyst (an LLM, optional) reads the incident and stored events through read-only tools, writes a verdict and summary, and may propose more bans, which always need your approval | analyst |
 | You want to look | The dashboard and `warden ctl` show incidents, pending approvals and bans; you can approve, reject or unban | operator |
-| The enforcer is down or the store is slow | Today an automatic ban fails and is retried no sooner than 10 minutes later; events are dropped and counted rather than blocking log reading. These become explicit settings with health reporting *(v0.2, R5)* | failure handling |
+| The enforcer is down or the store is slow | Automatic bans are queued and applied when the enforcer answers again (or fail with an alert after 15 minutes); events are dropped and counted rather than blocking log reading, with an alert past a threshold. See [failure modes](failure-modes.md) | failure handling |
 
 Behind a CDN or load balancer the server sees the edge's addresses, so an
 nftables ban would block the CDN, not the attacker. Blocking there has to

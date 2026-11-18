@@ -15,8 +15,8 @@ export function PacksPanel() {
     <Panel title={`Rule packs (${packs.length})`} bodyClassName="divide-y divide-border/60">
       {packs.length === 0 && (
         <p className="px-3 py-3 text-[12px] text-muted-foreground">
-          No rule packs. Put pack files in a directory listed under <span className="mono">rules.dirs</span>;
-          they load without a restart and start in monitor mode.
+          No rule packs. Put pack files in a directory listed under <span className="mono">rules.dirs</span>.
+          They load without a restart and start in monitor mode.
         </p>
       )}
       {packs.map((p) => (

@@ -32,6 +32,8 @@ type analystRunner struct {
 	wg sync.WaitGroup
 
 	mu       sync.Mutex
+	lastErr  string          // last failed call, cleared by a success
+	errSince time.Time       // when calls started failing
 	queued   map[string]bool // incident IDs queued or in flight
 	day      string
 	used     int
@@ -125,6 +127,16 @@ func (r *analystRunner) handle(ctx context.Context, id string) {
 	start := time.Now()
 	as, err := r.a.Assess(actx, inc, &toolbox{e: e, ev: ev})
 	e.Metrics.Inc(fmt.Sprintf(`warden_analyst_calls_total{ok="%t"}`, err == nil))
+	r.mu.Lock()
+	if err != nil {
+		if r.lastErr == "" {
+			r.errSince = time.Now()
+		}
+		r.lastErr = err.Error()
+	} else {
+		r.lastErr = ""
+	}
+	r.mu.Unlock()
 	if err != nil {
 		e.log.Error("analyst failed", "incident", id, "err", err)
 		return
@@ -247,4 +259,20 @@ func (t *toolbox) HostFacts(context.Context) (map[string]string, error) {
 	}
 	f["sources"] = strings.Join(srcs, ",")
 	return f, nil
+}
+
+// health reports the analyst's state: over budget or failing is a warning
+// (incidents are still detected and handled; they just lack an assessment).
+func (r *analystRunner) health() HealthItem {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	it := HealthItem{Component: "analyst", Status: HealthOK}
+	switch {
+	case r.lastErr != "":
+		since := r.errSince
+		it.Status, it.Reason, it.Since = HealthWarn, "calls failing: "+r.lastErr, &since
+	case r.day == time.Now().UTC().Format("2006-01-02") && r.used >= r.e.cfg.Analyst.DailyBudget:
+		it.Status, it.Reason = HealthWarn, fmt.Sprintf("daily budget of %d calls used up; incidents are not assessed until tomorrow (UTC)", r.e.cfg.Analyst.DailyBudget)
+	}
+	return it
 }

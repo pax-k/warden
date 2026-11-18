@@ -183,3 +183,28 @@ func TestWatchReloadsOnFileChange(t *testing.T) {
 	}
 	t.Fatalf("new pack not picked up; last reload: %+v", r.Last())
 }
+
+func TestRulesHealth(t *testing.T) {
+	ctx := context.Background()
+	e, st := testEngine(t)
+	dir := t.TempDir()
+	write(t, dir, "counting.yaml", countingPack)
+	r := newReloader(t, e, []string{dir}, st)
+	r.Load(ctx)
+	if h := r.health(); h.Status != core.HealthOK {
+		t.Fatalf("healthy: %+v", h)
+	}
+	write(t, dir, "zz-broken.yaml", "pack: {id: broken, version: 1}\nthreshold: [{id: x}]\n")
+	_, _ = r.Reload(ctx, TriggerAPI)
+	h := r.health()
+	if h.Status != core.HealthWarn || !strings.Contains(h.Reason, "previous rules are still active") {
+		t.Fatalf("failed reload: %+v", h)
+	}
+	var found bool
+	for _, it := range e.Health().Items {
+		found = found || (it.Component == "rules" && it.Status == core.HealthWarn)
+	}
+	if !found {
+		t.Fatal("rules health not registered with the engine")
+	}
+}

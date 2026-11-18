@@ -118,6 +118,7 @@ export interface Decision {
  */
 export type ActionStatus = string;
 export const ActionPending: ActionStatus = "pending"; // waiting for approval
+export const ActionQueued: ActionStatus = "queued"; // enforcer unreachable; retried until it answers or the queue times out
 export const ActionApplied: ActionStatus = "applied";
 export const ActionDryRun: ActionStatus = "dryrun";
 export const ActionDenied: ActionStatus = "denied";

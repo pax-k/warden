@@ -59,6 +59,9 @@ export const useBans = () => useQuery({ queryKey: ["bans"], queryFn: api.bans, r
 
 export const useFindings = () => useQuery({ queryKey: ["findings"], queryFn: api.findings });
 
+/** Per-component health; refreshed by "health" stream updates and every 30s. */
+export const useHealth = () =>
+  useQuery({ queryKey: ["health"], queryFn: () => api.health(), refetchInterval: 30_000 });
 export const useRules = (since = "7d") =>
   useQuery({ queryKey: ["rules", since], queryFn: () => api.rules(since) });
 /** Rule packs and the most recent (re)loads; both refresh on "rules" updates. */

@@ -7,6 +7,7 @@ import type {
   EventsPage,
   Findings,
   GeoInfo,
+  Health,
   Histogram,
   Incident,
   IpSummary,
@@ -108,6 +109,7 @@ export const api = {
   findings: () => get<Findings>("/v1/findings"),
   runAudit: () => request<AuditResult>("POST", "/v1/audit"),
   rules: (since?: string) => get<RuleStatus[]>("/v1/rules", { since }),
+  health: () => get<Health>("/v1/health"),
   packs: () => get<PackInfo[]>("/v1/packs"),
   packBacktest: (id: string) =>
     get<{ summary: BacktestSummary; result?: SimResult }>(`/v1/packs/${encodeURIComponent(id)}/backtest`),

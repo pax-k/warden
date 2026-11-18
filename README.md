@@ -115,6 +115,7 @@ See [docs/install.md](docs/install.md) and the hardened units in `deploy/systemd
 - [Research: how AI defenders work](docs/research.md)
 - [Architecture](docs/architecture.md)
 - [Attack walkthrough: what warden does at each stage](docs/attack-walkthrough.md)
+- [Failure modes: what happens when a part fails](docs/failure-modes.md)
 - [Roadmap](docs/roadmap.md)
 - [Plan: decision models and baselines](docs/decision-models-plan.md)
 - [Plan: rule packs, profiles and container coverage](docs/rule-packs-plan.md)
