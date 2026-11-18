@@ -31,7 +31,9 @@ type response struct {
 	Receipt *model.Receipt `json:"receipt,omitempty"`
 }
 
-const maxRequest = 4 << 20
+// maxRequest fits the largest feed sets the default caps allow (block_set
+// and reconcile carry prefixes).
+const maxRequest = 32 << 20
 
 // Server exposes a Local enforcer on a unix socket.
 type Server struct {

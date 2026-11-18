@@ -125,9 +125,13 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if enf, err = enforcer.NewLocal(acts, cfg.NeverTouch(), cfg.Policy.MaxTTL, clock.Real{}, log.With("component", "enforcer")); err != nil {
+				local, err := enforcer.NewLocal(acts, cfg.NeverTouch(), cfg.Policy.MaxTTL, clock.Real{}, log.With("component", "enforcer"))
+				if err != nil {
 					return err
 				}
+				local.SetFeedCaps(enforcer.FeedCaps(cfg.Enforcer.Feeds))
+				go local.Run(ctx)
+				enf = local
 			} else {
 				c := &enforcer.Client{Path: cfg.Enforcer.Socket}
 				if err := c.Ping(ctx); err != nil {
@@ -236,6 +240,8 @@ func enforcerCmd(load func() (*config.Config, error)) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			local.SetFeedCaps(enforcer.FeedCaps(cfg.Enforcer.Feeds))
+			go local.Run(ctx) // expires feed sets even if the daemon is gone
 			ln, err := enforcer.Listen(cfg.Enforcer.Socket, cfg.Enforcer.SocketGroup)
 			if err != nil {
 				return err
@@ -251,6 +257,7 @@ func enforcerCmd(load func() (*config.Config, error)) *cobra.Command {
 						continue
 					}
 					local.SetLimits(nc.NeverTouch(), nc.Policy.MaxTTL)
+					local.SetFeedCaps(enforcer.FeedCaps(nc.Enforcer.Feeds))
 				}
 			}()
 			log.Info("enforcer listening", "socket", cfg.Enforcer.Socket)
@@ -639,6 +646,17 @@ func ctlCmd(load func() (*config.Config, error)) *cobra.Command {
 		simple("findings", "Show the latest audit findings", "GET", "/v1/findings", nil, anyOut),
 		simple("health", "Show the health of each component (enforcer, events, analyst, rules)", "GET", "/v1/health", nil, anyOut),
 		rulesCtl(client, printJSON),
+		feedsCtl(simple, anyOut),
 	)
 	return cmd
+}
+
+// feedsCtl is `warden ctl feeds [promote|demote NAME]`.
+func feedsCtl(simple func(use, short, method, path string, q func([]string) url.Values, out func() any) *cobra.Command, anyOut func() any) *cobra.Command {
+	c := simple("feeds", "List feed sets: mode, size, what they would drop (monitor) or the set in place (enforce)", "GET", "/v1/feeds", nil, anyOut)
+	c.AddCommand(
+		simple("promote NAME", "Start dropping a feed's addresses in the enforcer (operator decision; ADR 0007)", "POST", "/v1/feeds/{}/promote", nil, anyOut),
+		simple("demote NAME", "Back to monitor: remove the feed's set, keep reporting what it would drop", "POST", "/v1/feeds/{}/demote", nil, anyOut),
+	)
+	return c
 }

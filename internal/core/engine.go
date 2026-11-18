@@ -105,6 +105,9 @@ type Engine struct {
 	alerted     map[string]time.Time
 	healthMu    sync.Mutex
 	healthFns   map[string]func() HealthItem
+	feedsMu     sync.Mutex
+	feeds       map[string]FeedStatus
+	feedSyncMu  sync.Mutex // one feed sync at a time
 
 	mu     sync.Mutex // guards corr, active and action decisions
 	corr   *correlate.Correlator
@@ -238,6 +241,9 @@ func (e *Engine) Run(ctx context.Context) error {
 			return err
 		}
 		e.log.Error("initial reconcile failed; will retry", "err", err)
+	}
+	if !e.replay {
+		e.syncFeeds(ctx)
 	}
 
 	g, gctx := errgroup.WithContext(ctx)

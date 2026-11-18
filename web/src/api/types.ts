@@ -14,6 +14,7 @@ export type {
   AuditResult,
   AuditSummary,
   BacktestSummary,
+  FeedStatus,
   Health,
   HealthItem,
   PackInfo,

@@ -44,6 +44,10 @@ type List struct {
 	// key never appears in config files, metadata or logs.
 	KeyEnv    string `yaml:"key_env" json:"key_env,omitempty"`
 	KeyHeader string `yaml:"key_header" json:"key_header,omitempty"`
+	// BlockSet makes the list a feed set (ADR 0007): it starts in monitor
+	// mode, and once an operator promotes it, its addresses are dropped by the
+	// enforcer. Off by default: a list is evidence only.
+	BlockSet bool `yaml:"block_set" json:"block_set,omitempty"`
 }
 
 // Builtin lists need no account or key. All are off until enabled in the
@@ -467,6 +471,20 @@ func (s *Set) find(name string) *loaded {
 		}
 	}
 	return nil
+}
+
+// ReadPrefixes reads a downloaded list's prefixes and metadata.
+func ReadPrefixes(dir, name string) ([]netip.Prefix, Meta, error) {
+	meta, ok := ReadMeta(dir, name)
+	if !ok {
+		return nil, meta, fmt.Errorf("%s: not downloaded yet; run `warden intel update`", name)
+	}
+	lp, _ := Paths(dir, name)
+	set, err := loadFile(lp)
+	if err != nil {
+		return nil, meta, err
+	}
+	return set.Prefixes(), meta, nil
 }
 
 func loadFile(name string) (*netipx.IPSet, error) {

@@ -49,8 +49,16 @@ func (e *Engine) Status(ctx context.Context) (*Status, error) {
 func (e *Engine) Store() *store.Store { return e.store }
 
 // ActiveBans lists active blocks.
+// Feed sets are listed by Feeds, not here.
 func (e *Engine) ActiveBans(ctx context.Context) ([]model.Receipt, error) {
-	return e.store.ActiveReceipts(ctx, e.clock.Now())
+	rs, err := e.store.ActiveReceipts(ctx, e.clock.Now())
+	out := rs[:0]
+	for _, r := range rs {
+		if r.Kind != model.ActBlockSet {
+			out = append(out, r)
+		}
+	}
+	return out, err
 }
 
 // ReloadPolicy swaps in a new, validated policy (SIGHUP).

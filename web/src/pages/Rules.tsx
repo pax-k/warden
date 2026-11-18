@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useDecideDraft, useDrafts, useReloadRules, useRuleReloads, useRules } from "../api/queries";
 import { DraftCard, DraftEditor } from "../components/Drafts";
+import { FeedsPanel } from "../components/Feeds";
 import {
   Button,
   cn,
@@ -65,6 +66,7 @@ export function Rules() {
         </Panel>
       )}
       <PacksPanel />
+      <FeedsPanel />
       <Panel title={`Loaded rules (${rules.length})`}>
         {q.error ? (
           <ErrorNote error={q.error} />
