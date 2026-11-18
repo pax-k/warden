@@ -100,6 +100,13 @@ export interface PackInfo {
   description?: string;
   references?: string[];
   mode: string; // effective mode: monitor | enforce
+  /**
+   * DeclaredMode is the mode written in the pack; Promoted is set when the
+   * operator changed it for this version (promote / demote).
+   */
+  declared_mode?: string;
+  promoted?: boolean;
+  backtest?: BacktestSummary;
   source: string; // file path, or builtin:<name>
   hash?: string; // sha256 of the file
   builtin?: boolean; // shipped inside the binary
@@ -108,6 +115,24 @@ export interface PackInfo {
   expires?: string; // YYYY-MM-DD
   inactive?: string; // why it is not loaded (e.g. expired)
   error?: string; // why it failed validation
+}
+/**
+ * BacktestSummary is what a pack would have done over recent stored events,
+ * as if it had been enforcing (full result: GET /v1/packs/{id}/backtest).
+ */
+export interface BacktestSummary {
+  at: string /* RFC3339 */;
+  since: string /* RFC3339 */;
+  until: string /* RFC3339 */;
+  hash: string; // pack file hash it was run for
+  events_scanned: number /* int */;
+  truncated?: boolean;
+  fires: number /* int */;
+  distinct_keys: number /* int */;
+  would_block: number /* int */;
+  would_ask: number /* int */;
+  would_deny: number /* int */; // refused, e.g. never_touch: a sign the pack is too broad
+  error?: string;
 }
 /**
  * PackDetector is a compiled detector from a rule pack.

@@ -124,11 +124,16 @@ func NewClient(socket string) *Client {
 
 // Do performs a request and decodes JSON into out (if non-nil).
 func (c *Client) Do(ctx context.Context, method, path string, q url.Values, out any) error {
+	return c.DoBody(ctx, method, path, q, nil, out)
+}
+
+// DoBody is Do with a request body.
+func (c *Client) DoBody(ctx context.Context, method, path string, q url.Values, body io.Reader, out any) error {
 	u := "http://warden" + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, method, u, nil)
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
 		return err
 	}

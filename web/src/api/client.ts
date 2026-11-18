@@ -2,6 +2,7 @@ import type {
   Action,
   ActionRow,
   AuditResult,
+  BacktestSummary,
   ConfigView,
   EventsPage,
   Findings,
@@ -108,6 +109,10 @@ export const api = {
   runAudit: () => request<AuditResult>("POST", "/v1/audit"),
   rules: (since?: string) => get<RuleStatus[]>("/v1/rules", { since }),
   packs: () => get<PackInfo[]>("/v1/packs"),
+  packBacktest: (id: string) =>
+    get<{ summary: BacktestSummary; result?: SimResult }>(`/v1/packs/${encodeURIComponent(id)}/backtest`),
+  setPackMode: (id: string, verb: "promote" | "demote") =>
+    request<PackInfo>("POST", `/v1/packs/${encodeURIComponent(id)}/${verb}`),
   ruleReloads: (limit = 10) => get<RuleReload[]>("/v1/rules/reloads", { limit: String(limit) }),
   reloadRules: () => request<RuleReload>("POST", "/v1/rules/reload"),
   ip: (addr: string) => get<IpSummary>(`/v1/ips/${encodeURIComponent(addr)}`),

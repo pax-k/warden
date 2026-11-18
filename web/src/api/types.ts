@@ -10,7 +10,15 @@ import type { AuditSummary, Rate, WatchStatus } from "./gen/core";
 import type { Action, Event, Finding, Incident, Receipt, Severity } from "./gen/model";
 import type { ActionRow, Bucket, SourceStat } from "./gen/store";
 
-export type { AuditResult, AuditSummary, PackInfo, Rate, RuleStatus, Status } from "./gen/core";
+export type {
+  AuditResult,
+  AuditSummary,
+  BacktestSummary,
+  PackInfo,
+  Rate,
+  RuleStatus,
+  Status,
+} from "./gen/core";
 export type { Outcome as SimOutcome, Result as SimResult } from "./gen/drafts";
 export type {
   Action,

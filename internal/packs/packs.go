@@ -157,7 +157,7 @@ func (p *Pack) Expired(now time.Time) bool { return !p.expires.IsZero() && !now.
 func (p *Pack) info() core.PackInfo {
 	return core.PackInfo{
 		ID: p.Meta.ID, Version: p.Meta.Version, Description: p.Meta.Description, References: p.Meta.References,
-		Mode: p.Meta.Mode, Source: p.Source, Hash: p.Hash, Builtin: p.Builtin, UsedBy: p.UsedBy,
+		Mode: p.Meta.Mode, DeclaredMode: p.Meta.Mode, Source: p.Source, Hash: p.Hash, Builtin: p.Builtin, UsedBy: p.UsedBy,
 		Rules: p.RuleIDs(), Expires: p.Meta.Expires,
 	}
 }
@@ -302,7 +302,7 @@ func compile(p *Pack, reuse, keep map[string]module.Detector) ([]core.PackDetect
 		if keep != nil {
 			keep[key] = inner
 		}
-		out = append(out, core.PackDetector{Name: name, Detector: &annotated{Detector: inner, p: p}})
+		out = append(out, core.PackDetector{Name: name, Detector: &annotated{Detector: inner, p: p, mode: p.Meta.Mode}})
 		return nil
 	}
 	for _, r := range p.Threshold {
@@ -336,7 +336,8 @@ func defHash(v any) string {
 // annotated adds the pack's identity to a detector's rule listing.
 type annotated struct {
 	module.Detector
-	p *Pack
+	p    *Pack
+	mode string // effective mode (declared, or the operator's promotion)
 }
 
 func (a *annotated) Observe(e *model.Event) []model.Signal { return a.Detector.Observe(e) }
@@ -348,7 +349,7 @@ func (a *annotated) Rules() []module.RuleInfo {
 	}
 	infos := rl.Rules()
 	for i := range infos {
-		infos[i].Pack, infos[i].PackVersion, infos[i].Source, infos[i].Mode = a.p.Meta.ID, a.p.Meta.Version, a.p.Source, a.p.Meta.Mode
+		infos[i].Pack, infos[i].PackVersion, infos[i].Source, infos[i].Mode = a.p.Meta.ID, a.p.Meta.Version, a.p.Source, a.mode
 		if infos[i].Description == "" {
 			infos[i].Description = a.p.Meta.Description
 		}
@@ -361,4 +362,38 @@ func Apply(e *core.Engine, dirs []string, now time.Time) *Result {
 	res := Build(dirs, e.NonPackRuleIDs(), now)
 	e.SetPacks(res.Detectors, res.Modes, res.Info)
 	return res
+}
+
+// packOf returns the pack id of a compiled detector name ("pack:<id>/<rule>").
+func packOf(name string) string {
+	id, _, _ := strings.Cut(strings.TrimPrefix(name, "pack:"), "/")
+	return id
+}
+
+// setMode changes a pack's effective mode in a built result in place.
+func (res *Result) setMode(packID, mode string) {
+	for i, d := range res.Detectors {
+		if a, ok := d.Detector.(*annotated); ok && packOf(d.Name) == packID {
+			res.Detectors[i].Detector = &annotated{Detector: a.Detector, p: a.p, mode: mode}
+			for _, id := range a.p.RuleIDs() {
+				res.Modes[id] = mode
+			}
+		}
+	}
+	for i := range res.Info {
+		if res.Info[i].ID == packID && res.Info[i].Error == "" && !res.Info[i].Builtin {
+			res.Info[i].Mode = mode
+			res.Info[i].Promoted = mode != res.Info[i].DeclaredMode
+		}
+	}
+}
+
+// pack returns the parsed pack behind a loaded pack id.
+func (res *Result) pack(id string) *Pack {
+	for _, d := range res.Detectors {
+		if a, ok := d.Detector.(*annotated); ok && a.p.Meta.ID == id {
+			return a.p
+		}
+	}
+	return nil
 }

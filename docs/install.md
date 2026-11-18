@@ -142,8 +142,18 @@ warden rules test --repeat 3 '<a log line>'   # what the pack's rules do with it
 - Each pack is checked on its own: a syntax error, an unknown field or a rule
   id that is already in use fails that pack only, and the others still load.
 - A pack starts in **monitor** mode: it decides as if enforcing but only
-  records dry-run decisions (`warden ctl actions --status dryrun`). Set
-  `mode: enforce` in the pack when you trust it.
+  records dry-run decisions (`warden ctl actions --status dryrun`).
+- When a pack loads (or its file changes), warden **backtests** it against
+  the last 7 days of stored events and shows on the dashboard's Rules page
+  what it would have blocked, for how many sources, and whether it would have
+  hit never-touch addresses (a sign it is too broad).
+- **Promote** a pack to enforce on the Rules page (or `curl -X POST
+  --unix-socket /run/wardend/ctl.sock http://w/v1/packs/<id>/promote`). The
+  promotion holds for that pack version; a new version starts in its declared
+  mode again. Writing `mode: enforce` in a pack you put in `rules.dirs` works
+  too. The chat agent can draft rules but cannot promote packs.
+- Before deploying a pack, check it against what this server has seen:
+  `warden rules test --pack my-pack.yaml --since 7d`.
 - Packs past their `expires` date stop loading.
 - Changes are picked up **without a restart**: warden watches the rules
   directories, and `systemctl reload warden` or `warden ctl rules reload` reload

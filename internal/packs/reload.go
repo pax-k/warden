@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -31,10 +32,8 @@ const (
 	TriggerExpiry  = "expiry"
 )
 
-// Recorder stores reload records (the store implements it).
-type Recorder interface {
-	SaveRuleReload(ctx context.Context, r store.RuleReload) error
-}
+// BacktestWindow is how far back a new or changed pack is backtested.
+var BacktestWindow = 7 * 24 * time.Hour
 
 // Reloader owns the engine's rule packs: it loads them at startup and reloads
 // them when files change, on SIGHUP or on request.
@@ -47,7 +46,7 @@ type Recorder interface {
 type Reloader struct {
 	e    *core.Engine
 	dirs []string
-	rec  Recorder
+	st   *store.Store // may be nil: no records, promotions or backtests
 	log  *slog.Logger
 	now  func() time.Time
 
@@ -55,17 +54,35 @@ type Reloader struct {
 	// settle before reloading.
 	Debounce time.Duration
 
-	mu    sync.Mutex
-	cache map[string]module.Detector
-	last  *store.RuleReload
+	mu      sync.Mutex
+	cache   map[string]module.Detector
+	current *Result
+	last    *store.RuleReload
+
+	btOnce  sync.Once
+	btJobs  chan *Pack
+	btWG    sync.WaitGroup
+	btQueue map[string]bool // id@hash queued or running
 }
 
-// NewReloader builds a Reloader; rec may be nil.
-func NewReloader(e *core.Engine, dirs []string, rec Recorder, log *slog.Logger) *Reloader {
+// NewReloader builds a Reloader. st may be nil (no records, promotions or
+// backtests).
+func NewReloader(e *core.Engine, dirs []string, st *store.Store, log *slog.Logger) *Reloader {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Reloader{e: e, dirs: dirs, rec: rec, log: log, now: time.Now, Debounce: time.Second}
+	return &Reloader{e: e, dirs: dirs, st: st, log: log, now: time.Now, Debounce: time.Second, btQueue: map[string]bool{}}
+}
+
+// install applies operator mode changes and known backtests to a built set,
+// puts it in the engine, and queues backtests for new or changed packs.
+// Caller holds r.mu.
+func (r *Reloader) install(ctx context.Context, res *Result) {
+	r.applyOverrides(ctx, res)
+	r.attachBacktests(ctx, res)
+	r.e.SetPacks(res.Detectors, res.Modes, res.Info)
+	r.cache, r.current = res.Cache, res
+	r.scheduleBacktests(res)
 }
 
 // Load installs the packs at startup (each pack on its own) and records it.
@@ -73,8 +90,7 @@ func (r *Reloader) Load(ctx context.Context) *Result {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	res := BuildReusing(r.dirs, r.e.NonPackRuleIDs(), r.now(), nil)
-	r.e.SetPacks(res.Detectors, res.Modes, res.Info)
-	r.cache = res.Cache
+	r.install(ctx, res)
 	r.record(ctx, TriggerStartup, true, errors.Join(res.Errors...), res.Info)
 	return res
 }
@@ -91,8 +107,7 @@ func (r *Reloader) Reload(ctx context.Context, trigger string) (store.RuleReload
 		r.e.NotifyRulesChanged() // so the dashboard shows the failed reload
 		return rec, fmt.Errorf("rule packs not reloaded (current set kept): %w", err)
 	}
-	r.e.SetPacks(res.Detectors, res.Modes, res.Info)
-	r.cache = res.Cache
+	r.install(ctx, res)
 	rec := r.record(ctx, trigger, true, nil, res.Info)
 	r.log.Info("rule packs reloaded", "trigger", trigger, "detectors", len(res.Detectors))
 	return rec, nil
@@ -117,8 +132,8 @@ func (r *Reloader) record(ctx context.Context, trigger string, ok bool, err erro
 		rec.Error = err.Error()
 	}
 	r.last = &rec
-	if r.rec != nil {
-		if serr := r.rec.SaveRuleReload(context.WithoutCancel(ctx), rec); serr != nil {
+	if r.st != nil {
+		if serr := r.st.SaveRuleReload(context.WithoutCancel(ctx), rec); serr != nil {
 			r.log.Warn("could not record rule reload", "err", serr)
 		}
 	}
@@ -211,6 +226,69 @@ func (r *Reloader) Register(st *store.Store) func(*http.ServeMux) {
 			}
 			_ = json.NewEncoder(w).Encode(rec)
 		})
+		writeJSON := func(w http.ResponseWriter, code int, v any) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(code)
+			_ = json.NewEncoder(w).Encode(v)
+		}
+		setMode := func(mode string) http.HandlerFunc {
+			return func(w http.ResponseWriter, req *http.Request) {
+				info, err := r.SetMode(req.Context(), req.PathValue("id"), mode)
+				switch {
+				case errors.Is(err, ErrNoPack):
+					writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+				case err != nil:
+					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				default:
+					writeJSON(w, http.StatusOK, info)
+				}
+			}
+		}
+		// Promote and demote are operator actions: the chat agent has no tool
+		// for them (ADR 0005).
+		mux.HandleFunc("POST /v1/packs/{id}/promote", setMode(ModeEnforce))
+		mux.HandleFunc("POST /v1/packs/{id}/demote", setMode(ModeMonitor))
+		mux.HandleFunc("GET /v1/packs/{id}/backtest", func(w http.ResponseWriter, req *http.Request) {
+			if st == nil {
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": "no store"})
+				return
+			}
+			bt, ok := r.loadBacktest(req.Context(), req.PathValue("id"))
+			if !ok {
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": "no backtest for this pack yet"})
+				return
+			}
+			writeJSON(w, http.StatusOK, bt)
+		})
+		// Backtest a pack file that is not loaded (warden rules test --pack).
+		mux.HandleFunc("POST /v1/packs/backtest", func(w http.ResponseWriter, req *http.Request) {
+			b, err := io.ReadAll(io.LimitReader(req.Body, 1<<20))
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			p, err := Parse(b, "request", false)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			lookback := BacktestWindow
+			if v := req.URL.Query().Get("since"); v != "" {
+				d, err := parseLookback(v)
+				if err != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+					return
+				}
+				lookback = d
+			}
+			now := r.now()
+			res, err := Backtest(req.Context(), r.e, p, now.Add(-lookback), now)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"pack": p.info(), "result": res})
+		})
 		mux.HandleFunc("GET /v1/rules/reloads", func(w http.ResponseWriter, req *http.Request) {
 			n, _ := strconv.Atoi(req.URL.Query().Get("limit"))
 			v, err := st.RuleReloads(req.Context(), n)
@@ -226,4 +304,20 @@ func (r *Reloader) Register(st *store.Store) func(*http.ServeMux) {
 			_ = json.NewEncoder(w).Encode(v)
 		})
 	}
+}
+
+// parseLookback accepts Go durations and day counts such as "7d".
+func parseLookback(v string) (time.Duration, error) {
+	if n, ok := strings.CutSuffix(v, "d"); ok {
+		days, err := strconv.Atoi(n)
+		if err != nil || days <= 0 || days > 90 {
+			return 0, fmt.Errorf("since: use e.g. 7d or 36h (at most 90d)")
+		}
+		return time.Duration(days) * 24 * time.Hour, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 || d > 90*24*time.Hour {
+		return 0, fmt.Errorf("since: use e.g. 7d or 36h (at most 90d)")
+	}
+	return d, nil
 }
