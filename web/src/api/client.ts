@@ -117,9 +117,12 @@ export const api = {
     request<RuleDraft>("POST", `/v1/drafts/${encodeURIComponent(id)}/${verb}`),
 
   geo: (ips: string[]) =>
-    get<{ enabled: boolean; database?: string; results: Record<string, GeoInfo> }>("/v1/geo", {
-      ips: ips.join(","),
-    }),
+    get<{ enabled: boolean; database?: string; attribution?: string; results: Record<string, GeoInfo> }>(
+      "/v1/geo",
+      {
+        ips: ips.join(","),
+      },
+    ),
 
   watches: () => get<Watch[]>("/v1/watches"),
   createWatch: (body: {

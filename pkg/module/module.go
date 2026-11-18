@@ -60,6 +60,21 @@ type Parser interface {
 	Parse(r *model.RawRecord) ([]model.Event, error)
 }
 
+// Enricher adds facts to events between parsing and detection (e.g.
+// geo.country). It runs on the hot path: Enrich must be fast and must not do
+// I/O. It may add or set Fields entries but must not change other fields.
+type Enricher interface {
+	Module
+	Enrich(e *model.Event)
+}
+
+// Runner is implemented by modules with background work, such as reloading
+// a data file. The engine calls Run once after provisioning, in its own
+// goroutine, and cancels ctx on shutdown.
+type Runner interface {
+	Run(ctx context.Context) error
+}
+
 // Detector observes events and emits signals. Observe is called from a single
 // goroutine, so detectors may keep unsynchronized state, but must be fast.
 type Detector interface {

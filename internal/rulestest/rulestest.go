@@ -68,6 +68,7 @@ func Run(ctx context.Context, cfg *config.Config, lines []string, opt Options) (
 				res.Parser, res.Events = parser, evs
 			}
 			for j := range evs {
+				pipe.Enrich(&evs[j])
 				// Space repeats one second apart so they stay inside rule windows.
 				evs[j].Time = evs[j].Time.Add(time.Duration(i-1) * time.Second)
 				for _, s := range pipe.Detect(&evs[j]) {

@@ -63,7 +63,7 @@ func rootCmd() *cobra.Command {
 	root.PersistentFlags().StringVarP(&cfgPath, "config", "c", "/etc/warden/warden.yaml", "config file")
 	load := func() (*config.Config, error) { return config.Load(cfgPath) }
 
-	root.AddCommand(daemonCmd(load), enforcerCmd(load), replayCmd(&cfgPath), rulesCmd(load), auditCmd(load), checkCmd(load), modulesCmd(), ctlCmd(load))
+	root.AddCommand(daemonCmd(load), enforcerCmd(load), replayCmd(&cfgPath), rulesCmd(load), geoipCmd(load), auditCmd(load), checkCmd(load), modulesCmd(), ctlCmd(load))
 	return root
 }
 

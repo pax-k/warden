@@ -1,0 +1,11 @@
+[Unit]
+Description=warden: monthly GeoIP/ASN database update
+
+[Timer]
+# DB-IP publishes new Lite files early each month.
+OnCalendar=*-*-05 04:00
+RandomizedDelaySec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

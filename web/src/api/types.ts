@@ -68,6 +68,9 @@ export interface GeoInfo {
   city?: string;
   lat?: number;
   lon?: number;
+  /** Autonomous system number and its owner, when an ASN database is loaded. */
+  asn?: number;
+  org?: string;
 }
 
 export interface IpSummary {

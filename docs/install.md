@@ -83,10 +83,10 @@ drafts, so treat it like an SSH key. To publish the dashboard behind a
 TLS-terminating reverse proxy instead, set `web.allow_remote: true` and list
 the proxy's host name under `web.hosts`.
 
-To show where source addresses are, point `web.geoip_db` at a MaxMind-format
-database (GeoLite2 or DB-IP Lite, both free). A Country database adds country
-codes; a City database also enables the map. warden only reads the file and
-makes no requests of its own, so keeping it up to date is up to you.
+The dashboard shows country and network owner for addresses from the same
+GeoIP files the `enricher.geoip` module uses (see "GeoIP and network owner"
+below). For the map, point `web.geoip_db` at a City-level MaxMind-format
+database (GeoLite2 City or DB-IP City Lite).
 
 To enable the chat agent, add `ANTHROPIC_API_KEY=…` to `warden.env` and:
 
@@ -99,6 +99,31 @@ chat:
 The agent can read what warden has stored and put proposals in front of you
 (blocks, rule drafts, watches). It cannot act without your approval. Log
 excerpts it looks at are sent to the model provider.
+
+## GeoIP and network owner
+
+`enricher.geoip` (on in the example config) adds `geo.country`, `geo.asn`,
+`geo.org`, and `geo.hosting` / `geo.provider` for known cloud and hosting
+networks to events with a public source address. Rules can match them, e.g.
+`match: { kind: auth.fail, geo.hosting: "true" }` or `geo.country: "CN|RU"`,
+and the analyst and dashboard show them. Policy never blocks by geography on
+its own.
+
+It uses the free DB-IP Lite country and ASN databases (no account; about 17 MB
+in memory). Download them once and then monthly:
+
+```bash
+sudo -u warden warden geoip update
+sudo install -m 0644 deploy/systemd/warden-geoip.{service,timer} /etc/systemd/system/
+sudo systemctl enable --now warden-geoip.timer
+warden geoip lookup 8.8.8.8
+```
+
+The daemon starts without the files and reloads them within five minutes of a
+change. Downloads are checked before they replace the old files.
+
+IP geolocation by DB-IP (<https://db-ip.com>), licensed CC BY 4.0. If you show
+this data to others, keep that credit (the dashboard does).
 
 ## 4. Going to enforce mode
 
@@ -118,7 +143,8 @@ warden rules test --repeat 5 'Nov 18 10:00:01 web1 sshd[1]: Failed password for 
 |---|---|
 | `policy` (mode, rules, escalation, rate limit) | `systemctl reload warden` |
 | `policy.never_touch` / `policy.max_ttl` | `systemctl reload warden warden-enforcer` (both check the list) |
-| anything else (sources, rules files, analyst, notifiers) | `systemctl restart warden` |
+| GeoIP database files | nothing: reloaded automatically within 5 minutes |
+| anything else (sources, enrichers, rules files, analyst, notifiers) | `systemctl restart warden` |
 | actuators | `systemctl restart warden-enforcer` |
 
 **Find out which address your own machines appear as** before adding them to `never_touch`: check the web server or `journalctl -u ssh` for your own requests. Behind NAT, VPNs or VM networking it is often not the address you expect.

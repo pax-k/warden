@@ -175,7 +175,7 @@ export function SourcesMap({ range }: { range: string }) {
       )}
       <p className="px-1 pt-1 text-[11px] text-faint">
         Locations come from the configured GeoIP database ({geo.data.database}) and are approximate. Click a
-        marker to open the address.
+        marker to open the address.{geo.data.attribution ? ` ${geo.data.attribution}.` : ""}
       </p>
     </Panel>
   );

@@ -30,6 +30,16 @@ parsers:
   - module: parser.sshd
   - module: parser.nginx
 
+# --- Enrichers: add facts to events between parsing and detection. ---
+enrichers:
+  # Country, network owner (ASN) and a hosting-provider flag for public source
+  # addresses (geo.country, geo.asn, geo.org, geo.hosting, geo.provider).
+  # Run `warden geoip update` once (and monthly: deploy/systemd/warden-geoip.timer);
+  # it starts without the files and picks them up when they appear.
+  # IP geolocation by DB-IP (https://db-ip.com), CC BY 4.0.
+  - module: enricher.geoip
+    # config: { dir: /var/lib/warden/geoip }
+
 detectors:
   - module: detector.threshold
     config:
@@ -118,7 +128,7 @@ web:
   token_env: WARDEN_WEB_TOKEN  # login token, at least 16 characters; set it in warden.env
   # allow_remote: false        # true only behind a TLS-terminating reverse proxy
   # hosts: [warden.example.com]  # extra Host header values to accept (the proxy's name)
-  # geoip_db: /var/lib/warden/GeoLite2-City.mmdb  # optional: countries, and a map with a City-level database
+  # geoip_db: /var/lib/warden/GeoLite2-City.mmdb  # optional: a City-level database enables the map; default: the enricher.geoip files
 
 # --- Chat agent in the dashboard (optional, off by default). It reads warden's
 # state and can propose blocks, draft rules and create watches; every proposal

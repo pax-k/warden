@@ -259,6 +259,14 @@ func (e *Engine) Run(ctx context.Context) error {
 	})
 
 	if !e.replay {
+		for name, r := range e.pipe.Runners() {
+			g.Go(func() error {
+				if err := r.Run(gctx); err != nil && gctx.Err() == nil {
+					e.log.Error("module background task stopped", "module", name, "err", err)
+				}
+				return nil // a module's background task never stops the defender
+			})
+		}
 		g.Go(func() error { e.housekeeping(gctx); return nil })
 		g.Go(func() error { e.auditLoop(gctx); return nil })
 		g.Go(func() error { e.digestLoop(gctx); return nil })
@@ -323,6 +331,7 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 		if e.fake != nil {
 			e.fake.Jump(ev.Time)
 		}
+		e.pipe.Enrich(ev) // before storing, so stored events carry the facts
 		e.store.AppendEvent(*ev)
 		e.publish(UpdateEvent, *ev)
 		e.Metrics.Inc(fmt.Sprintf(`warden_events_total{kind=%q}`, ev.Kind))
