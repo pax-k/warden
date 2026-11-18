@@ -328,6 +328,7 @@ All off or monitor-only until you turn them on. Setup for each is in
 - [YARA, threat intel, osquery and Sigma](docs/integrations-plan.md)
 - [ProjectDiscovery tools](docs/projectdiscovery-plan.md)
 - [Prevention: exec blocking, memory scanning, self-protection](docs/prevention-plan.md)
+- [Jev as a calibrated scorer](docs/jev-plan.md)
 - [Distribution: packages, images, Kubernetes](docs/distribution-plan.md)
 
 ## Development

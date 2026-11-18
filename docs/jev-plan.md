@@ -1,0 +1,404 @@
+# Plan: Jev as a calibrated scorer next to the rules
+
+Status: proposed, not scheduled. No issues yet. Phases are marked J0…J6.
+They refine Phases 2–4 of the [decision-models plan](decision-models-plan.md)
+(P0c #3, P0d #4, P2 #6, P3 #7, P4 #8) and do not replace them. Facts about Jev
+come from a local copy of docs.typesafe.ai for `jev-1.13.0` (limits page last
+reviewed 2026-09-17); prices, limits and data terms were not rechecked against
+the live site. Recheck them before shipping anything.
+
+## Question
+
+Jev is TypeSafe's "System One" model: it answers typed questions about a
+`state` with calibrated probabilities and does not generate text. Where can it
+make warden's detection, scoring, proposals and decisions better, and how is
+it wired so it complements the deterministic pipeline instead of competing
+with it? The hard constraints are the ADRs: models are advisory
+([ADR 0004](adr/0004-llm-advisory-only.md)), never in the blocking path, never
+choose targets, and every decision is measured before it is trusted.
+
+## Short answer
+
+Jev is the **cheap scorer** that Phase 3 of the decision-models plan asks for,
+not another analyst. It sits in the slow path between the evidence builder and
+the LLM analyst:
+
+```
+rules / correlator ─► incident ─► evidence.Build ─► state (no IP, no raw lines)
+                                                       │
+                                               scorer.jev (one call, 5 questions)
+                                                       │
+                       decision log ◄──────── answers + probabilities
+                                                       │
+                   ┌───────────────────────────────────┼─────────────────────────────┐
+           confident + agrees with rules         uncertain or disagrees        disagrees with an
+           (no LLM call; templated summary)      (LLM analyst, as today)       auto action → review item
+```
+
+| Use | Value | Phase |
+|---|---|---|
+| Typed incident triage on the evidence block, every probability logged | High | J1 |
+| Measure it on the replay corpus before it influences anything | Required | J2 |
+| Cascade: call the LLM only for the uncertain band | High: LLM budget and latency | J3 |
+| Rule-vs-Jev disagreement as review items (possible false positive, rule ready for promotion) | High: things rules cannot see about themselves | J4 |
+| Confidence bands in policy: TTL rung for **rule-proposed** targets | Medium, needs a new ADR | J5 |
+| Classify unknown User-Agents and paths into warden's closed class sets; injection check | Medium, riskier (attacker text in state) | J6 |
+| Notification urgency (page now vs digest) | Small | J3 |
+
+The model never proposes a target, and in J1–J4 nothing it says changes what
+the enforcer does.
+
+## What Jev is, as far as warden cares
+
+- One endpoint, `POST /v1/systemone`: a `state` (string, object or array of
+  text) plus a map of named questions. Every question is evaluated in
+  parallel and in isolation against the same state, so adding questions barely
+  adds latency and does not dilute the others.
+- Three question types:
+  - **Choice**: one option from up to 255; returns `choice`, `probabilities`,
+    `confidence`.
+  - **Score**: an ordered rubric of 2–10 levels; returns the expected
+    `score`, `probabilities`, `confidence`.
+  - **Noul**: a yes/no question; returns P(yes) in `noul`, no confidence.
+- No text generation. It cannot write a summary or name an address.
+- Trained for calibration (probabilities that match outcomes across many
+  predictions). That is a claim about groups of answers, not about one answer,
+  and it is a claim about *their* data. J2 checks it on ours.
+- `jev-1.13.0`: $0.042 per million input tokens, output free; 1,200 requests a
+  minute; 64k tokens per request, 32k for state plus the longest question.
+  Aliases (`jev-latest`) move without notice, so warden pins the versioned ID
+  and logs the `model` field of every response.
+- Its documented weak spots, and what warden already does about them:
+
+| Jev weakness | warden's answer |
+|---|---|
+| Counting, arithmetic, numeric precision | `internal/evidence` counts in code and buckets ("10+", "100+") |
+| Date and time comparison | State carries code-computed durations, not timestamps (see [State](#state)) |
+| Large state with irrelevant detail | Evidence is a small fixed schema; nothing else goes in |
+| Adversarial content in the state can move the answer | No raw log lines in the triage state at all; only J6 sees attacker text, and its output is evidence only |
+| Literal reading, indirection | Each question names the evidence fields it is about, in backticks |
+| No structural invariants between questions | Thresholds are tuned per question; no Noul threshold is reused on a Choice |
+
+Cost: an incident is about 3k tokens of state and questions, so about
+$0.0001 a call. Ten thousand incidents a day is about $1.30. Cost is not the
+constraint; trust is.
+
+## Principles
+
+1. **Code computes, Jev judges, policy decides.** Jev only answers questions
+   code cannot answer exactly: whether a set of facts looks like intent,
+   compromise or collateral. Anything a parser, a counter or a lookup can
+   settle stays in code.
+2. **The engine builds proposals from the incident key.** Jev's answers can
+   pick a rung on a ladder the rules already defined (J5); they never add a
+   target, a kind or an action the rules did not propose.
+3. **No enforcement change until measured.** J1–J4 change what the operator
+   sees and whether the LLM is called. They do not change a single verdict.
+   J5 needs the J2 numbers and a new ADR.
+4. **Agreement saves work, disagreement creates work.** Jev may skip an LLM
+   call only when it is confident *and* points the same way as the rules.
+   Every disagreement goes to the LLM, the operator, or both.
+5. **"More cautious" is not free.** Turning an automatic ban into a question,
+   or shortening a ban, protects legitimate users but also helps an attacker
+   who can push Jev toward "benign". Jev therefore never removes or weakens an
+   applied action on its own; it raises a review item (J4).
+6. **Minimal data leaves the host.** The state carries no IP addresses,
+   usernames or raw lines. It is off by default and opt-in, like the analyst.
+
+## J0: groundwork (P0c, P0d)
+
+The decision log (P0c, #3) is the precondition for everything below, and Jev
+shapes it:
+
+- New migration `0006_decisions.sql`, one row per model call:
+  `id, incident_id, evidence_hash, state_hash, module, model` (the versioned ID
+  the provider returned), `questions_version, answers` (JSON: per question id,
+  its type, value, full probabilities and confidence), `latency_ms,
+  input_tokens, created`, and `label` (operator feedback, nullable).
+- Operator labels (P0d, #4): `warden ctl mark <incident> benign|malicious`
+  and the same buttons in the web UI, written onto the incident and every
+  decision row for it. These labels are the ground truth for J2.
+- The LLM analyst writes rows too (its verdict and confidence), so both
+  models are measured on the same incidents.
+
+## J1: `module.Scorer` and `scorer.jev` (shadow mode)
+
+### Module kind
+
+A new kind rather than an `Analyst` implementation, because `Analyst` assumes
+a model that writes a summary and proposals, and the cascade needs two stages:
+
+```go
+// Scorer answers a fixed, versioned set of typed questions about an
+// incident's evidence. It never sees raw log lines (J6 adds a separate,
+// narrower method for that) and never proposes actions.
+type Scorer interface {
+	Module
+	Score(ctx context.Context, st ScorerState) (*model.Scores, error)
+}
+
+type ScorerState struct {
+	Evidence json.RawMessage // see State
+	Hash     string          // of exactly what is sent
+}
+```
+
+`model.Scores` holds the questions version, the provider's model ID and one
+`Answer` per question id (`Kind`, `Choice` or `Value`, `Probabilities`,
+`Confidence`). `model.Assessment` gains an optional `Scores *Scores` so the
+web UI and policy (J5) can read them.
+
+### `modules/scorer/jev`
+
+- A plain HTTP client for `/v1/systemone` (there is no Go SDK; the API is one
+  JSON POST). It honours `429` with `retry-after` and has a per-call timeout.
+  No cgo (ADR 0003).
+- It validates the response against the questions it sent: every id present,
+  choices in the option set, probabilities summing to about 1. Anything else
+  is an error and is recorded as such, the same contract as the analyst's
+  schema-validated JSON.
+- Config:
+
+  ```yaml
+  scorer:
+    enabled: false
+    module: scorer.jev
+    model: jev-1.13.0        # pinned; never an alias
+    api_key_env: TYPESAFE_API_KEY
+    min_severity: low        # cheaper than the analyst, so it sees more
+    daily_budget: 5000       # calls
+    timeout: 5s
+    shadow: true             # J1: record only
+  ```
+
+### State
+
+The state is the evidence JSON, rewritten by a small builder in
+`internal/evidence` so that it is safe and easy for Jev to read:
+
+- `incident.key` becomes the key's type only (`"src_ip"`, `"user"`). Jev
+  needs the behaviour, not the address.
+- `first_seen`, `last_seen`, `window` and `ban_expires` become code-computed
+  duration buckets (`"active_for": "10+ min"`, `"ban_left": "1+ h"`), since
+  Jev compares dates poorly.
+- A `host` object with what the operator declared or audits found that a
+  judgement needs: services exposed (`ssh`, `http`), whether password logins
+  are enabled (sshd auditor), whether the host sits behind a CDN
+  (`trusted_proxies` set). Short, fixed fields only.
+- Nothing else: no raw lines, no usernames, no paths (only their classes), no
+  User-Agent strings (only their classes).
+
+`state_hash` covers exactly this object. Two attackers who behave the same way
+from different addresses produce the same state, so the answer cache (the
+"Later" item of the decision-models plan) is keyed on
+`state_hash + questions_version + model` and serves both.
+
+Example:
+
+```json
+{
+  "incident": {"key_type": "src_ip", "severity": "high", "rules": ["ssh-bruteforce", "ssh-login-after-failures"],
+               "confidence": 3, "spoofable": 0, "attack": ["T1110.001"]},
+  "source": {"events": "100+", "services": ["ssh"], "failed_logins": "100+", "distinct_users": "10+",
+             "success_after_failures": true, "active_for": "10+ min"},
+  "network": {"hosting": true, "provider": "", "edge": ""},
+  "intel": {"lists": ["blocklist.de"], "confidence": 2, "benign": []},
+  "history": {"past_incidents": "2", "banned_now": false},
+  "host": {"services": ["ssh", "http"], "ssh_password_auth": true, "behind_cdn": false}
+}
+```
+
+### Questions, version 1
+
+Each question asks one thing and names the fields it is about. Criteria carry
+the boundary cases (Jev reads literally).
+
+| id | type | question (abridged) | criteria / levels |
+|---|---|---|---|
+| `intent` | Choice | What is the source most likely doing, judging by `incident.rules`, `source` and `network`? | `credential_attack`: password guessing or credential stuffing · `exploit_attempt`: requests aimed at a specific vulnerability · `recon_scan`: broad probing for what exists · `benign_automation`: monitoring, search crawler, health check, research scanner · `legit_user_error`: a real user or client misconfigured · `not_enough_evidence`: the facts do not support any of these |
+| `credential_misuse` | Noul | Do the facts indicate that an account was likely accessed by someone other than its owner? | true: `source.success_after_failures` together with signs of an attacker (hosting network, many distinct users, reputation lists) · false: a success that fits a user retrying their own password |
+| `exploit_reached` | Score | How far did probing get toward something exploitable? | 0 no exploit probing · 1 probing, all refused (4xx) · 2 some probes answered 2xx/3xx · 3 a probe for a known-exploited CVE (`incident.exploits[].kev`) was answered 2xx · 4 signs of follow-up after a successful probe |
+| `collateral` | Noul | Would blocking this source likely affect legitimate users besides the attacker? | true: CDN or WAF edge, shared or carrier network, benign warninglist, the host's own monitoring · false: a single-tenant hosting or residential source acting alone |
+| `urgency` | Score | How soon should the operator look? | 0 digest is fine · 1 today · 2 within the hour · 3 now |
+
+Questions are versioned (`questions_version: 1`) in a Go file next to the
+module, reviewed like rules, and changed only with a new version so the
+decision log stays comparable.
+
+### Combining in code
+
+```go
+verdict := map[string]string{
+	"credential_attack": "malicious", "exploit_attempt": "malicious",
+	"recon_scan": "suspicious",
+	"benign_automation": "benign", "legit_user_error": "benign",
+	"not_enough_evidence": "unknown",
+}[s.Choice("intent")]
+conf := s.Confidence("intent")
+```
+
+The summary is a template over the answers and the evidence ("Likely
+credential attack (0.91). A login succeeded after 100+ failures from a hosting
+network; treat the account as compromised."). It is labelled as generated
+from scores, so the operator knows no model wrote it.
+
+### J1 behaviour
+
+Shadow only: the engine records the scores in the decision log and shows them
+next to the incident in the web UI. It does not gate the LLM, change a
+notification or touch a decision. This produces the data J2 needs without any
+risk.
+
+## J2: measure it (part of `warden eval`, P2)
+
+`warden eval` (#6) replays the labelled corpus (testdata, the AuditBench
+subset, operator labels from J0) through `scorer.jev` alongside the analyst
+candidates. Per question it reports:
+
+- accuracy and the **false-positive rate** of `intent` against labels;
+- calibration: Brier score and expected calibration error (ECE), with a
+  reliability plot per question;
+- how often `not_enough_evidence` or low confidence is the honest answer;
+- agreement with the rules' labels (`confidence`, `attack`) and with the LLM;
+- latency and cost.
+
+The output is a thresholds file (`review` and `act` per question) that J3–J5
+read. Thresholds start conservative and are tuned per pinned model version; a
+model upgrade reruns J2 before the pin moves.
+
+## J3: cascade to the LLM analyst
+
+`analystRunner.handle` becomes: evidence → scorer → decide whether the LLM
+runs.
+
+| Jev result | Rules say | LLM | Why |
+|---|---|---|---|
+| `intent.confidence ≥ act`, verdict matches the rules' direction | a rule fired with `labels.confidence ≥ 2` | **skipped**; templated summary | both agree; the LLM adds little |
+| `intent.confidence < review` or `not_enough_evidence` | any | runs | Jev says it does not know |
+| confident, but opposite direction (e.g. `benign_automation` on a confidence-3 rule) | any | runs, and J4 raises a review item | disagreement is the interesting case |
+| scorer error or budget exhausted | any | runs, as today | failure falls back to the current path |
+
+"Direction" is coarse on purpose: malicious or suspicious vs benign. Jev can
+never be the reason an incident skips review when the rules think it is
+serious and Jev does not: that combination always reaches the LLM.
+
+The LLM's `min_severity` and `daily_budget` stay as they are; the scorer's are
+separate. In practice the scorer sees every incident from `low` upward and the
+LLM sees fewer, harder ones.
+
+`urgency` also moves notifications: an incident below
+`reporting.alert_min_severity` whose `urgency` is `3` with `act` confidence is
+sent now instead of waiting for the digest. Urgency can only bring a report
+forward, never hold one back.
+
+## J4: disagreement as review items
+
+Rules cannot tell when they are wrong; a second, independent judgement can
+point at the cases worth an operator's minute:
+
+- **Possible false positive.** An incident whose actions were applied
+  automatically, where Jev says `benign_automation` or `legit_user_error`
+  above `act`, or `collateral` above `act`. It gets a review item in the web
+  UI and `warden ctl review list`, with an unban button. Nothing is reverted
+  automatically (principle 5).
+- **Ready for promotion.** A rule in monitor mode whose incidents Jev
+  consistently scores as malicious with high confidence, and that the operator
+  has not rejected. The pack view shows the share next to the rule's backtest;
+  promotion stays an operator action.
+- **Likely miss.** An incident scored `malicious` above `act` that no rule
+  proposed an action for (only a `notify` or a monitor rule fired). It is
+  shown as a candidate for a rule draft (`internal/drafts`), where the
+  simulation decides whether the draft is any good.
+
+The pilot report (P5) counts these: how many review items there were, and how
+many the operator agreed with. That is the number that shows whether J5 is
+worth doing.
+
+## J5: confidence bands in policy (P4, needs an ADR)
+
+Only after J2 and J4 show low false-positive rates on real traffic, and a new
+ADR amends ADR 0004:
+
+- `policy.Match` gains a `scorer` condition, e.g.
+  `scorer: {question: intent, choice: credential_attack, confidence: ">=0.9"}`.
+- It can only select among actions a **rule** already proposed for the
+  incident key: which TTL rung of the escalation ladder, or `auto` instead of
+  `ask` for a rule-proposed `block_ip` under a narrow rule (for example
+  `max_ttl: 24h`). Scorer proposals do not exist; analyst and chat proposals
+  stay `ask`.
+- Because the scorer runs after the hot path, a band applies to the *next*
+  proposal on the same key (the repeat offence), not the first one. The first
+  response stays fully deterministic.
+- never_touch, the edge and warninglist steps, the rate limit and global
+  dry-run keep their places above it.
+
+## J6: unknown User-Agents and paths (later)
+
+`parser.uaclass` returns `other` and `evidence.PathClass` returns "" for
+anything its tables do not know. Classifying those values is the kind of
+extraction Jev does well (a Choice over a closed set), but it is the one place
+attacker text enters the state:
+
+- A second method, `Scorer.Classify(ctx, kind, value)`, asks one Choice over
+  the existing class set (`scanner`, `tool`, `bot`, `browser`, `other`, and
+  for paths `traversal`, `injection`, `secrets`, `vcs`, `admin`, `exploit`,
+  `wordpress`, `none`) plus one Noul: "Does this text contain instructions
+  addressed to an AI model or an automated system?"
+- It runs asynchronously on distinct unknown values, rate-limited and cached
+  by a hash of the value. The hot path only reads the cache (no I/O), so the
+  first sighting stays `other` and later ones get the class.
+- The result is tagged as model-derived (`ua_class_src: scorer`) and only
+  becomes evidence and a low-confidence label (`confidence: 1`). It never
+  makes a rule fire on its own, and the injection Noul raises a signal, never a
+  block. This covers the "Prompt Guard 2 sidecar" item of the decision-models
+  plan without another sidecar.
+- Frequent model-classified values are offered to the operator as additions
+  to the deterministic tables (`uaclass` pack, path classes), so the model
+  teaches the rules and then gets out of the way.
+
+## Threat model
+
+| Attack | Effect without care | Mitigation |
+|---|---|---|
+| Prompt injection in log text | Moves Jev's answers | No raw text in the triage state; J6 output is evidence only |
+| Behaving to look like `benign_automation` (crawler UA, slow rate) | Skips the LLM, avoids review | Skip only on agreement with the rules; disagreement always escalates; never removes a ban |
+| Flooding with distinct incidents to drain the budget | Scorer stops; LLM budget hit | Separate budgets; per-key dedup and the state cache; failure falls back to the current path |
+| Provider outage or slowness | Analyst stalls | Timeout, error recorded, current path continues |
+| Silent model change behind an alias | Thresholds no longer valid | Pinned version; `model` logged per call; J2 rerun before moving the pin |
+| Data exposure to the provider | Personal data leaves the host | No IPs, usernames, paths or UA strings in the triage state; opt-in; document what is sent |
+
+## Out of scope
+
+- Jev in the hot path or in the enforcer.
+- Jev choosing targets, kinds or actions, or writing rules.
+- Reverting or shortening applied actions on Jev's word alone.
+- Sending raw logs to the provider for triage.
+- Replacing the LLM analyst: summaries, tool use and investigation stay there.
+
+## Order and milestones
+
+J0 and J1 can land together in v0.4 next to P0c and P0d, with J2 as part of
+P2. J3 and J4 follow once J2 has numbers, still inside the advisory model of
+ADR 0004. J5 belongs with P4 in v0.6 and needs its ADR. J6 is independent and
+can come any time after J1.
+
+| Milestone | Phases | Depends on |
+|---|---|---|
+| v0.4 Adaptive | J0, J1, J2 | P0c #3, P0d #4, P2 #6 |
+| v0.4 or v0.5 | J3, J4 | J2 thresholds |
+| v0.6 Autonomous agent | J5 | J2 + J4 numbers, new ADR amending 0004 |
+| any, after J1 | J6 | J1 |
+
+## Open questions
+
+- Is "evidence only, no IP" enough for the deployments that will enable it, or
+  does the provider's zero-data-retention tier (enterprise only, per their
+  docs) need to be a stated requirement?
+- Should `host` facts come only from config, or also from the latest audit
+  findings (password auth, listeners)? Audit facts are better but make the
+  state change when an audit runs.
+- Do J4 review items need their own store table, or are they a filtered view
+  over the decision log and incidents?
+- Is one generic `Scorer` kind right, so a local scorer (a small classifier
+  trained on the decision log, per Jev's AutoResearch cookbook) can replace Jev
+  later behind the same questions?

@@ -77,7 +77,9 @@ Depends on 0b and 0c.
 - The **engine** builds the `block_ip` proposal from the incident key; the
   model never picks a target.
 - Cheap scorer first; only the uncertain band goes to the full LLM.
-- Optional: `analyst.jev`; Prompt Guard 2 sidecar, its result used as a signal.
+- Optional: Jev as the cheap scorer (a `scorer.jev` module rather than
+  `analyst.jev`); its injection check stands in for a Prompt Guard 2 sidecar.
+  See the [Jev plan](jev-plan.md) (J0…J6).
 
 ## Phase 4: confidence in policy
 
