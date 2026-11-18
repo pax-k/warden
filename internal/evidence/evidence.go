@@ -180,7 +180,7 @@ type Store interface {
 	ActiveReceipts(ctx context.Context, now time.Time) ([]model.Receipt, error)
 }
 
-var _ Store = (*store.Store)(nil)
+var _ Store = store.Backend(nil)
 
 // Build computes the evidence for an incident. protected reports whether an
 // address is in never_touch (may be nil).

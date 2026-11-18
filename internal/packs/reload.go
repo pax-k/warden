@@ -35,6 +35,13 @@ const (
 // BacktestWindow is how far back a new or changed pack is backtested.
 var BacktestWindow = 7 * 24 * time.Hour
 
+// Store is what the reloader keeps: pack modes and backtests in the state
+// table, and a record of each reload.
+type Store interface {
+	store.State
+	store.RuleReloads
+}
+
 // Reloader owns the engine's rule packs: it loads them at startup and reloads
 // them when files change, on SIGHUP or on request.
 //
@@ -46,7 +53,7 @@ var BacktestWindow = 7 * 24 * time.Hour
 type Reloader struct {
 	e    *core.Engine
 	dirs []string
-	st   *store.Store // may be nil: no records, promotions or backtests
+	st   Store // may be nil: no records, promotions or backtests
 	log  *slog.Logger
 	now  func() time.Time
 
@@ -67,7 +74,7 @@ type Reloader struct {
 
 // NewReloader builds a Reloader. st may be nil (no records, promotions or
 // backtests).
-func NewReloader(e *core.Engine, dirs []string, st *store.Store, log *slog.Logger) *Reloader {
+func NewReloader(e *core.Engine, dirs []string, st Store, log *slog.Logger) *Reloader {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -247,7 +254,7 @@ func (r *Reloader) anyExpired() bool {
 
 // Register adds POST /v1/rules/reload and GET /v1/rules/reloads to the
 // control API.
-func (r *Reloader) Register(st *store.Store) func(*http.ServeMux) {
+func (r *Reloader) Register(st store.RuleReloads) func(*http.ServeMux) {
 	return func(mux *http.ServeMux) {
 		mux.HandleFunc("POST /v1/rules/reload", func(w http.ResponseWriter, req *http.Request) {
 			rec, err := r.Reload(req.Context(), TriggerAPI)

@@ -1,0 +1,157 @@
+package store
+
+import (
+	"context"
+	"net/netip"
+	"time"
+
+	"github.com/pax-k/warden/pkg/model"
+	"github.com/pax-k/warden/pkg/module"
+)
+
+// Role interfaces: what each part of warden needs from the store. Code
+// takes the roles it uses instead of *Store, so a second backend (G9) or a
+// test double implements only those. A new table goes behind its own role
+// here (the decision log in P0c, agent runs in A1) rather than becoming more
+// methods that callers reach through *Store.
+
+// Events is the event log: appends from the pipeline and reads for queries,
+// charts, simulations and evidence.
+type Events interface {
+	AppendEvent(e model.Event)
+	Flush()
+	Dropped() uint64
+	QueryEvents(ctx context.Context, q module.EventQuery) ([]model.Event, error)
+	ScanEvents(ctx context.Context, q module.EventQuery, fn func(model.Event) bool) error
+	CountEvents(ctx context.Context, q module.EventQuery) (int, error)
+	EventHistogram(ctx context.Context, q module.EventQuery, bucket time.Duration) ([]Bucket, error)
+	TopSources(ctx context.Context, q module.EventQuery, limit int) ([]SourceStat, error)
+	KindCounts(ctx context.Context, q module.EventQuery) (map[string]int, error)
+	SourceCounts(ctx context.Context, since time.Time) (map[netip.Addr]int, error)
+}
+
+// Incidents stores incidents (with their assessment) and rule hit counts.
+type Incidents interface {
+	SaveIncident(ctx context.Context, inc *model.Incident) error
+	GetIncident(ctx context.Context, id string) (*model.Incident, error)
+	ListIncidents(ctx context.Context, key string, since time.Time, limit int) ([]model.Incident, error)
+	PastIncidents(ctx context.Context, key string, limit int) ([]model.Incident, error)
+	FindIncidents(ctx context.Context, f IncidentFilter) ([]model.Incident, error)
+	IncidentSeverities(ctx context.Context, since time.Time) (map[model.Severity]int, error)
+	RuleHits(ctx context.Context, since time.Time) (map[string]RuleHit, error)
+}
+
+// Actions stores proposed, applied and reverted actions with their receipts.
+type Actions interface {
+	SaveAction(ctx context.Context, a model.Action, decisionReason string, r *model.Receipt) error
+	GetAction(ctx context.Context, id string) (model.Action, *model.Receipt, error)
+	GetActionRow(ctx context.Context, id string) (ActionRow, error)
+	ListActions(ctx context.Context, status model.ActionStatus, limit int) ([]ActionRow, error)
+	ActionsSince(ctx context.Context, status model.ActionStatus, since time.Time) ([]ActionRow, error)
+	ActionsFor(ctx context.Context, kind model.ActionKind, target string, status model.ActionStatus) ([]ActionRow, error)
+	ActionsBetween(ctx context.Context, since, until time.Time, limit int) ([]ActionRow, int, error)
+	FindActions(ctx context.Context, f ActionFilter) ([]ActionRow, error)
+	ActiveReceipts(ctx context.Context, now time.Time) ([]model.Receipt, error)
+	ActiveBans(ctx context.Context) ([]model.Receipt, error)
+	ExpireActions(ctx context.Context, now time.Time) (int64, error)
+	Offenses(ctx context.Context, kind model.ActionKind, target string, includeDryRun bool) (int, error)
+	RecentAutoActions(ctx context.Context, since time.Time) (int, error)
+}
+
+// Findings stores audit runs.
+type Findings interface {
+	SaveFindings(ctx context.Context, runID string, at time.Time, fs []model.Finding) error
+	LatestFindings(ctx context.Context, skipRun string) (string, []model.Finding, error)
+}
+
+// State is the key-value table behind module.StateStore, also used for
+// pack modes, backtests and exporter cursors.
+type State interface {
+	module.StateStore
+}
+
+// FeedSets keeps the prefixes of each feed list version applied as a set.
+type FeedSets interface {
+	SaveFeedSet(ctx context.Context, list, hash string, prefixes []string, now time.Time) error
+	FeedSet(ctx context.Context, list, hash string) ([]string, error)
+	PruneFeedSets(ctx context.Context, before time.Time, keep map[string]map[string]bool) (int, error)
+}
+
+// Outbox is the export queue that exporters follow with a cursor.
+type Outbox interface {
+	AppendOutbox(ctx context.Context, kind string, at time.Time, data []byte) error
+	OutboxAfter(ctx context.Context, seq int64, limit int) ([]OutboxRow, error)
+	PruneOutbox(ctx context.Context, seq int64, before time.Time) (lost int64, err error)
+}
+
+// Keys stores scoped integration keys.
+type Keys interface {
+	CreateKey(ctx context.Context, name, hash string, scopes []string, now time.Time) error
+	ListKeys(ctx context.Context) ([]APIKey, error)
+	KeyByHash(ctx context.Context, hash string) (APIKey, error)
+	TouchKey(ctx context.Context, name string, now time.Time) error
+	RevokeKey(ctx context.Context, name string, now time.Time) error
+}
+
+// Drafts stores rule drafts waiting for review.
+type Drafts interface {
+	SaveDraft(ctx context.Context, d RuleDraft) error
+	GetDraft(ctx context.Context, id string) (RuleDraft, error)
+	ListDrafts(ctx context.Context, status string, limit int) ([]RuleDraft, error)
+	SetDraftStatus(ctx context.Context, id, from, to string, at time.Time) error
+	CountDrafts(ctx context.Context, status string) (int, error)
+}
+
+// RuleReloads records each rule pack reload.
+type RuleReloads interface {
+	SaveRuleReload(ctx context.Context, r RuleReload) error
+	RuleReloads(ctx context.Context, limit int) ([]RuleReload, error)
+}
+
+// Chat stores conversations, messages and their token use.
+type Chat interface {
+	CreateConversation(ctx context.Context, c Conversation) error
+	GetConversation(ctx context.Context, id string) (Conversation, error)
+	ListConversations(ctx context.Context, limit int) ([]Conversation, error)
+	DeleteConversation(ctx context.Context, id string) error
+	AppendChat(ctx context.Context, convID string, m ChatRow, title string) (int, error)
+	ChatMessages(ctx context.Context, convID string) ([]ChatRow, error)
+	ChatTokensSince(ctx context.Context, since time.Time) (int, error)
+}
+
+// Watches stores operator and chat watches.
+type Watches interface {
+	SaveWatch(ctx context.Context, w Watch) error
+	ListWatches(ctx context.Context) ([]Watch, error)
+	GetWatch(ctx context.Context, id string) (Watch, error)
+	SetWatchFlags(ctx context.Context, id string, enabled, notify bool) error
+	MarkWatch(ctx context.Context, id string, count int, fired time.Time) error
+	DeleteWatch(ctx context.Context, id string) error
+}
+
+// Maintenance is retention, row counts and shutdown.
+type Maintenance interface {
+	Prune(ctx context.Context, before time.Time) (int64, error)
+	Counts(ctx context.Context, now time.Time) (map[string]int, error)
+	Close() error
+}
+
+// Backend is every role. The engine holds one and hands it to the services
+// built on it (chat, drafts, packs, ctl); those take only the roles they use.
+type Backend interface {
+	Events
+	Incidents
+	Actions
+	Findings
+	State
+	FeedSets
+	Outbox
+	Keys
+	Drafts
+	RuleReloads
+	Chat
+	Watches
+	Maintenance
+}
+
+var _ Backend = (*Store)(nil)

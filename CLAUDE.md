@@ -50,7 +50,7 @@ A change that breaks one of these needs an ADR first. The full list is
 | `internal/core` | Engine: pipeline, bus, incidents, analyst and audit loops. Imports no concrete module. |
 | `internal/policy` | `Decide`: proposals become auto, ask, deny or dry-run. |
 | `internal/enforcer` | The root process and its unix-socket RPC. |
-| `internal/store` | SQLite (modernc, pure Go). Migrations live in `migrations/NNNN_*.sql`. |
+| `internal/store` | SQLite (modernc, pure Go). Migrations live in `migrations/NNNN_*.sql`. Code takes the role interfaces in `roles.go`, not `*store.Store`; a new table gets its own role. |
 | `internal/{evidence,correlate,intel,packs,integrations,chat,drafts,web,ctl,replay,…}` | The rest of the core. |
 | `modules/<kind>/<name>` | Sources, parsers, enrichers, detectors, actuators, analysts, chat, auditors, exporters, notifiers. |
 | `rules/*.yaml` | Default detection rules, installed to `/usr/share/warden/rules/`. |
