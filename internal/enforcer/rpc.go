@@ -89,6 +89,7 @@ func (s *Server) handle(ctx context.Context, c net.Conn) {
 	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 	if err := checkPeer(c, s.AllowedUIDs); err != nil {
 		s.Log.Warn("rejected peer", "err", err)
+		_ = json.NewEncoder(c).Encode(response{Error: "permission denied: " + err.Error()})
 		return
 	}
 	var req request

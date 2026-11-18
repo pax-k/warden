@@ -255,21 +255,38 @@ func (e *Engine) digestLoop(ctx context.Context) {
 		case <-tick.C:
 		}
 		now := e.clock.Now()
-		incs, err := e.store.ListIncidents(ctx, "", since, 1000)
+		rep, err := e.buildDigest(ctx, since, now)
 		if err != nil {
 			e.log.Error("digest", "err", err)
 			continue
 		}
-		rows, _ := e.store.ListActions(ctx, "", 1000)
-		var acts []model.Action
-		for _, r := range rows {
-			if !r.Created.Before(since) {
-				acts = append(acts, r.Action)
-			}
-		}
-		if len(incs) > 0 || len(acts) > 0 {
-			e.rep.Send(report.Digest(e.cfg.Host, now, since, incs, acts))
+		if rep != nil {
+			e.rep.Send(*rep)
 		}
 		since = now
 	}
+}
+
+// buildDigest summarizes incidents and actions in [since, now]. It returns nil
+// when nothing happened.
+func (e *Engine) buildDigest(ctx context.Context, since, now time.Time) (*model.Report, error) {
+	incs, err := e.store.ListIncidents(ctx, "", since, 1000)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := e.store.ListActions(ctx, "", 1000)
+	if err != nil {
+		return nil, err
+	}
+	var acts []model.Action
+	for _, r := range rows {
+		if !r.Created.Before(since) && !r.Created.After(now) {
+			acts = append(acts, r.Action)
+		}
+	}
+	if len(incs) == 0 && len(acts) == 0 {
+		return nil, nil
+	}
+	rep := report.Digest(e.cfg.Host, now, since, incs, acts)
+	return &rep, nil
 }

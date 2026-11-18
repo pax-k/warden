@@ -76,11 +76,10 @@ type Engine struct {
 	replay  bool
 	started time.Time
 
-	sources   []NamedSource
-	parsers   []namedParser
-	detectors []namedDetector
-	auditors  []namedAuditor
-	analyst   *analystRunner
+	sources  []NamedSource
+	pipe     *Pipeline
+	auditors []namedAuditor
+	analyst  *analystRunner
 
 	mu     sync.Mutex // guards corr, active and action decisions
 	corr   *correlate.Correlator
@@ -148,21 +147,10 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 			e.sources = append(e.sources, NamedSource{Name: s.DisplayName(), Tag: s.Tag, Src: src})
 		}
 	}
-	for _, s := range cfg.Parsers {
-		p, err := Provision[module.Parser](ctx, s, deps)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		e.parsers = append(e.parsers, namedParser{s.DisplayName(), p})
-	}
-	for _, s := range cfg.Detectors {
-		d, err := Provision[module.Detector](ctx, s, deps)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		e.detectors = append(e.detectors, namedDetector{s.DisplayName(), d})
+	if pipe, err := NewPipeline(ctx, cfg, deps); err != nil {
+		errs = append(errs, err)
+	} else {
+		e.pipe = pipe
 	}
 	for _, s := range cfg.Auditors {
 		a, err := Provision[module.Auditor](ctx, s, deps)
@@ -194,9 +182,6 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
-	}
-	if len(e.parsers) == 0 {
-		return nil, errors.New("core: no parsers configured")
 	}
 	e.Metrics.Gauge("warden_incidents_open", func() float64 {
 		e.mu.Lock()
@@ -309,37 +294,12 @@ func (e *Engine) emitter(ctx context.Context, s NamedSource, raw chan<- model.Ra
 	}
 }
 
-func (e *Engine) parse(r *model.RawRecord) []model.Event {
-	tried := false
-	for _, p := range e.parsers {
-		if !p.p.Accepts(r) {
-			continue
-		}
-		tried = true
-		evs, err := p.p.Parse(r)
-		if err != nil {
-			e.Metrics.Inc(fmt.Sprintf(`warden_parse_errors_total{parser=%q}`, p.name))
-			continue
-		}
-		if len(evs) > 0 {
-			return evs
-		}
-	}
-	if tried || r.Tag != "" {
-		return nil
-	}
-	// Untagged record: try every parser.
-	for _, p := range e.parsers {
-		if evs, err := p.p.Parse(r); err == nil && len(evs) > 0 {
-			return evs
-		}
-	}
-	return nil
-}
-
 // process is the hot path. It runs on a single goroutine.
 func (e *Engine) process(ctx context.Context, r model.RawRecord) {
-	evs := e.parse(&r)
+	evs, _, perrs := e.pipe.Parse(&r)
+	if perrs > 0 {
+		e.Metrics.Add("warden_parse_errors_total", uint64(perrs))
+	}
 	if len(evs) == 0 {
 		e.Metrics.Inc("warden_records_unparsed_total")
 		return
@@ -354,11 +314,9 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 		}
 		e.store.AppendEvent(*ev)
 		e.Metrics.Inc(fmt.Sprintf(`warden_events_total{kind=%q}`, ev.Kind))
-		for _, d := range e.detectors {
-			for _, s := range d.d.Observe(ev) {
-				e.Metrics.Inc(fmt.Sprintf(`warden_signals_total{rule=%q}`, s.RuleID))
-				e.onSignal(ctx, s)
-			}
+		for _, s := range e.pipe.Detect(ev) {
+			e.Metrics.Inc(fmt.Sprintf(`warden_signals_total{rule=%q}`, s.RuleID))
+			e.onSignal(ctx, s)
 		}
 	}
 }

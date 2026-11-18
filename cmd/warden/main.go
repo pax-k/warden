@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -31,6 +32,7 @@ import (
 	"github.com/pax-k/warden/internal/ctl"
 	"github.com/pax-k/warden/internal/enforcer"
 	"github.com/pax-k/warden/internal/replay"
+	"github.com/pax-k/warden/internal/rulestest"
 	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/pkg/clock"
 	"github.com/pax-k/warden/pkg/model"
@@ -58,7 +60,7 @@ func rootCmd() *cobra.Command {
 	root.PersistentFlags().StringVarP(&cfgPath, "config", "c", "/etc/warden/warden.yaml", "config file")
 	load := func() (*config.Config, error) { return config.Load(cfgPath) }
 
-	root.AddCommand(daemonCmd(load), enforcerCmd(load), replayCmd(&cfgPath), auditCmd(load), checkCmd(load), modulesCmd(), ctlCmd(load))
+	root.AddCommand(daemonCmd(load), enforcerCmd(load), replayCmd(&cfgPath), rulesCmd(load), auditCmd(load), checkCmd(load), modulesCmd(), ctlCmd(load))
 	return root
 }
 
@@ -246,6 +248,48 @@ TAG selects a parser (sshd, nginx); without it every parser is tried.`,
 	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "log pipeline decisions to stderr")
 	cmd.Flags().StringVar(&now, "now", "", "RFC3339 time to anchor the simulated clock (syslog lines have no year)")
 	return cmd
+}
+
+func rulesCmd(load func() (*config.Config, error)) *cobra.Command {
+	var tag string
+	var repeat int
+	test := &cobra.Command{
+		Use:   "test [LINE...]",
+		Short: "Show how log lines are parsed, which rules fire and what policy would decide",
+		Long: `Feeds each line (arguments, or stdin when none are given) through the configured
+parsers and detectors. Nothing is stored or executed. Use --repeat to send each
+line several times, e.g. to see a "5 failures in 10m" rule fire.`,
+		Example: `  warden rules test --repeat 5 'Nov 18 10:00:01 web1 sshd[1]: Failed password for root from 198.51.100.23 port 4 ssh2'
+  tail -n 100 /var/log/nginx/access.log | warden rules test --tag nginx`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := load()
+			if err != nil {
+				return err
+			}
+			lines := args
+			if len(lines) == 0 {
+				b, err := io.ReadAll(cmd.InOrStdin())
+				if err != nil {
+					return err
+				}
+				lines = rulestest.SplitLines(string(b))
+			}
+			if len(lines) == 0 {
+				return errors.New("no input lines")
+			}
+			res, err := rulestest.Run(cmd.Context(), cfg, lines, rulestest.Options{Tag: tag, Repeat: repeat})
+			if err != nil {
+				return err
+			}
+			rulestest.Format(cmd.OutOrStdout(), res, max(repeat, 1))
+			return nil
+		},
+	}
+	test.Flags().StringVar(&tag, "tag", "", "parser tag (sshd, nginx); empty tries every parser")
+	test.Flags().IntVar(&repeat, "repeat", 1, "feed each line N times")
+	rules := &cobra.Command{Use: "rules", Short: "Work with detection rules"}
+	rules.AddCommand(test)
+	return rules
 }
 
 func auditCmd(load func() (*config.Config, error)) *cobra.Command {

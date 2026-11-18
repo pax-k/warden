@@ -6,4 +6,4 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-CMD ["go", "test", "-tags", "itest", "-count=1", "-v", "./modules/actuator/nftables/..."]
+CMD ["go", "test", "-tags", "itest", "-count=1", "-v", "./modules/actuator/nftables/...", "./internal/enforcer/..."]

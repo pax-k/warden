@@ -28,6 +28,14 @@ DECISIONS
   2026-11-18 12:30:09  applied  block_ip 198.51.100.23    ttl=24h0m0s  by=rule:ssh-bruteforce  (rule 0)
 ```
 
+Check how individual log lines are handled (parser, event, rules, policy verdict):
+
+```bash
+./bin/warden rules test -c testdata/replay.yaml --repeat 5 \
+  'Nov 18 10:00:01 web1 sshd[1]: Failed password for root from 198.51.100.23 port 4 ssh2'
+tail -n 200 /var/log/nginx/access.log | warden rules test --tag nginx
+```
+
 Other useful commands: `warden audit -c deploy/warden.example.yaml` (one-off host
 audit), `warden modules`, `warden check`.
 

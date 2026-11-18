@@ -112,7 +112,12 @@ func Load(path string) (*Config, error) {
 
 // Parse decodes, defaults and validates config bytes.
 func Parse(b []byte) (*Config, error) {
-	c := &Config{}
+	// Fields whose zero value is a meaningful setting (severity "info" is 0)
+	// get their defaults before decoding, so an explicit value always wins.
+	c := &Config{
+		Analyst:   Analyst{MinSeverity: model.SevHigh},
+		Reporting: Reporting{AlertMinSeverity: model.SevHigh},
+	}
 	if err := yaml.Unmarshal(b, c); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
@@ -157,14 +162,8 @@ func (c *Config) applyDefaults() {
 	if c.Analyst.Timeout == 0 {
 		c.Analyst.Timeout = 2 * time.Minute
 	}
-	if c.Analyst.MinSeverity == 0 {
-		c.Analyst.MinSeverity = model.SevHigh
-	}
 	if c.Audit.Every == 0 {
 		c.Audit.Every = 24 * time.Hour
-	}
-	if c.Reporting.AlertMinSeverity == 0 {
-		c.Reporting.AlertMinSeverity = model.SevHigh
 	}
 	if c.Reporting.DigestEvery == 0 {
 		c.Reporting.DigestEvery = 24 * time.Hour

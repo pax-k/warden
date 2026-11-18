@@ -2,10 +2,13 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/enforcer"
@@ -40,9 +43,10 @@ enforcer:
   actuators: [{module: actuator.dryrun}]
 `
 
-func TestApproveAndUnban(t *testing.T) {
+func newTestEngine(t *testing.T, yaml string) (*Engine, *store.Store, *dryrun.Actuator) {
+	t.Helper()
 	ctx := context.Background()
-	cfg, err := config.Parse([]byte(cfgYAML))
+	cfg, err := config.Parse([]byte(yaml))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +54,7 @@ func TestApproveAndUnban(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	t.Cleanup(func() { st.Close() })
 	act := dryrun.New()
 	_ = act.Provision(ctx, module.Deps{Log: slog.Default(), Clock: clock.Real{}}, module.EmptyConfig{})
 	enf, _ := enforcer.NewLocal([]module.Actuator{act}, cfg.NeverTouch(), 0, clock.Real{}, slog.Default())
@@ -58,10 +62,20 @@ func TestApproveAndUnban(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return e, st, act
+}
 
-	for i := range 4 {
-		e.process(ctx, model.RawRecord{Tag: "sshd", Line: fmt.Sprintf("Nov 18 10:00:0%d h sshd[1]: Failed password for root from 198.51.100.7 port 1 ssh2", i)})
+func bruteforce(ctx context.Context, e *Engine, ip string, n int) {
+	for i := range n {
+		e.process(ctx, model.RawRecord{Tag: "sshd", Line: fmt.Sprintf("Nov 18 10:00:0%d h sshd[1]: Failed password for root from %s port 1 ssh2", i, ip)})
 	}
+}
+
+func TestApproveAndUnban(t *testing.T) {
+	ctx := context.Background()
+	e, st, act := newTestEngine(t, cfgYAML)
+
+	bruteforce(ctx, e, "198.51.100.7", 4)
 	pending, _ := st.ListActions(ctx, model.ActionPending, 10)
 	if len(pending) != 1 {
 		t.Fatalf("want 1 pending action (default: ask), got %d", len(pending))
@@ -87,5 +101,78 @@ func TestApproveAndUnban(t *testing.T) {
 	}
 	if s, err := e.Status(ctx); err != nil || s.Counts["actions_pending"] != 0 {
 		t.Fatalf("status: %+v %v", s, err)
+	}
+}
+
+func TestDigest(t *testing.T) {
+	ctx := context.Background()
+	e, st, _ := newTestEngine(t, cfgYAML)
+	before := time.Now().Add(-time.Minute)
+	if rep, err := e.buildDigest(ctx, before, time.Now()); err != nil || rep != nil {
+		t.Fatalf("empty period should produce no digest: %v %v", rep, err)
+	}
+	bruteforce(ctx, e, "198.51.100.8", 4)
+	st.Flush()
+	// Incidents are timestamped from the log line (Nov 18), so cover that.
+	since := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	rep, err := e.buildDigest(ctx, since, time.Now().Add(time.Minute))
+	if err != nil || rep == nil {
+		t.Fatalf("digest: %v %v", rep, err)
+	}
+	if rep.Kind != model.ReportDigest || len(rep.Actions) != 1 || !strings.Contains(rep.Body, "1 incidents, 1 actions") || !strings.Contains(rep.Body, "high: 1") {
+		t.Fatalf("unexpected digest: %+v\n%s", rep, rep.Body)
+	}
+}
+
+// fakeAuditor returns whatever findings the test sets.
+type fakeAuditor struct{}
+
+var fakeFindings []model.Finding
+
+func (fakeAuditor) Provision(context.Context, module.Deps, module.Config) error { return nil }
+func (fakeAuditor) Audit(context.Context) ([]model.Finding, error)              { return fakeFindings, nil }
+
+type failingAuditor struct{}
+
+func (failingAuditor) Provision(context.Context, module.Deps, module.Config) error { return nil }
+func (failingAuditor) Audit(context.Context) ([]model.Finding, error) {
+	return nil, errors.New("permission denied")
+}
+
+func init() {
+	module.Register("auditor.fake", func() module.Module { return fakeAuditor{} })
+	module.Register("auditor.failing", func() module.Module { return failingAuditor{} })
+}
+
+func TestAuditDiff(t *testing.T) {
+	ctx := context.Background()
+	e, _, _ := newTestEngine(t, cfgYAML+"auditors: [{module: auditor.fake, name: fake}, {module: auditor.failing}]\n")
+	a := model.Finding{CheckID: "a", Severity: model.SevHigh, Title: "A"}
+	b := model.Finding{CheckID: "b", Severity: model.SevLow, Title: "B"}
+	c := model.Finding{CheckID: "c", Severity: model.SevMedium, Title: "C"}
+
+	fakeFindings = []model.Finding{a, b}
+	r1, err := e.RunAudit(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// First run: everything is new, including the failing auditor's finding.
+	if len(r1.Findings) != 3 || len(r1.Added) != 3 || len(r1.Resolved) != 0 {
+		t.Fatalf("run 1: %+v", r1)
+	}
+	if r1.Findings[0].CheckID != "a" || r1.Findings[0].Auditor != "fake" {
+		t.Fatalf("findings should be sorted by severity and attributed: %+v", r1.Findings[0])
+	}
+
+	fakeFindings = []model.Finding{a, c}
+	r2, err := e.RunAudit(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r2.Added) != 1 || r2.Added[0].CheckID != "c" || len(r2.Resolved) != 1 || r2.Resolved[0].CheckID != "b" {
+		t.Fatalf("run 2 diff: added=%+v resolved=%+v", r2.Added, r2.Resolved)
+	}
+	if !strings.Contains(r2.Report.Body, "1 new, 1 resolved") {
+		t.Fatalf("report body:\n%s", r2.Report.Body)
 	}
 }
