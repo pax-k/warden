@@ -93,7 +93,8 @@ gh api "repos/{owner}/{repo}/issues/$N/comments" --paginate \
 4. **Review, while CI runs.** Invoke the `code-review` skill with
    `<level> <N>` (add `--comment` for `--inline`). Read the PR's linked phase
    in `docs/*-plan.md` if the title has a phase ID, and check the change
-   against it and against the CLAUDE.md invariants. Keep only findings that
+   against it and against the CLAUDE.md invariants, using
+   [invariants.md](invariants.md) as the checklist. Keep only findings that
    point to a line and a concrete failure. Also collect unresolved review
    comments from the repo owner:
    `gh api "repos/{owner}/{repo}/pulls/$N/comments" --paginate`.
