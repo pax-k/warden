@@ -8,7 +8,8 @@
 > [SpiderFoot plan](spiderfoot-plan.md) (marked S1…S7) and the
 > [prevention plan](prevention-plan.md) (marked K1…K8). X1…X4 come from
 > [ADR 0008](adr/0008-deployment-model-and-integrations.md) (deployment model,
-> SIEM / SOAR / EDR).
+> SIEM / SOAR / EDR). The [Jev plan](jev-plan.md) (J1…J6) and the
+> [agent plan](agent-plan.md) (A1…A5) were added on 2026-11-18.
 >
 > **v0.9 Prevention added on 2026-11-18** between v0.8 and v1.0 (no
 > renumbering): in-kernel exec blocking, memory protections and
@@ -202,20 +203,37 @@ CRS corpus (#47). Still to come: X2, Sigma import, I5, I6.
   accuracy, false-positive rate, calibration, latency, cost.
 - **R6** (#19) `warden init`: fingerprint the host, pick profiles (ssh, nginx,
   wordpress, docker…), merge them (maps deep, scalars override, lists
-  append), propose a config in dry-run; `warden config explain`.
-- **R7** (#20) Container logs through the Docker journald driver; container name on
-  events and incidents; parser chosen per container.
-- **R8** (#21) Container posture audit (privileged, caps, root, Docker socket mounts,
-  `0.0.0.0` ports) as a separate root one-shot job without network;
-  [ADR 0006](adr/0006-one-shot-jobs.md) amends ADR 0002.
+  append), propose a config in dry-run; `warden config explain`. It also
+  configures the agent's model provider (A1).
 - More parsers (#51): postfix (SASL auth as `service: smtp`) and generic JSON
   application logs with a field mapping.
+- **J1** (no issue yet) `scorer.jev` in shadow mode: a new `module.Scorer` kind
+  answers five typed questions about the incident's evidence (no IP, no raw
+  lines); answers go to the decision log and the web UI and change nothing.
+  [Jev plan](jev-plan.md). P0c and P0d are its J0; P2 measures it (J2).
+- **A1** (no issue yet) Agent core: `internal/agent` jobs on the
+  `internal/chat` tool loop, run log, inbox page and store, the analyst moved
+  over as the Investigate job, a daily Briefing job, the `proactive` level,
+  `warden ctl agent`. [Agent plan](agent-plan.md),
+  [ADR 0010](adr/0010-proactive-agent.md) (proposed).
+- **A2** (no issue yet) Agent tools computed in code (`timeline`,
+  `related_keys`, `rule_stats`, `retro_hunt`, `simulate_rule`), bounded
+  follow-ups, read-only audit runs, notes, `raise`, watches with TTL; the
+  Compromise follow-up job.
+
+R7 and R8 moved to v0.5 (2026-11-18): R8 needs the one-shot job runner of
+[ADR 0006](adr/0006-one-shot-jobs.md), which v0.5 builds for I7 anyway.
 
 ### v0.5 Files and host state
 
 Goal: see what logs cannot — dropped webshells and miners, new SSH keys, cron
 entries and units — and tie it back to the traffic that caused it.
 
+- **R7** (#20, moved from v0.4) Container logs through the Docker journald
+  driver; container name on events and incidents; parser chosen per container.
+- **R8** (#21, moved from v0.4) Container posture audit (privileged, caps,
+  root, Docker socket mounts, `0.0.0.0` ports) as a separate root one-shot job
+  without network; [ADR 0006](adr/0006-one-shot-jobs.md) amends ADR 0002.
 - **I7** (#52) `warden scan`: YARA file scanning as a one-shot systemd job outside
   the daemon (no network, CPU / IO quotas, its own hardening; ADR 0006).
   Engines: pure-Go `yargo` (default, in the static binary) and an optional
@@ -254,13 +272,29 @@ entries and units — and tie it back to the traffic that caused it.
   executables in writable dirs, executable anonymous memory outside JITs,
   `LD_PRELOAD`) and runs YARA over those regions; findings correlate with web
   and SSH incidents; it never kills or dumps.
+- **J3** (no issue yet) Cascade: the LLM runs only when Jev is uncertain or
+  disagrees with the rules; `urgency` can bring a notification forward.
+  [Jev plan](jev-plan.md).
+- **J4** (no issue yet) Disagreement as review items: possible false positive
+  of an automatic action, monitor rule ready for promotion, likely miss.
+  Nothing is reverted automatically.
+- **A3** (no issue yet) Agent jobs: detection engineering (weekly rule review,
+  narrower and gap-filling drafts, promote/demote suggestions) and
+  false-positive review (narrower drafts, never allowlists).
+  [Agent plan](agent-plan.md).
+- **A4** (no issue yet) Agent jobs: posture × traffic (audit, YARA and osquery
+  findings linked to live probing), intel retro-hunt on KEV and feed updates,
+  health triage.
 
 ### v0.6 Autonomous agent
 
 - **P3** (#7) Typed questions (intent, credential misuse, risk score); the engine,
   not the model, builds ban proposals from the incident key; cascade (cheap
-  scorer first, LLM only for the uncertain band). Optional `analyst.jev` and
-  Prompt Guard 2 sidecar.
+  scorer first, LLM only for the uncertain band). The scorer's typed questions
+  (J1, v0.4) and the cascade (J3, v0.5) arrive earlier through the
+  [Jev plan](jev-plan.md); what remains here is the LLM analyst answering the
+  same typed questions, with the engine building its ban proposals. Jev's
+  injection check (J6) replaces the Prompt Guard 2 sidecar.
 - **P4** (#8) Confidence bands in `policy.Match` mapped to an action ladder (block /
   short TTL or rate limit + notify / watch). Analyst proposals may be `auto`
   under narrow policy (e.g. block_ip ≤ 24h at confidence ≥ 0.9) only after P2
@@ -268,6 +302,12 @@ entries and units — and tie it back to the traffic that caused it.
 - **P5** (#9) Pilot report: share reaching a model, attacks no rule caught, wrong
   actions, added latency; funnel view in the web UI. Rollout watch → learn →
   act.
+- **J5** (no issue yet) Confidence bands from the scorer in `policy.Match`,
+  choosing among actions a rule already proposed; part of P4 and its ADR.
+  [Jev plan](jev-plan.md).
+- **A5** (no issue yet) Agent `act` level: narrow automatic actions for
+  rule-proposed targets only, after `warden eval` numbers and the same new
+  ADR. [Agent plan](agent-plan.md).
 - The analyst drafts rules into the review queue (#56); the chat agent already
   can (ADR 0005, shipped in v0.2).
 

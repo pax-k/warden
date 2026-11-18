@@ -377,15 +377,17 @@ attacker text enters the state:
 
 ## Order and milestones
 
-J0 and J1 can land together in v0.4 next to P0c and P0d, with J2 as part of
-P2. J3 and J4 follow once J2 has numbers, still inside the advisory model of
+J0 and J1 land in v0.4 next to P0c and P0d, with J2 as part of P2. J3 and J4
+follow in v0.5 once J2 has numbers, still inside the advisory model of
 ADR 0004. J5 belongs with P4 in v0.6 and needs its ADR. J6 is independent and
-can come any time after J1.
+can come any time after J1. The [agent plan](agent-plan.md) runs alongside:
+its Investigate job (A1) is where J3's cascade applies, and its detection
+engineering job (A3) uses J4's "likely misses".
 
 | Milestone | Phases | Depends on |
 |---|---|---|
 | v0.4 Adaptive | J0, J1, J2 | P0c #3, P0d #4, P2 #6 |
-| v0.4 or v0.5 | J3, J4 | J2 thresholds |
+| v0.5 Files and host state | J3, J4 | J2 thresholds |
 | v0.6 Autonomous agent | J5 | J2 + J4 numbers, new ADR amending 0004 |
 | any, after J1 | J6 | J1 |
 

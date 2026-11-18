@@ -125,6 +125,12 @@ before Phase 4.
 | v0.7 eBPF | Forecasters on eBPF series | #10 |
 | v1.0 Fleet | cross-host forecasting, summaries, answer cache | #11, #12 |
 
+Parts of Phases 3 and 4 arrive earlier through the [Jev plan](jev-plan.md):
+the scorer's typed questions in v0.4 (J1) and the cascade in v0.5 (J3). The
+answer cache keyed on evidence comes with J1 too. The
+[agent plan](agent-plan.md) (A1–A5) uses the decision log and labels of 0c and
+0d from v0.4 on.
+
 See [roadmap](roadmap.md).
 
 ## Out of scope

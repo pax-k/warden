@@ -2,7 +2,7 @@
 
 Status: D1 and D2 implemented (2026-11-18), with the first-boot bootstrap from
 D5 (cloud-init and Virtualizor recipes); the rest proposed. Phases are marked D0…D5. They pull part of R6
-(`warden init`) and R7 (container logs) forward from v0.4 and use X1 (the
+(`warden init`, v0.4) and R7 (container logs, v0.5) forward and use X1 (the
 decisions stream, [ADR 0008](adr/0008-deployment-model-and-integrations.md)).
 The first pilot is [RareCloud](https://rarecloud.io). Facts about RareCloud
 were taken from its site and `llms.txt` on 2026-11-18; check them with RareCloud
