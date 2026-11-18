@@ -85,5 +85,8 @@ func (c *Correlator) Expire(now time.Time) []*model.Incident {
 	return out
 }
 
+// Get returns the open incident for key, or nil.
+func (c *Correlator) Get(key string) *model.Incident { return c.open[key] }
+
 // Open returns the number of open incidents.
 func (c *Correlator) Open() int { return len(c.open) }

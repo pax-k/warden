@@ -1,0 +1,275 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/netip"
+	"time"
+
+	"github.com/pax-k/warden/internal/policy"
+	"github.com/pax-k/warden/internal/report"
+	"github.com/pax-k/warden/internal/store"
+	"github.com/pax-k/warden/pkg/model"
+)
+
+const (
+	pendingHold = 24 * time.Hour   // don't re-ask about the same target while an approval is pending
+	denyHold    = 10 * time.Minute // don't re-evaluate a denied target on every signal
+)
+
+func normTarget(kind model.ActionKind, t string) string {
+	if kind == model.ActBlockIP {
+		if a, err := netip.ParseAddr(t); err == nil {
+			return a.Unmap().String()
+		}
+	}
+	return t
+}
+
+func activeKey(kind model.ActionKind, target string) string { return string(kind) + "|" + target }
+
+// proposeLocked runs a proposal through policy and executes the decision.
+// Caller holds e.mu. Returns false if the proposal was a duplicate.
+func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model.Proposal) (model.Action, bool) {
+	now := e.clock.Now()
+	p.Target = normTarget(p.Kind, p.Target)
+	key := activeKey(p.Kind, p.Target)
+	if until, ok := e.active[key]; ok && until.After(now) {
+		return model.Action{}, false
+	}
+	offenses, err := e.store.Offenses(ctx, p.Kind, p.Target)
+	if err != nil {
+		e.log.Error("offenses lookup", "err", err)
+	}
+	recent, err := e.store.RecentAutoActions(ctx, now.Add(-e.pol.RateLimit.Per))
+	if err != nil {
+		e.log.Error("rate lookup", "err", err)
+	}
+	d := e.pol.Decide(p, policy.State{Offenses: offenses, RecentActions: recent})
+	a := model.Action{
+		ID: model.NewID(now), Kind: p.Kind, Target: d.Proposal.Target, TTL: d.TTL,
+		Reason: p.Reason, By: p.By, Created: now,
+	}
+	if inc != nil {
+		a.IncidentID = inc.ID
+	}
+	var rec *model.Receipt
+	switch d.Verdict {
+	case model.VerdictAuto:
+		r, err := e.enf.Apply(ctx, a)
+		if err != nil {
+			a.Status = model.ActionFailed
+			d.Reason += "; apply failed: " + err.Error()
+			e.log.Error("apply failed", "target", a.Target, "err", err)
+			e.active[key] = now.Add(denyHold)
+		} else {
+			a.Status, rec = model.ActionApplied, &r
+			e.active[key] = r.Expires
+		}
+	case model.VerdictAsk:
+		a.Status = model.ActionPending
+		e.active[key] = now.Add(pendingHold)
+	case model.VerdictDryRun:
+		a.Status = model.ActionDryRun
+		rec = &model.Receipt{ActionID: a.ID, Kind: a.Kind, Target: a.Target, Applied: now, Expires: now.Add(a.TTL)}
+		e.active[key] = rec.Expires
+	default:
+		a.Status = model.ActionDenied
+		e.active[key] = now.Add(denyHold)
+	}
+	if err := e.store.SaveAction(ctx, a, d.Reason, rec); err != nil {
+		e.log.Error("save action", "err", err)
+	}
+	e.Metrics.Inc(fmt.Sprintf(`warden_actions_total{kind=%q,status=%q}`, a.Kind, a.Status))
+	e.log.Info("decision", "verdict", d.Verdict, "kind", a.Kind, "target", a.Target, "ttl", a.TTL, "by", a.By, "reason", d.Reason)
+	if a.Status == model.ActionPending {
+		var incCopy *model.Incident
+		if inc != nil {
+			c := cloneIncident(inc)
+			incCopy = &c
+		}
+		e.rep.Send(report.Approval(e.cfg.Host, a, incCopy))
+	}
+	return a, true
+}
+
+// ErrNotPending is returned when approving/rejecting a non-pending action.
+var ErrNotPending = errors.New("action is not pending")
+
+// Approve applies a pending action (subject to dry-run mode and enforcer checks).
+func (e *Engine) Approve(ctx context.Context, id string) (model.Action, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	a, _, err := e.store.GetAction(ctx, id)
+	if err != nil {
+		return a, err
+	}
+	if a.Status != model.ActionPending {
+		return a, ErrNotPending
+	}
+	now := e.clock.Now()
+	key := activeKey(a.Kind, a.Target)
+	reason := "approved by operator"
+	var rec *model.Receipt
+	if e.pol.Mode == policy.ModeDryRun {
+		a.Status = model.ActionDryRun
+		reason += "; mode=dryrun"
+		rec = &model.Receipt{ActionID: a.ID, Kind: a.Kind, Target: a.Target, Applied: now, Expires: now.Add(a.TTL)}
+		e.active[key] = rec.Expires
+	} else {
+		r, err := e.enf.Apply(ctx, a)
+		if err != nil {
+			return a, err
+		}
+		a.Status, rec = model.ActionApplied, &r
+		e.active[key] = r.Expires
+	}
+	return a, e.store.SaveAction(ctx, a, reason, rec)
+}
+
+// Reject discards a pending action.
+func (e *Engine) Reject(ctx context.Context, id string) (model.Action, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	a, _, err := e.store.GetAction(ctx, id)
+	if err != nil {
+		return a, err
+	}
+	if a.Status != model.ActionPending {
+		return a, ErrNotPending
+	}
+	a.Status = model.ActionRejected
+	// keep the hold so the same proposal is not re-asked immediately
+	return a, e.store.SaveAction(ctx, a, "rejected by operator", nil)
+}
+
+// Unban reverts all active blocks of target.
+func (e *Engine) Unban(ctx context.Context, target string) (int, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	target = normTarget(model.ActBlockIP, target)
+	rows, err := e.store.ListActions(ctx, model.ActionApplied, 10000)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, r := range rows {
+		if r.Target != target || r.Receipt == nil {
+			continue
+		}
+		if err := e.enf.Revert(ctx, *r.Receipt); err != nil {
+			return n, err
+		}
+		r.Action.Status = model.ActionReverted
+		if err := e.store.SaveAction(ctx, r.Action, "reverted by operator", nil); err != nil {
+			return n, err
+		}
+		n++
+	}
+	delete(e.active, activeKey(model.ActBlockIP, target))
+	if n == 0 {
+		return 0, store.ErrNotFound
+	}
+	return n, nil
+}
+
+// reconcile pushes the DB's active bans to the enforcer and rebuilds the
+// in-memory dedupe map.
+func (e *Engine) reconcile(ctx context.Context) error {
+	now := e.clock.Now()
+	rs, err := e.store.ActiveReceipts(ctx, now)
+	if err != nil {
+		return err
+	}
+	pending, err := e.store.ListActions(ctx, model.ActionPending, 10000)
+	if err != nil {
+		return err
+	}
+	e.mu.Lock()
+	for _, r := range rs {
+		e.active[activeKey(r.Kind, r.Target)] = r.Expires
+	}
+	for _, p := range pending {
+		e.active[activeKey(p.Kind, p.Target)] = p.Created.Add(pendingHold)
+	}
+	e.mu.Unlock()
+	return e.enf.Reconcile(ctx, rs)
+}
+
+// housekeeping runs periodic maintenance.
+func (e *Engine) housekeeping(ctx context.Context) {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	lastPrune, lastReconcile := time.Time{}, time.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		now := e.clock.Now()
+		if n, err := e.store.ExpireActions(ctx, now); err != nil {
+			e.log.Error("expire actions", "err", err)
+		} else if n > 0 {
+			e.log.Info("bans expired", "count", n)
+		}
+		e.mu.Lock()
+		for k, until := range e.active {
+			if !until.After(now) {
+				delete(e.active, k)
+			}
+		}
+		closed := e.corr.Expire(now)
+		for _, inc := range closed {
+			inc.State = model.IncidentClosed
+			if err := e.store.SaveIncident(ctx, inc); err != nil {
+				e.log.Error("close incident", "err", err)
+			}
+		}
+		e.mu.Unlock()
+		if now.Sub(lastPrune) > time.Hour {
+			if n, err := e.store.Prune(ctx, now.Add(-e.cfg.Pipeline.Retention)); err == nil && n > 0 {
+				e.log.Info("pruned events", "count", n)
+			}
+			lastPrune = now
+		}
+		// Periodically re-push state in case the enforcer restarted or rules were flushed.
+		if time.Since(lastReconcile) > 15*time.Minute {
+			if err := e.reconcile(ctx); err != nil {
+				e.log.Error("reconcile", "err", err)
+			}
+			lastReconcile = time.Now()
+		}
+	}
+}
+
+func (e *Engine) digestLoop(ctx context.Context) {
+	tick := time.NewTicker(e.cfg.Reporting.DigestEvery)
+	defer tick.Stop()
+	since := e.clock.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		now := e.clock.Now()
+		incs, err := e.store.ListIncidents(ctx, "", since, 1000)
+		if err != nil {
+			e.log.Error("digest", "err", err)
+			continue
+		}
+		rows, _ := e.store.ListActions(ctx, "", 1000)
+		var acts []model.Action
+		for _, r := range rows {
+			if !r.Created.Before(since) {
+				acts = append(acts, r.Action)
+			}
+		}
+		if len(incs) > 0 || len(acts) > 0 {
+			e.rep.Send(report.Digest(e.cfg.Host, now, since, incs, acts))
+		}
+		since = now
+	}
+}

@@ -1,0 +1,403 @@
+// Package core wires modules into the detection pipeline and runs it.
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+
+	"github.com/pax-k/warden/internal/config"
+	"github.com/pax-k/warden/internal/correlate"
+	"github.com/pax-k/warden/internal/enforcer"
+	"github.com/pax-k/warden/internal/metrics"
+	"github.com/pax-k/warden/internal/policy"
+	"github.com/pax-k/warden/internal/report"
+	"github.com/pax-k/warden/internal/store"
+	"github.com/pax-k/warden/pkg/clock"
+	"github.com/pax-k/warden/pkg/model"
+	"github.com/pax-k/warden/pkg/module"
+)
+
+// Options control how the engine is assembled.
+type Options struct {
+	Log      *slog.Logger
+	Store    *store.Store
+	Enforcer enforcer.Enforcer
+	// Replay makes the pipeline lossless, drives a fake clock from event
+	// timestamps, disables periodic jobs, and makes Run return once all
+	// sources are exhausted.
+	Replay bool
+	// Sources, if set, replaces the configured sources (used by replay).
+	Sources []NamedSource
+	// DisableNotifiers skips configured notifiers (replay prints its own summary).
+	DisableNotifiers bool
+}
+
+// NamedSource is a provisioned source plus its routing tag.
+type NamedSource struct {
+	Name string
+	Tag  string
+	Src  module.Source
+}
+
+type namedParser struct {
+	name string
+	p    module.Parser
+}
+
+type namedDetector struct {
+	name string
+	d    module.Detector
+}
+
+type namedAuditor struct {
+	name string
+	a    module.Auditor
+}
+
+// Engine is the running pipeline.
+type Engine struct {
+	cfg     *config.Config
+	log     *slog.Logger
+	clock   clock.Clock
+	fake    *clock.Fake
+	store   *store.Store
+	enf     enforcer.Enforcer
+	pol     *policy.Config
+	rep     *report.Reporter
+	Metrics *metrics.Registry
+	replay  bool
+	started time.Time
+
+	sources   []NamedSource
+	parsers   []namedParser
+	detectors []namedDetector
+	auditors  []namedAuditor
+	analyst   *analystRunner
+
+	mu     sync.Mutex // guards corr, active and action decisions
+	corr   *correlate.Correlator
+	active map[string]time.Time // kind|target -> handled until
+}
+
+// Provision instantiates and provisions one module from a spec.
+func Provision[T any](ctx context.Context, spec config.ModuleSpec, deps module.Deps) (T, error) {
+	var zero T
+	m, err := module.New(spec.Module)
+	if err != nil {
+		return zero, err
+	}
+	t, ok := m.(T)
+	if !ok {
+		return zero, fmt.Errorf("module %s does not implement %T", spec.Module, zero)
+	}
+	deps.Name = spec.DisplayName()
+	deps.Log = deps.Log.With("module", spec.Module, "name", deps.Name)
+	if err := m.Provision(ctx, deps, spec.Cfg()); err != nil {
+		return zero, fmt.Errorf("%s (%s): %w", spec.DisplayName(), spec.Module, err)
+	}
+	return t, nil
+}
+
+// New assembles an engine from config.
+func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) {
+	if opt.Store == nil || opt.Enforcer == nil {
+		return nil, errors.New("core: store and enforcer are required")
+	}
+	log := opt.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	e := &Engine{
+		cfg: cfg, log: log, store: opt.Store, enf: opt.Enforcer, pol: &cfg.Policy,
+		Metrics: metrics.New(), replay: opt.Replay,
+		corr: correlate.New(cfg.Correlation.Window), active: map[string]time.Time{},
+	}
+	if opt.Replay {
+		e.fake = clock.NewFake(time.Date(time.Now().Year(), 1, 1, 0, 0, 0, 0, time.UTC))
+		e.clock = e.fake
+	} else {
+		e.clock = clock.Real{}
+	}
+	e.started = time.Now()
+	deps := module.Deps{Log: log, Clock: e.clock, Host: cfg.Host, State: opt.Store}
+
+	var errs []error
+	if opt.Sources != nil {
+		e.sources = opt.Sources
+	} else {
+		for _, s := range cfg.Sources {
+			src, err := Provision[module.Source](ctx, s, deps)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			e.sources = append(e.sources, NamedSource{Name: s.DisplayName(), Tag: s.Tag, Src: src})
+		}
+	}
+	for _, s := range cfg.Parsers {
+		p, err := Provision[module.Parser](ctx, s, deps)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		e.parsers = append(e.parsers, namedParser{s.DisplayName(), p})
+	}
+	for _, s := range cfg.Detectors {
+		d, err := Provision[module.Detector](ctx, s, deps)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		e.detectors = append(e.detectors, namedDetector{s.DisplayName(), d})
+	}
+	for _, s := range cfg.Auditors {
+		a, err := Provision[module.Auditor](ctx, s, deps)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		e.auditors = append(e.auditors, namedAuditor{s.DisplayName(), a})
+	}
+	var notifiers []report.Named
+	if !opt.DisableNotifiers {
+		for _, s := range cfg.Notifiers {
+			n, err := Provision[module.Notifier](ctx, s, deps)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			notifiers = append(notifiers, report.Named{Name: s.DisplayName(), N: n})
+		}
+	}
+	e.rep = report.New(notifiers, log)
+	if cfg.Analyst.Enabled {
+		a, err := Provision[module.Analyst](ctx, cfg.Analyst.ModuleSpec, deps)
+		if err != nil {
+			errs = append(errs, err)
+		} else {
+			e.analyst = newAnalystRunner(e, cfg.Analyst.DisplayName(), a)
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	if len(e.parsers) == 0 {
+		return nil, errors.New("core: no parsers configured")
+	}
+	e.Metrics.Gauge("warden_incidents_open", func() float64 {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		return float64(e.corr.Open())
+	})
+	e.Metrics.Gauge("warden_store_events_dropped_total", func() float64 { return float64(e.store.Dropped()) })
+	return e, nil
+}
+
+// Now is the engine's clock (simulated in replay).
+func (e *Engine) Now() time.Time { return e.clock.Now() }
+
+// Run starts all goroutines and blocks until ctx is cancelled (or, in replay
+// mode, until all input is processed).
+func (e *Engine) Run(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if err := e.reconcile(ctx); err != nil {
+		if e.replay {
+			return err
+		}
+		e.log.Error("initial reconcile failed; will retry", "err", err)
+	}
+
+	g, gctx := errgroup.WithContext(ctx)
+	raw := make(chan model.RawRecord, e.cfg.Pipeline.QueueSize)
+
+	var srcWG sync.WaitGroup
+	for _, s := range e.sources {
+		srcWG.Add(1)
+		g.Go(func() error {
+			defer srcWG.Done()
+			emit := e.emitter(gctx, s, raw)
+			err := s.Src.Run(gctx, emit)
+			if err != nil && !e.replay {
+				e.log.Error("source stopped", "source", s.Name, "err", err)
+				return nil // keep the rest of the defender running
+			}
+			return err
+		})
+	}
+	go func() { srcWG.Wait(); close(raw) }()
+
+	repCtx, repCancel := context.WithCancel(context.WithoutCancel(ctx))
+	repDone := make(chan struct{})
+	go func() { _ = e.rep.Run(repCtx); close(repDone) }()
+
+	if e.analyst != nil {
+		e.analyst.start(gctx)
+	}
+
+	g.Go(func() error {
+		for r := range raw {
+			e.process(gctx, r)
+		}
+		if e.replay {
+			e.store.Flush()
+			if e.analyst != nil {
+				e.analyst.drain()
+			}
+			cancel()
+		}
+		return nil
+	})
+
+	if !e.replay {
+		g.Go(func() error { e.housekeeping(gctx); return nil })
+		g.Go(func() error { e.auditLoop(gctx); return nil })
+		g.Go(func() error { e.digestLoop(gctx); return nil })
+	}
+
+	err := g.Wait()
+	if e.analyst != nil {
+		e.analyst.stop()
+	}
+	repCancel()
+	<-repDone
+	if errors.Is(err, context.Canceled) {
+		err = nil
+	}
+	return err
+}
+
+func (e *Engine) emitter(ctx context.Context, s NamedSource, raw chan<- model.RawRecord) func(model.RawRecord) bool {
+	dropName := fmt.Sprintf(`warden_records_dropped_total{source=%q}`, s.Name)
+	inName := fmt.Sprintf(`warden_records_total{source=%q}`, s.Name)
+	return func(r model.RawRecord) bool {
+		r.Source = s.Name
+		if r.Tag == "" {
+			r.Tag = s.Tag
+		}
+		if e.replay {
+			select {
+			case raw <- r:
+				e.Metrics.Inc(inName)
+				return true
+			case <-ctx.Done():
+				return false
+			}
+		}
+		select {
+		case raw <- r:
+			e.Metrics.Inc(inName)
+			return true
+		default: // never block a source: drop and count
+			e.Metrics.Inc(dropName)
+			return false
+		}
+	}
+}
+
+func (e *Engine) parse(r *model.RawRecord) []model.Event {
+	tried := false
+	for _, p := range e.parsers {
+		if !p.p.Accepts(r) {
+			continue
+		}
+		tried = true
+		evs, err := p.p.Parse(r)
+		if err != nil {
+			e.Metrics.Inc(fmt.Sprintf(`warden_parse_errors_total{parser=%q}`, p.name))
+			continue
+		}
+		if len(evs) > 0 {
+			return evs
+		}
+	}
+	if tried || r.Tag != "" {
+		return nil
+	}
+	// Untagged record: try every parser.
+	for _, p := range e.parsers {
+		if evs, err := p.p.Parse(r); err == nil && len(evs) > 0 {
+			return evs
+		}
+	}
+	return nil
+}
+
+// process is the hot path. It runs on a single goroutine.
+func (e *Engine) process(ctx context.Context, r model.RawRecord) {
+	evs := e.parse(&r)
+	if len(evs) == 0 {
+		e.Metrics.Inc("warden_records_unparsed_total")
+		return
+	}
+	for i := range evs {
+		ev := &evs[i]
+		if ev.Source == "" {
+			ev.Source = r.Source
+		}
+		if e.fake != nil {
+			e.fake.Set(ev.Time)
+		}
+		e.store.AppendEvent(*ev)
+		e.Metrics.Inc(fmt.Sprintf(`warden_events_total{kind=%q}`, ev.Kind))
+		for _, d := range e.detectors {
+			for _, s := range d.d.Observe(ev) {
+				e.Metrics.Inc(fmt.Sprintf(`warden_signals_total{rule=%q}`, s.RuleID))
+				e.onSignal(ctx, s)
+			}
+		}
+	}
+}
+
+func (e *Engine) onSignal(ctx context.Context, s model.Signal) {
+	e.mu.Lock()
+	res := e.corr.Add(s)
+	inc := res.Incident
+	var acts []model.Action
+	for _, p := range s.Proposes {
+		if a, ok := e.proposeLocked(ctx, inc, p); ok {
+			acts = append(acts, a)
+		}
+	}
+	actioned := false
+	for _, a := range acts {
+		if a.Status == model.ActionApplied {
+			actioned = true
+		}
+	}
+	if actioned {
+		inc.State = model.IncidentActioned
+	}
+	if err := e.store.SaveIncident(ctx, inc); err != nil {
+		e.log.Error("save incident", "err", err)
+	}
+	notify := (res.New || res.Escalated || actioned) && inc.Severity >= e.cfg.Reporting.AlertMinSeverity
+	var snapshot model.Incident
+	if notify || e.analyst != nil {
+		snapshot = cloneIncident(inc)
+	}
+	e.mu.Unlock()
+
+	if notify {
+		e.rep.Send(report.Incident(e.cfg.Host, &snapshot, acts))
+	}
+	if e.analyst != nil && (res.New || res.Escalated) && inc.Severity >= e.cfg.Analyst.MinSeverity {
+		e.analyst.enqueue(snapshot.ID, snapshot.Key)
+	}
+}
+
+func cloneIncident(in *model.Incident) model.Incident {
+	out := *in
+	out.Signals = append([]model.Signal(nil), in.Signals...)
+	if in.Assessment != nil {
+		a := *in.Assessment
+		out.Assessment = &a
+	}
+	return out
+}

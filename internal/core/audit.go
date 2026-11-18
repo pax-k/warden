@@ -1,0 +1,97 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/pax-k/warden/internal/report"
+	"github.com/pax-k/warden/pkg/model"
+)
+
+// AuditResult is returned by RunAudit.
+type AuditResult struct {
+	RunID    string          `json:"run_id"`
+	Findings []model.Finding `json:"findings"`
+	Added    []model.Finding `json:"added"`
+	Resolved []model.Finding `json:"resolved"`
+	Summary  string          `json:"summary,omitempty"`
+	Report   model.Report    `json:"-"`
+}
+
+// RunAudit runs all auditors, stores the findings, diffs against the previous
+// run and sends a report. Auditor failures become findings.
+func (e *Engine) RunAudit(ctx context.Context) (*AuditResult, error) {
+	now := e.clock.Now()
+	var all []model.Finding
+	for _, a := range e.auditors {
+		actx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		fs, err := a.a.Audit(actx)
+		cancel()
+		if err != nil {
+			all = append(all, model.Finding{Auditor: a.name, CheckID: "error", Severity: model.SevLow,
+				Title: "auditor failed", Detail: err.Error()})
+			continue
+		}
+		for i := range fs {
+			if fs[i].Auditor == "" {
+				fs[i].Auditor = a.name
+			}
+		}
+		all = append(all, fs...)
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Severity > all[j].Severity })
+
+	runID := model.NewID(now)
+	_, prev, err := e.store.LatestFindings(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.store.SaveFindings(ctx, runID, now, all); err != nil {
+		return nil, err
+	}
+	added, resolved := report.DiffFindings(prev, all)
+	res := &AuditResult{RunID: runID, Findings: all, Added: added, Resolved: resolved}
+
+	if e.analyst != nil && e.cfg.Audit.Summarize && len(all) > 0 {
+		sctx, cancel := context.WithTimeout(ctx, e.cfg.Analyst.Timeout)
+		s, err := e.analyst.a.Summarize(sctx, all)
+		cancel()
+		if err != nil {
+			e.log.Warn("audit summary failed", "err", err)
+		} else {
+			res.Summary = s
+		}
+	}
+	res.Report = report.Audit(e.cfg.Host, now, all, added, resolved, res.Summary)
+	if len(added) > 0 || len(resolved) > 0 || len(prev) == 0 {
+		e.rep.Send(res.Report)
+	}
+	e.Metrics.Inc("warden_audit_runs_total")
+	return res, nil
+}
+
+func (e *Engine) auditLoop(ctx context.Context) {
+	if len(e.auditors) == 0 {
+		return
+	}
+	// First run shortly after start, unless a recent run exists.
+	first := time.Minute
+	if _, prev, err := e.store.LatestFindings(ctx, ""); err == nil && prev != nil {
+		first = e.cfg.Audit.Every / 4
+	}
+	timer := time.NewTimer(first)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		if _, err := e.RunAudit(ctx); err != nil {
+			e.log.Error("audit", "err", fmt.Sprint(err))
+		}
+		timer.Reset(e.cfg.Audit.Every)
+	}
+}

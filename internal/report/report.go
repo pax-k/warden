@@ -1,0 +1,203 @@
+// Package report builds human-readable reports and delivers them to notifiers
+// asynchronously, so a slow webhook never blocks detection.
+package report
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"sort"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/pax-k/warden/pkg/model"
+	"github.com/pax-k/warden/pkg/module"
+)
+
+type Named struct {
+	Name string
+	N    module.Notifier
+}
+
+// Reporter fans reports out to notifiers from a background goroutine.
+type Reporter struct {
+	notifiers []Named
+	log       *slog.Logger
+	ch        chan model.Report
+	dropped   atomic.Uint64
+	done      chan struct{}
+}
+
+func New(ns []Named, log *slog.Logger) *Reporter {
+	return &Reporter{notifiers: ns, log: log, ch: make(chan model.Report, 256), done: make(chan struct{})}
+}
+
+// Send queues a report; it drops (and counts) if the queue is full.
+func (r *Reporter) Send(rep model.Report) {
+	if len(r.notifiers) == 0 {
+		return
+	}
+	select {
+	case r.ch <- rep:
+	default:
+		r.dropped.Add(1)
+	}
+}
+
+// Run delivers queued reports until ctx is done, then drains briefly.
+func (r *Reporter) Run(ctx context.Context) error {
+	defer close(r.done)
+	deliver := func(rep model.Report) {
+		for _, n := range r.notifiers {
+			dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			if err := n.N.Notify(dctx, rep); err != nil {
+				r.log.Warn("notify failed", "notifier", n.Name, "err", err)
+			}
+			cancel()
+		}
+	}
+	for {
+		select {
+		case rep := <-r.ch:
+			deliver(rep)
+		case <-ctx.Done():
+			for {
+				select {
+				case rep := <-r.ch:
+					deliver(rep)
+				default:
+					return nil
+				}
+			}
+		}
+	}
+}
+
+// Incident builds an alert for an incident and the actions taken.
+func Incident(host string, inc *model.Incident, actions []model.Action) model.Report {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Incident %s on %s\nKey: %s  Severity: %s  Signals: %d\n", inc.ID, host, inc.Key, inc.Severity, len(inc.Signals))
+	rules := map[string]int{}
+	for _, s := range inc.Signals {
+		rules[s.RuleID]++
+	}
+	names := make([]string, 0, len(rules))
+	for k := range rules {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	for _, k := range names {
+		fmt.Fprintf(&b, "  - %s ×%d\n", k, rules[k])
+	}
+	if n := len(inc.Signals); n > 0 {
+		fmt.Fprintf(&b, "Latest: %s\n", inc.Signals[n-1].Summary)
+	}
+	writeActions(&b, actions)
+	if a := inc.Assessment; a != nil {
+		fmt.Fprintf(&b, "\nAnalyst (%s): %s, confidence %.2f\n%s\n", a.By, a.Verdict, a.Confidence, a.Summary)
+	}
+	return model.Report{
+		Kind: model.ReportIncident, Time: inc.Updated, Host: host, Severity: inc.Severity,
+		Title:    fmt.Sprintf("[%s] %s incident: %s", host, inc.Severity, inc.Key),
+		Body:     b.String(),
+		Incident: inc, Actions: actions,
+	}
+}
+
+// Approval asks a human to approve a pending action.
+func Approval(host string, a model.Action, inc *model.Incident) model.Report {
+	body := fmt.Sprintf("Action %s needs approval on %s\n%s %s ttl=%s\nProposed by %s: %s\n\nApprove: warden ctl approve %s\nReject:  warden ctl reject %s\n",
+		a.ID, host, a.Kind, a.Target, a.TTL, a.By, a.Reason, a.ID, a.ID)
+	sev := model.SevMedium
+	if inc != nil {
+		sev = inc.Severity
+	}
+	return model.Report{Kind: model.ReportApproval, Time: a.Created, Host: host, Severity: sev,
+		Title: fmt.Sprintf("[%s] approval needed: %s %s", host, a.Kind, a.Target), Body: body, Incident: inc, Actions: []model.Action{a}}
+}
+
+// Audit summarizes an audit run, highlighting changes since the previous run.
+func Audit(host string, at time.Time, findings, added, resolved []model.Finding, summary string) model.Report {
+	var b strings.Builder
+	top := model.SevInfo
+	for _, f := range findings {
+		top = max(top, f.Severity)
+	}
+	fmt.Fprintf(&b, "Audit of %s: %d findings (%d new, %d resolved)\n", host, len(findings), len(added), len(resolved))
+	if summary != "" {
+		fmt.Fprintf(&b, "\n%s\n", strings.TrimSpace(summary))
+	}
+	if len(added) > 0 {
+		b.WriteString("\nNew:\n")
+		writeFindings(&b, added)
+	}
+	if len(resolved) > 0 {
+		b.WriteString("\nResolved:\n")
+		writeFindings(&b, resolved)
+	}
+	b.WriteString("\nAll findings:\n")
+	writeFindings(&b, findings)
+	return model.Report{Kind: model.ReportAudit, Time: at, Host: host, Severity: top,
+		Title: fmt.Sprintf("[%s] audit: %d findings, %d new", host, len(findings), len(added)), Body: b.String(), Findings: findings}
+}
+
+// Digest summarizes a period.
+func Digest(host string, at time.Time, since time.Time, incidents []model.Incident, actions []model.Action) model.Report {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Since %s: %d incidents, %d actions\n", since.Format(time.RFC3339), len(incidents), len(actions))
+	bySev := map[model.Severity]int{}
+	top := model.SevInfo
+	for _, i := range incidents {
+		bySev[i.Severity]++
+		top = max(top, i.Severity)
+	}
+	for s := model.SevCritical; s >= model.SevInfo; s-- {
+		if bySev[s] > 0 {
+			fmt.Fprintf(&b, "  %s: %d\n", s, bySev[s])
+		}
+	}
+	writeActions(&b, actions)
+	return model.Report{Kind: model.ReportDigest, Time: at, Host: host, Severity: top,
+		Title: fmt.Sprintf("[%s] digest: %d incidents, %d actions", host, len(incidents), len(actions)), Body: b.String(), Actions: actions}
+}
+
+func writeActions(b *strings.Builder, actions []model.Action) {
+	if len(actions) == 0 {
+		return
+	}
+	b.WriteString("Actions:\n")
+	for _, a := range actions {
+		fmt.Fprintf(b, "  - %s %s %s ttl=%s by %s\n", a.Status, a.Kind, a.Target, a.TTL, a.By)
+	}
+}
+
+func writeFindings(b *strings.Builder, fs []model.Finding) {
+	for _, f := range fs {
+		fmt.Fprintf(b, "  [%s] %s/%s: %s\n", f.Severity, f.Auditor, f.CheckID, f.Title)
+		if f.Remediation != "" {
+			fmt.Fprintf(b, "      fix: %s\n", f.Remediation)
+		}
+	}
+}
+
+// DiffFindings returns findings present only in cur (added) and only in prev (resolved).
+func DiffFindings(prev, cur []model.Finding) (added, resolved []model.Finding) {
+	key := func(f model.Finding) string { return f.Auditor + "/" + f.CheckID + "/" + f.Title }
+	p, c := map[string]bool{}, map[string]bool{}
+	for _, f := range prev {
+		p[key(f)] = true
+	}
+	for _, f := range cur {
+		c[key(f)] = true
+		if !p[key(f)] {
+			added = append(added, f)
+		}
+	}
+	for _, f := range prev {
+		if !c[key(f)] {
+			resolved = append(resolved, f)
+		}
+	}
+	return added, resolved
+}
