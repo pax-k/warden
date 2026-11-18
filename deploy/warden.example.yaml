@@ -32,7 +32,9 @@ parsers:
 
 # --- Rule packs: detection shipped as files (see packs/examples/). ---
 rules:
-  dirs: [/etc/warden/rules.d]   # each *.yaml pack loads or fails on its own; new packs start in monitor mode
+  # each *.yaml pack loads or fails on its own; new packs start in monitor mode.
+  # /usr/share/warden/packs holds packs shipped with warden (nuclei-cves).
+  dirs: [/etc/warden/rules.d, /usr/share/warden/packs]
   on_error: keep                # keep (load the other packs) | fail (refuse to start) when a pack fails at startup
 
 store:

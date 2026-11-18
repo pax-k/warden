@@ -169,6 +169,40 @@ the server answered 4xx/5xx or the status is unknown, so visiting the login
 page of a real WordPress is not a probe. Weight 2 and 3 patterns count
 whatever the status.
 
+## CVE path packs from Nuclei templates
+
+`warden packs gen nuclei` turns the HTTP CVE templates of a nuclei-templates
+release (ProjectDiscovery, MIT) into a path-probe pack. It reads templates and
+never runs them:
+
+```bash
+curl -L https://github.com/projectdiscovery/nuclei-templates/archive/refs/tags/v10.5.1.tar.gz | tar -xz
+warden packs gen nuclei --templates nuclei-templates-10.5.1 --release v10.5.1 \
+  --benign testdata/corpus/benign-wordpress.log.gz --out nuclei-cves.yaml
+```
+
+- Every template file is checked against the release's `templates-checksum.txt`.
+- A template's literal paths (`{{BaseURL}}/…` paths and the request line of
+  raw requests) are cut at the first other variable or `?` and lowercased.
+- Paths are dropped when they are too generic (short, one segment without a
+  file name, a common file such as `/index.html`, or an ordinary application
+  path such as `/wp-admin/`), when they only carry a payload many templates
+  share (`/etc/passwd`, OAST hosts, leading traversal, or a path claimed by
+  more than three CVEs; the built-in traversal patterns cover those), and when
+  they appear in the benign traffic given with `--benign`.
+- Templates sharing a path become one pattern with all their CVE ids
+  (`cve: [...]`) and template ids (`ref: [...]`). The weight is 2, or 3 when a
+  template is tagged `kev`.
+- The pack is `nuclei-cves`, version `MAJORMINORPATCH` of the release
+  (v10.5.1 → 100501), `mode: monitor`, with three generated tests.
+
+`detector.pathprobe` matches all patterns in one pass (Aho-Corasick; under
+1 µs per request with 5,000 patterns). A pattern's CVE ids go into the
+signal's and proposal's `labels.cve` and the incident's evidence. When a CVE
+pattern matches the request path (not only its query string) and the status is
+2xx, `<pack>-cve-probe-answered` fires as well: critical, notify only, once per
+source and pattern per window.
+
 ## Older form
 
 Rules written before v0.2 keep working: without `type`, `then:` makes a

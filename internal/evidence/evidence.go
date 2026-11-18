@@ -30,7 +30,7 @@ import (
 )
 
 // Version changes when the evidence format changes (it is part of the hash).
-const Version = 2
+const Version = 3
 
 // Lookback is how far before the incident opened events are considered.
 const Lookback = 24 * time.Hour
@@ -61,6 +61,8 @@ type IncidentFacts struct {
 	Confidence int      `json:"confidence,omitempty"`
 	Spoofable  int      `json:"spoofable,omitempty"`
 	Attack     []string `json:"attack,omitempty"`
+	// CVE ids the matched requests probed for (CVE path-probe packs).
+	CVE []string `json:"cve,omitempty"`
 }
 
 // SourceFacts are computed from the source address's stored events.
@@ -184,6 +186,9 @@ func Build(ctx context.Context, st Store, inc *model.Incident, now time.Time, pr
 	if l := inc.Labels; l != nil {
 		ev.Incident.Confidence, ev.Incident.Spoofable = l.Confidence, l.Spoofable
 		ev.Incident.Attack = slices.Sorted(slices.Values(l.Attack))
+		if len(l.CVE) > 0 {
+			ev.Incident.CVE = slices.Sorted(slices.Values(l.CVE))
+		}
 	}
 	from, to := inc.Opened.Add(-Lookback), inc.Updated.Add(time.Minute)
 	ev.Window = [2]string{minute(from), minute(to)}

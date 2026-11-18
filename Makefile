@@ -3,7 +3,9 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev
 LDFLAGS  := -s -w -X main.version=$(VERSION)
 export CGO_ENABLED=0
 
-.PHONY: build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke vm-lab vm-lab-destroy replay clean corpus
+NUCLEI_TEMPLATES ?= v10.5.1
+
+.PHONY: cve-pack build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke vm-lab vm-lab-destroy replay clean corpus
 
 build:
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/warden
@@ -91,3 +93,13 @@ clean:
 # benign WordPress crawl (Docker, Go, network). CORPUS_SETS picks sets.
 corpus:
 	sh scripts/corpus.sh
+
+# Regenerate packs/nuclei-cves.yaml from the pinned nuclei-templates release
+# (downloads it; the benign corpus drops paths real sites serve).
+cve-pack: build
+	rm -rf tmp/nuclei-templates && mkdir -p tmp/nuclei-templates
+	curl -fsSL "https://github.com/projectdiscovery/nuclei-templates/archive/refs/tags/$(NUCLEI_TEMPLATES).tar.gz" | \
+		tar -xz -C tmp/nuclei-templates --strip-components 1
+	./$(BIN) packs gen nuclei --templates tmp/nuclei-templates --release $(NUCLEI_TEMPLATES) \
+		--benign testdata/corpus/benign-wordpress.log.gz --out packs/nuclei-cves.yaml
+	rm -rf tmp/nuclei-templates
