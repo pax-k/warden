@@ -33,7 +33,7 @@ import (
 type List struct {
 	Name       string        `yaml:"name" json:"name"`
 	URL        string        `yaml:"url" json:"url"`
-	Format     string        `yaml:"format" json:"format"`         // plain | spamhaus-json | threatfox-json | auto (default)
+	Format     string        `yaml:"format" json:"format"`         // plain | spamhaus-json | threatfox-json | taxii | misp | auto (default)
 	Refresh    time.Duration `yaml:"refresh" json:"refresh"`       // how often `intel update` downloads it
 	Confidence int           `yaml:"confidence" json:"confidence"` // 0-3: how sure a listed address is hostile
 	Licence    string        `yaml:"licence_note" json:"licence_note"`
@@ -155,8 +155,10 @@ func (l List) Validate() error {
 		return fmt.Errorf("intel list %s: url must be http(s):// or file://", l.Name)
 	case l.Confidence < 0 || l.Confidence > 3:
 		return fmt.Errorf("intel list %s: confidence is 0-3", l.Name)
-	case l.Format != "auto" && l.Format != "plain" && l.Format != "spamhaus-json" && l.Format != "threatfox-json":
-		return fmt.Errorf("intel list %s: format must be plain, spamhaus-json, threatfox-json or auto", l.Name)
+	case !validFormats[l.Format]:
+		return fmt.Errorf("intel list %s: format must be plain, spamhaus-json, threatfox-json, taxii, misp or auto", l.Name)
+	case l.Format == "taxii" && l.PostBody != "":
+		return fmt.Errorf("intel list %s: a TAXII collection is read with GET; post_body does not apply", l.Name)
 	case l.PostBody != "" && !json.Valid([]byte(l.PostBody)):
 		return fmt.Errorf("intel list %s: post_body must be JSON", l.Name)
 	case (l.KeyEnv == "") != (l.KeyHeader == ""):
@@ -173,9 +175,16 @@ func (l List) Validate() error {
 // prefixes. Plain lists hold one address or CIDR per line; '#' and ';' start
 // comments, and anything after the first field is ignored. Spamhaus JSON is
 // one object per line with a "cidr" field.
+var validFormats = map[string]bool{"auto": true, "plain": true, "spamhaus-json": true, "threatfox-json": true, "taxii": true, "misp": true}
+
 func Parse(r io.Reader, format string) ([]netip.Prefix, error) {
-	if format == "threatfox-json" {
+	switch format {
+	case "threatfox-json":
 		return parseThreatFox(r)
+	case "taxii":
+		return parseTAXII(r, time.Now())
+	case "misp":
+		return parseMISP(r)
 	}
 	br := bufio.NewReader(r)
 	if format == "" || format == "auto" {
@@ -297,7 +306,16 @@ func updateOne(ctx context.Context, client *http.Client, dir string, l List, pre
 	if err := l.Validate(); err != nil {
 		return 0, err
 	}
-	body, err := fetch(ctx, client, l)
+	var body []byte
+	var err error
+	if l.Format == "taxii" && !strings.HasPrefix(l.URL, "file://") {
+		var objs []json.RawMessage
+		if objs, err = TAXIIObjects(ctx, client, l); err == nil {
+			body, err = json.Marshal(objs)
+		}
+	} else {
+		body, err = fetch(ctx, client, l)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -344,14 +362,11 @@ func fetch(ctx context.Context, client *http.Client, l List) ([]byte, error) {
 		}
 		if l.PostBody != "" {
 			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json")
 		}
 		req.Header.Set("User-Agent", "warden-intel/1 (+https://github.com/pax-k/warden)")
-		if l.KeyEnv != "" {
-			key := os.Getenv(l.KeyEnv)
-			if key == "" {
-				return nil, fmt.Errorf("%s: key_env %s is not set; not downloading", l.Name, l.KeyEnv)
-			}
-			req.Header.Set(l.KeyHeader, key)
+		if err := authorize(req, l); err != nil {
+			return nil, err
 		}
 		resp, err := client.Do(req)
 		if err != nil {

@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
@@ -14,6 +17,8 @@ import (
 
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/intel"
+	"github.com/pax-k/warden/internal/packs"
+	"github.com/pax-k/warden/internal/packs/gen/sigma"
 	"github.com/pax-k/warden/modules/enricher/iplist"
 	"github.com/pax-k/warden/modules/enricher/warninglist"
 	"github.com/pax-k/warden/pkg/module"
@@ -223,7 +228,87 @@ it hourly, e.g. with deploy/systemd/warden-intel.timer.`,
 	}
 	lookup.Flags().StringVar(&dir, "dir", "", "directory to read from (default: from config)")
 
-	c := &cobra.Command{Use: "intel", Short: "IP reputation lists and warninglists"}
-	c.AddCommand(update, lists, lookup)
+	var pullOut, pullID string
+	pull := &cobra.Command{
+		Use:   "pull-rules LIST",
+		Short: "Turn the Sigma indicators of a TAXII / OpenCTI collection into a draft pack",
+		Long: `Reads the TAXII 2.1 collection of an enricher.iplist list with format taxii
+(an OpenCTI or other TAXII server) and converts its Sigma indicators (pattern_type
+sigma) with the same converter as warden rules import sigma. The result is a pack
+in monitor mode for normal review, backtest and promotion; nothing is loaded.
+YARA and other non-IP indicators are counted and left out.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			_, configured, _, err := intelConfig(load)
+			if err != nil {
+				return err
+			}
+			var l intel.List
+			for _, x := range configured {
+				if x.Name == args[0] {
+					l = x.Defaults()
+				}
+			}
+			if l.Name == "" || l.Format != "taxii" {
+				return fmt.Errorf("no enricher.iplist list %q with format taxii", args[0])
+			}
+			ctx, cancel := context.WithTimeout(cmd.Context(), 10*time.Minute)
+			defer cancel()
+			objs, err := intel.TAXIIObjects(ctx, &http.Client{Timeout: 2 * time.Minute}, l)
+			if err != nil {
+				return err
+			}
+			tmp, err := os.MkdirTemp("", "warden-pull-rules")
+			if err != nil {
+				return err
+			}
+			defer os.RemoveAll(tmp)
+			counts := map[string]int{}
+			now := time.Now()
+			for i, raw := range objs {
+				var ind intel.STIXIndicator
+				if json.Unmarshal(raw, &ind) != nil || !ind.Usable(now) {
+					continue
+				}
+				pt := ind.PatternType
+				if pt == "" {
+					pt = "stix"
+				}
+				counts[pt]++
+				if pt == "sigma" {
+					if err := os.WriteFile(filepath.Join(tmp, fmt.Sprintf("%05d.yml", i)), []byte(ind.Pattern), 0o600); err != nil {
+						return err
+					}
+				}
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "%d objects; indicators by pattern type: %v\n", len(objs), counts)
+			if counts["sigma"] == 0 {
+				return fmt.Errorf("no Sigma indicators in %s", l.Name)
+			}
+			res, err := sigma.Convert(tmp, sigma.Options{PackID: pullID})
+			if err != nil {
+				return err
+			}
+			for _, sk := range res.Skipped {
+				fmt.Fprintf(cmd.OutOrStdout(), "skipped  %s: %s\n", sk.Rule, sk.Reason)
+			}
+			if res.Pack == nil {
+				return fmt.Errorf("none of the %d Sigma indicators could be converted", counts["sigma"])
+			}
+			if _, err := packs.Parse(res.Pack, pullOut, false); err != nil {
+				return fmt.Errorf("converted pack does not validate (a converter bug): %w", err)
+			}
+			if err := os.WriteFile(pullOut, res.Pack, 0o644); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "converted %d, skipped %d; wrote %s (monitor mode; review and backtest it before use)\n", len(res.Converted), len(res.Skipped), pullOut)
+			return nil
+		},
+	}
+	pull.Flags().StringVar(&pullOut, "out", "pulled-rules.yaml", "pack file to write")
+	pull.Flags().StringVar(&pullID, "id", "pulled-rules", "pack id")
+
+	c := &cobra.Command{Use: "intel", Short: "IP reputation lists, indicator feeds and warninglists"}
+	c.AddCommand(update, lists, lookup, pull)
 	return c
 }

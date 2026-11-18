@@ -42,6 +42,11 @@
   onboarding guide.
 
 ### Threat intel
+- Indicator feeds: list formats `taxii` (TAXII 2.1 collections, paginated;
+  also how OpenCTI serves indicators) and `misp` (attribute restSearch).
+  Only pure IP-equality STIX patterns and `to_ids` IP attributes become
+  entries; revoked and expired indicators are dropped. `warden intel
+  pull-rules LIST` turns a collection's Sigma indicators into a draft pack.
 - Keyed reputation lists `threatfox` (abuse.ch ThreatFox API, IP IOCs of the
   last day) and `abuseipdb` (AbuseIPDB blacklist, confidence >= 90), off by
   default; each needs the operator's own key in `warden-intel.service`'s
