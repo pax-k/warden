@@ -41,8 +41,9 @@ type Reader interface {
 // the label: nftables probes fail under gVisor anyway.
 const gvisorVersion = "#1 SMP Sun Jan 10 15:06:54 PST 2016"
 
-// Detect works out the platform. It never fails: with no evidence at all
-// the kind is metal, since bare metal shows none of the markers below.
+// Detect works out the platform. It never fails: with no markers the kind
+// is metal (bare metal shows none of them), or unknown when /proc/cpuinfo
+// cannot be read.
 func Detect(r Reader) Platform {
 	read := func(p string) string {
 		b, err := r.ReadFile(p)
@@ -111,6 +112,9 @@ func Detect(r Reader) Platform {
 	}
 	if len(ev) > 0 {
 		return Platform{Kind: VM, Detail: orDefault(hv, "unknown hypervisor"), Evidence: ev}
+	}
+	if read("/proc/cpuinfo") == "" {
+		return Platform{Kind: Unknown, Evidence: []string{"/proc/cpuinfo unreadable: cannot tell"}}
 	}
 	return Platform{Kind: Metal, Evidence: []string{"no container, hypervisor or WSL markers"}}
 }

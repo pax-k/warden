@@ -37,7 +37,8 @@ func TestDetect(t *testing.T) {
 		{name: "lxc", kind: LXC, detail: "lxc", files: map[string]string{"/proc/1/environ": "PATH=/bin\x00container=lxc\x00", "/proc/cpuinfo": "flags: hypervisor\n"}},
 		{name: "k8s pod", kind: K8sPod, files: map[string]string{"/.dockerenv": ""}, env: map[string]string{"KUBERNETES_SERVICE_HOST": "10.96.0.1"}},
 		{name: "openvz", kind: OpenVZ, files: map[string]string{"/proc/vz": "", "/proc/1/environ": "container=lxc\x00"}},
-		{name: "openvz host node is not a container", kind: Metal, files: map[string]string{"/proc/vz": "", "/proc/bc": ""}},
+		{name: "openvz host node is not a container", kind: Metal, files: map[string]string{"/proc/vz": "", "/proc/bc": "", "/proc/cpuinfo": "flags: fpu\n"}},
+		{name: "no /proc", kind: Unknown, files: map[string]string{}},
 		{name: "gvisor", kind: GVisor, files: map[string]string{"/proc/version": "Linux version 4.4.0 #1 SMP Sun Jan 10 15:06:54 PST 2016\n", "/.dockerenv": ""}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
