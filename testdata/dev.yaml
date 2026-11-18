@@ -22,3 +22,8 @@ policy:
 enforcer:
   actuators:
     - module: actuator.dryrun
+# The offline provider needs no API key: it runs a fixed script through the
+# real tool loop. Use chat.anthropic (and ANTHROPIC_API_KEY) for real answers.
+chat:
+  enabled: true
+  module: chat.offline

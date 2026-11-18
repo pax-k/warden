@@ -72,3 +72,18 @@ func TestValidateRejectsBadConfig(t *testing.T) {
 		t.Fatal("expected validation errors")
 	}
 }
+
+func TestChatProposalsNeverAuto(t *testing.T) {
+	c := Config{Mode: ModeEnforce, Rules: []Rule{{Match: Match{Kind: "block_ip"}, Decide: model.VerdictAuto}}}
+	c.ApplyDefaults()
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	p := model.Proposal{Kind: model.ActBlockIP, Target: "198.51.100.7", TTL: time.Hour}
+	for by, want := range map[string]model.Verdict{"rule:x": model.VerdictAuto, "chat:anthropic": model.VerdictAsk, "analyst:anthropic": model.VerdictAsk} {
+		p.By = by
+		if d := c.Decide(p, State{}); d.Verdict != want {
+			t.Errorf("by=%s: verdict %s, want %s (%s)", by, d.Verdict, want, d.Reason)
+		}
+	}
+}

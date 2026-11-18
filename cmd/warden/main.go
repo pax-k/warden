@@ -139,12 +139,13 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("ctl socket: %w", err)
 			}
-			ctlSrv := &http.Server{Handler: ctl.Handler(e), ReadHeaderTimeout: 10 * time.Second}
+			api := apiHandler(ctx, cfg, e, log)
+			ctlSrv := &http.Server{Handler: api, ReadHeaderTimeout: 10 * time.Second}
 			go func() { _ = ctlSrv.Serve(ln) }()
 			defer ctlSrv.Close()
 
 			if cfg.Web.Listen != "" {
-				ws, err := newWebServer(cfg, e, log, os.Getenv(cfg.Web.TokenEnv))
+				ws, err := newWebServer(cfg, api, log, os.Getenv(cfg.Web.TokenEnv))
 				if err != nil {
 					return err
 				}
@@ -257,7 +258,7 @@ TAG selects a parser (sshd, nginx); without it every parser is tried.`,
 						token = hex.EncodeToString(raw[:])
 					}
 					wlog := slog.New(slog.NewTextHandler(os.Stderr, nil))
-					ws, err := newWebServer(cfg, e, wlog, token)
+					ws, err := newWebServer(cfg, apiHandler(ctx, cfg, e, wlog), wlog, token)
 					if err != nil {
 						return err
 					}

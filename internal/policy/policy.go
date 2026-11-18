@@ -210,9 +210,16 @@ func (c *Config) Decide(p model.Proposal, st State) model.Decision {
 		}
 	}
 
-	// 4. Hard limit (ADR 0004): analyst proposals never run automatically in v0.1.
-	if strings.HasPrefix(p.By, "analyst:") && d.Verdict == model.VerdictAuto {
-		d.Verdict, d.Reason = model.VerdictAsk, d.Reason+"; analyst proposals require approval"
+	// 4. Hard limit (ADR 0004, 0005): proposals written by a language model
+	// (the analyst or the chat agent) never run automatically, whatever the
+	// configured rules say.
+	if d.Verdict == model.VerdictAuto {
+		switch {
+		case strings.HasPrefix(p.By, "analyst:"):
+			d.Verdict, d.Reason = model.VerdictAsk, d.Reason+"; analyst proposals require approval"
+		case strings.HasPrefix(p.By, "chat:"):
+			d.Verdict, d.Reason = model.VerdictAsk, d.Reason+"; chat proposals require approval"
+		}
 	}
 
 	// 5. Rate limit auto actions.

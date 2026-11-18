@@ -20,8 +20,11 @@ import (
 )
 
 // Handler builds the control API.
-func Handler(e *core.Engine) http.Handler {
+func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 	mux := http.NewServeMux()
+	for _, add := range extra {
+		add(mux)
+	}
 	st := e.Store()
 	write := writeJSON
 	limit := func(r *http.Request) int {

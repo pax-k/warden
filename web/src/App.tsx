@@ -2,6 +2,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api, setUnauthorizedHandler } from "./api/client";
 import { StreamProvider } from "./api/stream";
+import { useChat } from "./components/Chat";
+import { AskContext } from "./components/chat-context";
 import { Shell } from "./components/Shell";
 import { Spinner } from "./components/ui";
 import { Login } from "./pages/Login";
@@ -33,7 +35,16 @@ export function RootLayout() {
   }
   return (
     <StreamProvider>
-      <Shell onLogout={() => qc.setQueryData(["session"], { authenticated: false, ui: true })} />
+      <Authed onLogout={() => qc.setQueryData(["session"], { authenticated: false, ui: true })} />
     </StreamProvider>
+  );
+}
+
+function Authed({ onLogout }: { onLogout: () => void }) {
+  const chat = useChat();
+  return (
+    <AskContext.Provider value={chat.enabled ? chat.ask : undefined}>
+      <Shell onLogout={onLogout} chat={chat.enabled ? chat : undefined} />
+    </AskContext.Provider>
   );
 }

@@ -76,6 +76,7 @@ See [docs/install.md](docs/install.md) and the hardened units in `deploy/systemd
 - [Research: how AI defenders work](docs/research.md)
 - [Architecture](docs/architecture.md)
 - [Roadmap](docs/roadmap.md)
+- [Plan: decision models and baselines](docs/decision-models-plan.md)
 - [ADRs](docs/adr/)
 
 ## License

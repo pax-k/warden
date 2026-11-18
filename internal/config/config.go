@@ -81,6 +81,19 @@ type Metrics struct {
 	Listen string `yaml:"listen"` // e.g. 127.0.0.1:9477; empty disables
 }
 
+// Chat configures the dashboard's chat agent (optional, off by default). It
+// can read warden's state and create proposals; it can never act on its own.
+type Chat struct {
+	ModuleSpec `yaml:",inline"`
+	Enabled    bool `yaml:"enabled"`
+	// DailyTokenBudget caps input+output tokens per UTC day; 0 means no cap.
+	DailyTokenBudget int `yaml:"daily_token_budget"`
+	// MaxTurns bounds model calls per operator message.
+	MaxTurns int `yaml:"max_turns"`
+	// Timeout bounds one operator message end to end.
+	Timeout time.Duration `yaml:"timeout"`
+}
+
 // Web configures the dashboard listener.
 type Web struct {
 	Listen string `yaml:"listen"` // e.g. 127.0.0.1:9478; empty disables
@@ -113,6 +126,7 @@ type Config struct {
 	Reporting   Reporting     `yaml:"reporting"`
 	Metrics     Metrics       `yaml:"metrics"`
 	Web         Web           `yaml:"web"`
+	Chat        Chat          `yaml:"chat"`
 }
 
 // Load reads, defaults and validates a config file.
@@ -182,6 +196,15 @@ func (c *Config) applyDefaults() {
 	if c.Reporting.DigestEvery == 0 {
 		c.Reporting.DigestEvery = 24 * time.Hour
 	}
+	if c.Chat.DailyTokenBudget == 0 {
+		c.Chat.DailyTokenBudget = 2_000_000
+	}
+	if c.Chat.MaxTurns <= 0 {
+		c.Chat.MaxTurns = 12
+	}
+	if c.Chat.Timeout <= 0 {
+		c.Chat.Timeout = 5 * time.Minute
+	}
 	if c.Web.TokenEnv == "" {
 		c.Web.TokenEnv = "WARDEN_WEB_TOKEN"
 	}
@@ -216,6 +239,9 @@ func (c *Config) Validate() error {
 	check("notifiers", c.Notifiers)
 	if c.Analyst.Enabled {
 		check("analyst", []ModuleSpec{c.Analyst.ModuleSpec})
+	}
+	if c.Chat.Enabled {
+		check("chat", []ModuleSpec{c.Chat.ModuleSpec})
 	}
 	if len(c.Enforcer.Actuators) == 0 {
 		errs = append(errs, errors.New("enforcer.actuators: at least one actuator is required (use actuator.dryrun)"))

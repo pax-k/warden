@@ -58,3 +58,28 @@ test("the API is closed without a session", async ({ request }) => {
   const resp = await request.get("/api/v1/status");
   expect(resp.status()).toBe(401);
 });
+
+test("chat answers through the tool loop and proposals need approval", async ({ page }) => {
+  await login(page);
+  await page.getByRole("button", { name: /Ask warden/ }).click();
+  const panel = page.getByRole("complementary", { name: "Ask warden" });
+  await panel.getByRole("button", { name: "What happened in the last 24 hours?" }).click();
+  await expect(panel.getByText("Checked status")).toBeVisible();
+  await expect(panel.getByTestId("chat-answer").last()).toContainText("Policy mode is enforce");
+  // Addresses in the answer link to their pages.
+  await expect(panel.getByTestId("chat-answer").last().getByRole("link", { name: "198.51.100.99" })).toBeVisible();
+
+  await panel.getByLabel("Message").fill("please block 203.0.113.99");
+  await panel.getByLabel("Message").press("Enter");
+  const card = panel.getByTestId("action-card");
+  await expect(card).toContainText("203.0.113.99");
+  await expect(card).toContainText("pending");
+  await expect(card).toContainText("Chat agent");
+  await card.getByRole("button", { name: /Approve/ }).click();
+  await expect(card).toContainText("blocked");
+
+  // The conversation survives a reload.
+  await page.reload();
+  await page.getByRole("button", { name: /Ask warden/ }).click();
+  await expect(page.getByRole("complementary", { name: "Ask warden" }).getByText("please block 203.0.113.99")).toBeVisible();
+});

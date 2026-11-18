@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pax-k/warden/pkg/llmsafe"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
 )
@@ -176,10 +177,7 @@ func RunTool(ctx context.Context, tb module.Toolbox, name string, input []byte) 
 	return "", fmt.Errorf("unknown tool %q", name)
 }
 
-func untrusted(v any) string {
-	b, _ := json.Marshal(v) // HTML-safe escaping: < > & become < etc.
-	return "<untrusted_log_data>\n" + string(b) + "\n</untrusted_log_data>"
-}
+func untrusted(v any) string { return llmsafe.Untrusted(v) }
 
 // ParseAssessment converts submit_assessment input into an Assessment. The
 // engine applies further sanitization (verdict set, confidence range, caps).

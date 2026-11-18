@@ -1,5 +1,8 @@
 # Roadmap
 
+> Proposed reshuffle of v0.3/v0.4 work (baselines, feedback labels, model
+> evaluation, confidence-based policy): see [decision-models-plan.md](decision-models-plan.md).
+
 ## v0.1 (MVP)
 
 Goal: drop it on a VPS and it stops SSH and web scanners, tells you about it,

@@ -302,3 +302,29 @@ func (e *Engine) buildDigest(ctx context.Context, since, now time.Time) (*model.
 	rep := report.Digest(e.cfg.Host, now, since, incs, acts)
 	return &rep, nil
 }
+
+// ErrDuplicate is returned by Propose when the target is already blocked,
+// pending approval, or was decided moments ago.
+var ErrDuplicate = errors.New("target already handled")
+
+// Propose submits a proposal from outside the detection pipeline (the chat
+// agent). It takes exactly the same path as rule and analyst proposals:
+// policy decides, and anything attributed to a language model waits for the
+// operator. incidentID is optional.
+func (e *Engine) Propose(ctx context.Context, p model.Proposal, incidentID string) (store.ActionRow, error) {
+	var inc *model.Incident
+	if incidentID != "" {
+		got, err := e.store.GetIncident(ctx, incidentID)
+		if err != nil {
+			return store.ActionRow{}, fmt.Errorf("incident %q: %w", incidentID, err)
+		}
+		inc = got
+	}
+	e.mu.Lock()
+	a, ok := e.proposeLocked(ctx, inc, p)
+	e.mu.Unlock()
+	if !ok {
+		return store.ActionRow{}, ErrDuplicate
+	}
+	return e.store.GetActionRow(ctx, a.ID)
+}
