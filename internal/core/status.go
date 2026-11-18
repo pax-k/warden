@@ -46,7 +46,7 @@ func (e *Engine) Status(ctx context.Context) (*Status, error) {
 }
 
 // Store exposes read access for the ctl API.
-func (e *Engine) Store() *store.Store { return e.store }
+func (e *Engine) Store() store.Backend { return e.store }
 
 // ActiveBans lists active blocks.
 // Feed sets are listed by Feeds, not here.

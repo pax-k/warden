@@ -282,6 +282,13 @@ Role interfaces next to `evidence.Store`; core, drafts and packs take the ones
 they use. New v0.4 tables (decision log, agent runs) go behind their interface.
 SQLite stays the only backend.
 
+*As built:* `internal/store/roles.go` defines one role per table group
+(events, incidents, actions, findings, state, feed sets, outbox, keys, drafts,
+rule reloads, chat, watches, maintenance) and `store.Backend`, which embeds them
+all. The engine holds a `store.Backend` and hands it to chat, drafts, packs and
+ctl. `drafts.Simulate` takes an `EventSource`, and the packs reloader takes
+`packs.Store` (state and rule reloads).
+
 ### G6: pack-section registry
 
 `RegisterSection(name, decode, validate, compile)`; threshold, pathprobe and

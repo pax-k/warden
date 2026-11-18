@@ -28,7 +28,7 @@ import (
 // Options control how the engine is assembled.
 type Options struct {
 	Log      *slog.Logger
-	Store    *store.Store
+	Store    store.Backend
 	Enforcer enforcer.Enforcer
 	// Replay makes the pipeline lossless, drives a fake clock from event
 	// timestamps, disables periodic jobs, and makes Run return once all
@@ -72,7 +72,7 @@ type Engine struct {
 	log     *slog.Logger
 	clock   clock.Clock
 	fake    *clock.Fake
-	store   *store.Store
+	store   store.Backend
 	enf     enforcer.Enforcer
 	pol     *policy.Config
 	rep     *report.Reporter

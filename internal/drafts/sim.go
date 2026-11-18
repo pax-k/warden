@@ -12,7 +12,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/pax-k/warden/internal/policy"
-	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/modules/detector/threshold"
 	"github.com/pax-k/warden/pkg/clock"
 	"github.com/pax-k/warden/pkg/model"
@@ -77,11 +76,16 @@ func newDetector(ctx context.Context, rules []threshold.Rule) (*threshold.Detect
 	return d, nil
 }
 
+// EventSource is what a simulation reads: stored events in time order.
+type EventSource interface {
+	ScanEvents(ctx context.Context, q module.EventQuery, fn func(model.Event) bool) error
+}
+
 // Simulate replays stored events in [since, until) through the rules and
 // reports what would have fired and what policy would have decided. It
 // changes nothing. Rule windows follow event timestamps, so the result is the
 // same as if the rule had been live at the time.
-func Simulate(ctx context.Context, st *store.Store, pol policy.Config, rules []threshold.Rule, since, until time.Time) (*Result, error) {
+func Simulate(ctx context.Context, st EventSource, pol policy.Config, rules []threshold.Rule, since, until time.Time) (*Result, error) {
 	d, err := newDetector(ctx, rules)
 	if err != nil {
 		return nil, err
@@ -98,7 +102,7 @@ func Simulate(ctx context.Context, st *store.Store, pol policy.Config, rules []t
 // SimulateDetectors is Simulate for fresh, already-built detectors (e.g. a
 // whole rule pack, including its path-probe patterns). The detectors must not
 // be the ones running in the engine: replaying would change their state.
-func SimulateDetectors(ctx context.Context, st *store.Store, pol policy.Config, dets []module.Detector, proposesKind string, since, until time.Time) (*Result, error) {
+func SimulateDetectors(ctx context.Context, st EventSource, pol policy.Config, dets []module.Detector, proposesKind string, since, until time.Time) (*Result, error) {
 	res := &Result{Since: since, Until: until, PolicyMode: pol.Mode, TopKeys: []KeyCount{}, Outcomes: []Outcome{}, ProposesKind: proposesKind}
 	// Judge proposals as enforce mode would; the daemon's real mode is
 	// reported separately.
