@@ -166,10 +166,13 @@ type Config struct {
 	Auditors    []ModuleSpec  `yaml:"auditors"`
 	Audit       Audit         `yaml:"audit"`
 	Notifiers   []ModuleSpec  `yaml:"notifiers"`
-	Reporting   Reporting     `yaml:"reporting"`
-	Metrics     Metrics       `yaml:"metrics"`
-	Web         Web           `yaml:"web"`
-	Chat        Chat          `yaml:"chat"`
+	// Exporters ship incidents, actions and audit findings to a SIEM as OCSF
+	// (exporter.http, exporter.syslog, exporter.otlp).
+	Exporters []ModuleSpec `yaml:"exporters"`
+	Reporting Reporting    `yaml:"reporting"`
+	Metrics   Metrics      `yaml:"metrics"`
+	Web       Web          `yaml:"web"`
+	Chat      Chat         `yaml:"chat"`
 	// TrustedProxies are the reverse proxies or CDN edges in front of this
 	// host (CIDRs, or "cdn:<provider>" / "waf:<provider>" from
 	// enricher.cdncheck). v0.3 uses it only to silence the "behind a CDN"
@@ -313,6 +316,7 @@ func (c *Config) Validate() error {
 	check("enforcer.actuators", c.Enforcer.Actuators)
 	check("auditors", c.Auditors)
 	check("notifiers", c.Notifiers)
+	check("exporters", c.Exporters)
 	if c.Analyst.Enabled {
 		check("analyst", []ModuleSpec{c.Analyst.ModuleSpec})
 	}

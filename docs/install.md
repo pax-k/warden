@@ -464,6 +464,35 @@ policy:
       decide: auto
 ```
 
+## Sending warden's conclusions to a SIEM
+
+Exporters ship **incidents, actions and audit findings** (not raw log lines)
+as [OCSF](https://schema.ocsf.io) 1.3 records: incidents as Detection Finding
+(2004), blocks and other actions as Network Remediation Activity (7003, with
+the status and the policy's reason), audit findings that appear or are
+resolved as Compliance Finding (2003). Each record carries a stable id; the
+engine keeps a cursor per exporter in the store and moves it only after a
+batch is delivered, so a SIEM outage delays exports (retried with backoff up
+to 5 minutes) without losing them for a week and never slows detection.
+`warden ctl health` warns while an exporter keeps failing.
+
+```yaml
+exporters:
+  - module: exporter.otlp                  # OpenTelemetry collector (OTLP/HTTP)
+    config: { endpoint: "http://127.0.0.1:4318/v1/logs" }
+  - module: exporter.http                  # Splunk HTTP Event Collector
+    config: { url: "https://splunk:8088/services/collector/event", format: splunk_hec, token_env: SPLUNK_HEC_TOKEN }
+  - module: exporter.http                  # Elasticsearch bulk API (OCSF plus ECS fields)
+    name: elastic
+    config: { url: "https://es:9200/_bulk", format: elastic_bulk, index: warden-ocsf, token_env: ES_API_KEY, auth_scheme: ApiKey }
+  - module: exporter.syslog                # RFC 5424, JSON or CEF
+    config: { address: "siem:514", network: tcp, format: cef }
+```
+
+`exporter.http` also sends plain JSON lines (`format: json_lines`) to any
+HTTP endpoint, such as a Microsoft Sentinel data collection endpoint behind a
+collector.
+
 ## Rule packs
 
 New detection can ship as a file instead of a release. A rule pack is one

@@ -106,6 +106,7 @@ type Engine struct {
 	healthMu    sync.Mutex
 	healthFns   map[string]func() HealthItem
 	inject      injector // integration findings into the raw queue
+	exporters   []*namedExporter
 	feedsMu     sync.Mutex
 	feeds       map[string]FeedStatus
 	feedSyncMu  sync.Mutex // one feed sync at a time
@@ -209,6 +210,14 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		}
 	}
 	e.rep = report.New(notifiers, log)
+	for _, s := range cfg.Exporters {
+		x, err := Provision[module.Exporter](ctx, s, deps)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		e.exporters = append(e.exporters, &namedExporter{name: s.DisplayName(), x: x})
+	}
 	if cfg.Analyst.Enabled {
 		a, err := Provision[module.Analyst](ctx, cfg.Analyst.ModuleSpec, deps)
 		if err != nil {
@@ -313,6 +322,12 @@ func (e *Engine) Run(ctx context.Context) error {
 			})
 		}
 		g.Go(func() error { e.housekeeping(gctx); return nil })
+		for _, x := range e.exporters {
+			g.Go(func() error { e.exportLoop(gctx, x); return nil })
+		}
+		if len(e.exporters) > 0 {
+			e.RegisterHealth("export", e.exportHealth)
+		}
 		g.Go(func() error { e.failureLoop(gctx); return nil })
 		g.Go(func() error { e.auditLoop(gctx); return nil })
 		g.Go(func() error { e.digestLoop(gctx); return nil })
