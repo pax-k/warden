@@ -25,7 +25,8 @@ so rules translate to and from Sigma with little change.
 | `labels` | See [labels](#labels). |
 
 Fields available to `match`, `when` and `group_by`: `kind`, `src_ip`, `user`,
-`source`, and whatever the parser sets (`service`, `status`, `path`, `method`,
+`source` (and, in `when` only, `raw`: the original log line, untrusted text),
+and whatever the parser sets (`service`, `status`, `path`, `method`,
 `ua`, `ua_class`, with GeoIP on `geo.country`, `geo.asn`, `geo.org`,
 `geo.hosting`, `geo.provider`, with the intel enrichers `intel.lists`,
 `intel.confidence`, `intel.benign`, and with `enricher.cdncheck` `cdn.kind`
@@ -212,6 +213,44 @@ source and pattern per window.
 
 With `enricher.cve`, evidence adds KEV and EPSS facts for those CVE ids
 (`incident.exploits`), and policy rules can match `kev: true`.
+
+## Importing Sigma rules
+
+`warden rules import sigma PATH --out pack.yaml` converts Sigma detection and
+correlation rules (a file or a directory) into a pack in monitor mode. It is
+an offline converter, not a Sigma engine:
+
+- **Log sources:** `category: webserver` (events of kind `http.req`) and
+  `product: linux` with `service: sshd`, `auth` (events with `service: ssh`)
+  or `syslog`.
+- **Detection** becomes one `event_count` rule (count 1, per `src_ip`) whose
+  `when` is the Sigma condition: selections (maps are and, lists are or),
+  `and` / `or` / `not`, parentheses, `1 of x*`, `all of x*`, `… of them`;
+  values compare case-insensitively, with wildcards; modifiers `contains`,
+  `startswith`, `endswith`, `re` (RE2) and `all`. Level becomes severity,
+  `attack.tXXXX` tags become ATT&CK labels. `--propose` makes detections
+  propose `block_ip` (default: alert only).
+- **Keyword searches** over access logs match the raw line, since every
+  access-log line becomes an event. Over Linux logs they are not converted:
+  warden keeps only the lines its parsers understand, so such a rule would
+  never fire.
+- **Field names** map through a built-in table (`cs-uri-stem` → `path`,
+  `c-uri` / `cs-uri-query` → `uri`, `cs-method` → `method`, `sc-status` →
+  `status`, `cs-user-agent` → `ua`, `c-ip` → `src_ip`, …); `--mapping
+  FILE` adds or overrides names per log source (`{webserver: {sigma: warden}}`).
+- **Correlation rules** become `event_count`, `value_count` (condition
+  `field` → `distinct`), `temporal` or `temporal_ordered` rules;
+  `condition: {gte: N}` or `{gt: N}`; `group-by`; `timespan`. The detections
+  they reference become `match` building blocks, and still alert on their own
+  (as `<id>-alert`) unless the correlation says `generate: false`.
+- **Not converted, and reported with the reason:** other log sources,
+  unmapped fields, other modifiers (`cidr`, `base64`, `windash`, …),
+  aggregations in the condition, `timeframe`, other correlation operators.
+
+Against SigmaHQ r2026-07-01, it converts 13 of the 20 generic webserver rules;
+on the test corpora they catch the Nuclei and CRS scanners and raise nothing
+on the benign WordPress crawl. Backtest an imported pack with `warden rules
+test --pack` and add samples before promoting it.
 
 ## Older form
 

@@ -81,6 +81,12 @@
   stored. List metadata records a SHA-256 of the content.
 
 ### Rules
+- `warden rules import sigma`: converts Sigma detection and correlation rules
+  (webserver; Linux sshd / auth / syslog) into a monitor-mode pack, mapping
+  conditions and modifiers to `when`, correlation rules to the I1 types and
+  fields through a mapping file; anything it cannot translate faithfully is
+  reported, not guessed. Rule `when` conditions can read `raw`, the original
+  log line.
 - `nuclei-cves`, a shipped pack (in `/usr/share/warden/packs`, added to
   `rules.dirs` by `warden init`; monitor mode): 3,046 path-probe patterns for
   2,569 CVEs generated from nuclei-templates v10.5.1 (MIT) by the new offline

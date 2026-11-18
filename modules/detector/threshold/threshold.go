@@ -452,7 +452,9 @@ type env struct {
 func (v *env) get() map[string]any {
 	if v.m == nil {
 		fields := map[string]any{}
-		v.m = map[string]any{"kind": v.e.Kind, "user": v.e.User, "source": v.e.Source, "src_ip": v.e.Field("src_ip"), "fields": fields}
+		// raw is the original log line (untrusted text; rules may match it,
+		// e.g. Sigma keyword searches over access logs).
+		v.m = map[string]any{"kind": v.e.Kind, "user": v.e.User, "source": v.e.Source, "src_ip": v.e.Field("src_ip"), "raw": v.e.Raw, "fields": fields}
 		for k, val := range v.e.Fields {
 			fields[k] = val
 			if !strings.ContainsAny(k, ".-") {
