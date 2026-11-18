@@ -110,3 +110,25 @@ func (e *Engine) analystHealth() HealthItem {
 	}
 	return e.analyst.health()
 }
+
+// Behind a CDN: most web requests come from CDN/WAF edges, so bans hit the
+// edge (and are denied by policy), never the attacker. Judged over 24 hours,
+// once there are enough requests to say.
+const (
+	edgeShareWarn = 0.5
+	edgeMinTotal  = 100
+)
+
+func edgeHealth(st EdgeStats, trusted bool) HealthItem {
+	share, provider, total := st.EdgeShare()
+	it := HealthItem{Component: "cdn", Status: HealthOK}
+	switch {
+	case total < edgeMinTotal || share <= edgeShareWarn:
+	case trusted:
+		it.Reason = fmt.Sprintf("%.0f%% of web requests in 24h came through %s; trusted_proxies is set", share*100, provider)
+	default:
+		it.Status = HealthWarn
+		it.Reason = fmt.Sprintf("%.0f%% of web requests in 24h came through %s edges and trusted_proxies is unset: bans cannot reach attackers behind %s", share*100, provider, provider)
+	}
+	return it
+}

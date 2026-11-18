@@ -65,6 +65,14 @@ enrichers:
   - module: enricher.warninglist
     # config: { exclude: [openai-gptbot] }
 
+  # CDN, WAF and cloud ranges from ProjectDiscovery cdncheck (MIT), bundled and
+  # refreshed by `warden intel update`. Sets cdn.kind (waf|cdn|cloud) and
+  # cdn.provider. Policy denies blocking a CDN or WAF edge (it would block real
+  # users and miss the attacker behind it) unless a rule names it with
+  # `match: {edge: "waf:cloudflare"}`. Health warns when most web traffic
+  # comes through a CDN and trusted_proxies (below) is unset.
+  - module: enricher.cdncheck
+
 detectors:
   - module: detector.threshold
     config:
@@ -171,3 +179,9 @@ chat:
     model: claude-opus-5-5
     effort: medium
     api_key_env: ANTHROPIC_API_KEY
+
+# Reverse proxies or CDN edges in front of this host: CIDRs, or provider names
+# from enricher.cdncheck ("waf:cloudflare", "cdn:fastly"). Today this only
+# acknowledges the "behind a CDN" health warning; from v0.7 (R9) warden will
+# take the client address from their forwarding headers.
+# trusted_proxies: [waf:cloudflare]

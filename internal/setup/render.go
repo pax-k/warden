@@ -105,6 +105,9 @@ enrichers:
   # CDNs, search crawlers and research scanners (bundled MISP warninglists,
   # CC0): policy asks before automatically blocking them.
   - module: enricher.warninglist
+  # CDN, WAF and cloud ranges (ProjectDiscovery cdncheck, MIT; bundled, kept
+  # current by warden-intel.timer): never ban a CDN or WAF edge.
+  - module: enricher.cdncheck
   # IP reputation lists, off by default. Enable, then "warden intel update"
   # and: systemctl enable --now warden-intel.timer
   # - module: enricher.iplist

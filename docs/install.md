@@ -252,8 +252,9 @@ this data to others, keep that credit (the dashboard does).
 
 ## Threat intel and warninglists
 
-Two enrichers add reputation facts. Both are evidence for rules and the
-analyst, never a verdict on their own.
+Three enrichers add reputation facts. They are evidence for rules and the
+analyst; only the CDN check changes what policy allows, and only by refusing
+bans.
 
 **`enricher.warninglist`** (on in the example config) marks addresses of CDNs
 and proxies (Cloudflare, Fastly, Akamai, …), search crawlers (Googlebot) and
@@ -263,6 +264,26 @@ then asks before automatically blocking such an address, unless the rule is
 confident (`labels.confidence: 3`). Blocking a CDN address blocks every real
 user behind it. These decisions are logged and counted
 (`warden_policy_benign_ask_total`). `never_touch` is unchanged.
+
+**`enricher.cdncheck`** (on in the example config and in `warden init`) marks
+addresses of CDNs, WAFs and clouds with `cdn.kind` (`waf`, `cdn` or `cloud`)
+and `cdn.provider` (`cloudflare`, `cloudfront`, `aws`, …), from ProjectDiscovery
+cdncheck's range data (MIT). A snapshot is bundled; `warden intel update`
+fetches a newer copy daily and keeps the last good one if a download is wrong.
+
+- **A CDN or WAF edge is never banned.** It forwards many sites' users, and the
+  attacker is behind it. Policy denies `block_ip` on such an address with the
+  reason "target is a CDN/WAF edge" (logged, counted as
+  `warden_policy_edge_deny_total`). A rule that names edges explicitly still
+  lets it through: `- match: { kind: block_ip, edge: "waf:cloudflare" }`.
+- `cloud` ranges (AWS, Azure, Google, …) change nothing: a lot of attack
+  traffic comes from cloud hosts. They show up in the evidence.
+- **Behind a CDN.** When more than half of the web requests in 24 hours come
+  from CDN or WAF edges and `trusted_proxies` is unset, `warden ctl health`
+  and the dashboard warn that bans cannot reach the attackers. Set
+  `trusted_proxies: [waf:cloudflare]` (or the proxy's CIDRs) to acknowledge
+  it; from v0.7 warden will use it to read the client address from the
+  forwarding headers.
 
 **`enricher.iplist`** (off by default) marks addresses on IP reputation lists
 with `intel.lists` and `intel.confidence`. Built-in lists need no account:

@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"regexp"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -158,6 +159,12 @@ type Config struct {
 	Metrics     Metrics       `yaml:"metrics"`
 	Web         Web           `yaml:"web"`
 	Chat        Chat          `yaml:"chat"`
+	// TrustedProxies are the reverse proxies or CDN edges in front of this
+	// host (CIDRs, or "cdn:<provider>" / "waf:<provider>" from
+	// enricher.cdncheck). v0.3 uses it only to silence the "behind a CDN"
+	// health warning; R9 (v0.7) will take the client address from their
+	// forwarding headers.
+	TrustedProxies []string `yaml:"trusted_proxies"`
 }
 
 // Load reads, defaults and validates a config file.
@@ -291,6 +298,11 @@ func (c *Config) Validate() error {
 	if c.Chat.Enabled {
 		check("chat", []ModuleSpec{c.Chat.ModuleSpec})
 	}
+	for i, tp := range c.TrustedProxies {
+		if err := validTrustedProxy(tp); err != nil {
+			errs = append(errs, fmt.Errorf("trusted_proxies[%d]: %w", i, err))
+		}
+	}
 	if c.Enforcer.OnUnreachable != "queue" && c.Enforcer.OnUnreachable != "drop" {
 		errs = append(errs, errors.New("enforcer.on_unreachable: must be queue or drop"))
 	}
@@ -327,4 +339,21 @@ func validateWebListen(addr string, allowRemote bool) error {
 		return fmt.Errorf("web.listen %q is not a loopback address; use an SSH tunnel, or set web.allow_remote behind a TLS reverse proxy", addr)
 	}
 	return nil
+}
+
+var trustedNameRE = regexp.MustCompile(`^(cdn|waf):[a-z0-9][a-z0-9-]*$`)
+
+// validTrustedProxy accepts a CIDR, an address, or a "cdn:<provider>" /
+// "waf:<provider>" name.
+func validTrustedProxy(s string) error {
+	if trustedNameRE.MatchString(s) {
+		return nil
+	}
+	if _, err := netip.ParsePrefix(s); err == nil {
+		return nil
+	}
+	if _, err := netip.ParseAddr(s); err == nil {
+		return nil
+	}
+	return fmt.Errorf("%q is not a CIDR, an address or a cdn:/waf: provider name", s)
 }

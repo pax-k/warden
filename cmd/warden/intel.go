@@ -143,6 +143,25 @@ it hourly, e.g. with deploy/systemd/warden-intel.timer.`,
 				}
 				fmt.Fprintf(tw, "%s\t%v\t%d\t%s\t%s\n", l.Name, on[l.Name], l.Confidence, local, l.Licence)
 			}
+			srcs, err := intelSources(load, "")
+			if err != nil {
+				return err
+			}
+			other := false
+			for _, s := range srcs {
+				if _, ok := s.(intel.ListSource); ok {
+					continue
+				}
+				if !other {
+					fmt.Fprintf(tw, "\nOTHER SOURCE\tREFRESH\tLOCAL COPY\tLICENCE\t\n")
+					other = true
+				}
+				local := "none (bundled snapshot in use)"
+				if t, ok := s.LastUpdate(); ok {
+					local = t.Local().Format("2006-01-02 15:04")
+				}
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t\n", s.Name(), s.Refresh(), local, s.Licence())
+			}
 			b, err := warninglist.Bundled()
 			if err != nil {
 				return err
