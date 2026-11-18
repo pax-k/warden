@@ -192,6 +192,13 @@ chat:
     effort: medium
     api_key_env: ANTHROPIC_API_KEY
 
+# Ship incidents, actions and audit findings to a SIEM as OCSF records
+# (exporter.otlp, exporter.http with json_lines | splunk_hec | elastic_bulk,
+# exporter.syslog with json | cef). At least once, never blocking detection.
+# exporters:
+#   - module: exporter.otlp
+#     config: { endpoint: "http://127.0.0.1:4318/v1/logs" }
+
 # API for other systems with scoped integration keys (`warden ctl keys create`):
 # SOAR proposals, EDR / SIEM findings, proxy bouncers. Off when empty; a
 # non-loopback address needs tls_cert and tls_key.

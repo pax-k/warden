@@ -169,6 +169,24 @@ type Auditor interface {
 	Audit(ctx context.Context) ([]model.Finding, error)
 }
 
+// Exporter ships OCSF records to a SIEM or log pipeline (ADR 0008 §5). The
+// engine reads them from the store past a persisted cursor and moves the
+// cursor only after Export returns nil, so delivery is at least once; an
+// exporter never slows the pipeline.
+type Exporter interface {
+	Module
+	// Export delivers one batch, all or nothing. Records carry a stable id
+	// for deduplication.
+	Export(ctx context.Context, batch []ExportRecord) error
+}
+
+// ExportRecord is one OCSF event.
+type ExportRecord struct {
+	ID   string         `json:"id"`
+	Time time.Time      `json:"time"`
+	OCSF map[string]any `json:"ocsf"`
+}
+
 // Notifier delivers reports.
 type Notifier interface {
 	Module

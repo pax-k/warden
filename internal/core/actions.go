@@ -274,6 +274,7 @@ func (e *Engine) housekeeping(ctx context.Context) {
 				e.log.Info("pruned events", "count", n)
 			}
 			e.pruneFeedSets(ctx, now)
+			e.pruneOutbox(ctx, now)
 			lastPrune = now
 		}
 		if time.Since(lastFeeds) > 5*time.Minute {

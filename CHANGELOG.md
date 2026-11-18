@@ -17,6 +17,13 @@
   `GET /v1/decisions?ip=`, wire-compatible with the CrowdSec LAPI v1 subset
   bouncers use. Applied bans and promoted feed sets only; lists marked
   `no_redistribute` (AbuseIPDB) are never served.
+- SIEM export (`exporters:`): incidents, actions and audit findings as
+  OCSF 1.3 records (Detection Finding, Network Remediation Activity,
+  Compliance Finding) through `exporter.otlp` (OTLP/HTTP logs),
+  `exporter.http` (JSON lines, Splunk HEC, Elasticsearch bulk with ECS
+  fields) and `exporter.syslog` (RFC 5424, JSON or CEF). Delivered at least
+  once from a store outbox with a cursor per exporter; health warns while an
+  exporter keeps failing.
 
 ### Dashboard
 - Incident pages show the code-computed evidence (the same facts the analyst

@@ -271,6 +271,22 @@ export type Analyst =
 export type Auditor = 
     Module;
 /**
+ * Exporter ships OCSF records to a SIEM or log pipeline (ADR 0008 §5). The
+ * engine reads them from the store past a persisted cursor and moves the
+ * cursor only after Export returns nil, so delivery is at least once; an
+ * exporter never slows the pipeline.
+ */
+export type Exporter = 
+    Module;
+/**
+ * ExportRecord is one OCSF event.
+ */
+export interface ExportRecord {
+  id: string;
+  time: string /* RFC3339 */;
+  ocsf: { [key: string]: any};
+}
+/**
  * Notifier delivers reports.
  */
 export type Notifier = 

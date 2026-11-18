@@ -78,6 +78,12 @@ func (e *Engine) RunAudit(ctx context.Context) (*AuditResult, error) {
 		return nil, err
 	}
 	added, resolved := report.DiffFindings(prev, all)
+	for _, f := range added {
+		e.outboxFinding(ctx, f, false, now)
+	}
+	for _, f := range resolved {
+		e.outboxFinding(ctx, f, true, now)
+	}
 	res := &AuditResult{RunID: runID, Findings: all, Added: added, Resolved: resolved}
 
 	if e.analyst != nil && e.cfg.Audit.Summarize && len(all) > 0 {

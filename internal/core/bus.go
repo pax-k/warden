@@ -105,6 +105,7 @@ func (b *Bus) Publish(u Update) {
 }
 
 func (e *Engine) publish(typ string, data any) {
+	e.toOutbox(typ, data)
 	if e.bus == nil {
 		return
 	}
