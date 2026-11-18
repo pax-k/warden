@@ -42,6 +42,12 @@
   onboarding guide.
 
 ### Threat intel
+- `notifier.sighting` (opt-in): sightings for incidents (min severity high)
+  and false-positive sightings when the operator rejects a proposal or
+  unbans, to MISP (`sightings/add`) or as STIX 2.1 bundles in a JSON-lines
+  file (OpenCTI's STIX import). Only address, counts, times and rule ids
+  leave the host. Reject / unban notices go only to notifiers that ask for
+  them.
 - Indicator feeds: list formats `taxii` (TAXII 2.1 collections, paginated;
   also how OpenCTI serves indicators) and `misp` (attribute restSearch).
   Only pure IP-equality STIX patterns and `to_ids` IP attributes become

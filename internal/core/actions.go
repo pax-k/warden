@@ -177,6 +177,7 @@ func (e *Engine) Reject(ctx context.Context, id string) (model.Action, error) {
 		return a, err
 	}
 	e.publish(UpdateAction, a)
+	e.rep.Send(report.Feedback(e.cfg.Host, model.ReportRejected, []model.Action{a}, e.clock.Now()))
 	return a, nil
 }
 
@@ -190,6 +191,7 @@ func (e *Engine) Unban(ctx context.Context, target string) (int, error) {
 		return 0, err
 	}
 	n := 0
+	var reverted []model.Action
 	for _, r := range rows {
 		if r.Receipt == nil {
 			continue
@@ -202,7 +204,11 @@ func (e *Engine) Unban(ctx context.Context, target string) (int, error) {
 			return n, err
 		}
 		e.publish(UpdateAction, r.Action)
+		reverted = append(reverted, r.Action)
 		n++
+	}
+	if len(reverted) > 0 {
+		e.rep.Send(report.Feedback(e.cfg.Host, model.ReportUnbanned, reverted, e.clock.Now()))
 	}
 	delete(e.active, activeKey(model.ActBlockIP, target))
 	if n == 0 {

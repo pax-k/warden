@@ -187,6 +187,13 @@ type ExportRecord struct {
 	OCSF map[string]any `json:"ocsf"`
 }
 
+// ReportFilter is implemented by notifiers that choose which report kinds
+// they receive. Notifiers without it get every kind except operator
+// feedback (model.FeedbackReport).
+type ReportFilter interface {
+	Wants(kind model.ReportKind) bool
+}
+
 // Notifier delivers reports.
 type Notifier interface {
 	Module

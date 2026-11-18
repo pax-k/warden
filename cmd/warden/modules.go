@@ -24,6 +24,7 @@ import (
 	_ "github.com/pax-k/warden/modules/exporter/http"
 	_ "github.com/pax-k/warden/modules/exporter/otlp"
 	_ "github.com/pax-k/warden/modules/exporter/syslog"
+	_ "github.com/pax-k/warden/modules/notifier/sighting"
 	_ "github.com/pax-k/warden/modules/notifier/stdout"
 	_ "github.com/pax-k/warden/modules/notifier/webhook"
 	_ "github.com/pax-k/warden/modules/parser/nginx"

@@ -50,6 +50,13 @@ func (r *Reporter) Run(ctx context.Context) error {
 	defer close(r.done)
 	deliver := func(rep model.Report) {
 		for _, n := range r.notifiers {
+			if f, ok := n.N.(module.ReportFilter); ok {
+				if !f.Wants(rep.Kind) {
+					continue
+				}
+			} else if model.FeedbackReport(rep.Kind) {
+				continue
+			}
 			dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			if err := n.N.Notify(dctx, rep); err != nil {
 				r.log.Warn("notify failed", "notifier", n.Name, "err", err)
@@ -213,4 +220,18 @@ func DiffFindings(prev, cur []model.Finding) (added, resolved []model.Finding) {
 		}
 	}
 	return added, resolved
+}
+
+// Feedback reports an operator decision against a proposal or a ban
+// (rejected, unbanned), for notifiers that send it on (sightings).
+func Feedback(host string, kind model.ReportKind, acts []model.Action, at time.Time) model.Report {
+	verb := "rejected"
+	if kind == model.ReportUnbanned {
+		verb = "unbanned"
+	}
+	title := fmt.Sprintf("[%s] operator %s %d action(s)", host, verb, len(acts))
+	if len(acts) == 1 {
+		title = fmt.Sprintf("[%s] operator %s %s %s", host, verb, acts[0].Kind, acts[0].Target)
+	}
+	return model.Report{Kind: kind, Time: at, Host: host, Severity: model.SevInfo, Title: title, Actions: acts}
 }

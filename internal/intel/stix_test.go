@@ -14,13 +14,13 @@ import (
 
 func TestIPPattern(t *testing.T) {
 	for pattern, want := range map[string]string{
-		"[ipv4-addr:value = '198.51.100.7']":                                        "198.51.100.7/32",
+		"[ipv4-addr:value = '198.51.100.7']":                                         "198.51.100.7/32",
 		"[ipv4-addr:value = '198.51.100.0/24'] OR [ipv6-addr:value = '2001:db8::1']": "198.51.100.0/24,2001:db8::1/128",
-		"[ipv4-addr:value = '198.51.100.7' OR ipv4-addr:value = '203.0.113.9']":     "198.51.100.7/32,203.0.113.9/32",
-		"[ipv4-addr:value = '198.51.100.7' AND network-traffic:dst_port = 443]":     "",
-		"[domain-name:value = 'evil.example']":                                      "",
-		"[ipv4-addr:value = '198.51.100.7'] WITHIN 300 SECONDS":                     "",
-		"[ipv4-addr:value = 'not-an-ip']":                                           "",
+		"[ipv4-addr:value = '198.51.100.7' OR ipv4-addr:value = '203.0.113.9']":      "198.51.100.7/32,203.0.113.9/32",
+		"[ipv4-addr:value = '198.51.100.7' AND network-traffic:dst_port = 443]":      "",
+		"[domain-name:value = 'evil.example']":                                       "",
+		"[ipv4-addr:value = '198.51.100.7'] WITHIN 300 SECONDS":                      "",
+		"[ipv4-addr:value = 'not-an-ip']":                                            "",
 	} {
 		ps, ok := IPPattern(pattern)
 		var got []string

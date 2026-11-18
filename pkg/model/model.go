@@ -298,7 +298,14 @@ const (
 	ReportAudit    ReportKind = "audit"
 	ReportDigest   ReportKind = "digest"
 	ReportWatch    ReportKind = "watch"
+	// Operator feedback: a proposal rejected, a ban lifted. Delivered only
+	// to notifiers that ask for them (module.ReportFilter), e.g. sightings.
+	ReportRejected ReportKind = "rejected"
+	ReportUnbanned ReportKind = "unbanned"
 )
+
+// FeedbackReport reports whether a kind is operator feedback.
+func FeedbackReport(k ReportKind) bool { return k == ReportRejected || k == ReportUnbanned }
 
 // Report is what notifiers receive.
 type Report struct {
