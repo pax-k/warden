@@ -1,6 +1,6 @@
 # Plan: learning from YARA, OpenCTI, osquery and friends
 
-Status: proposed (2026-11-18). Phases are marked I1…I10. They extend the
+Status: I1–I3 shipped in v0.2.0 (2026-11-18, #38–#40); I4–I10 planned. Phases are marked I1…I10. They extend the
 [rule packs plan](rule-packs-plan.md) (R…) and the
 [decision-models plan](decision-models-plan.md) (P…), and do not replace them.
 Versions and licences were checked on 2026-11-18; recheck before you depend on any of them.
@@ -177,7 +177,7 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
 
 ## Phases
 
-### I1: rule model on Sigma correlation semantics (v0.2)
+### I1: rule model on Sigma correlation semantics (v0.2, shipped)
 
 **Already on `main`:**
 - `count`, `distinct` and a two-stage `then: {match}` sequence (#24): N
@@ -213,10 +213,10 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
   Incident → evidence (P0b), and policy can match on them
   (`match: {spoofable: ">=2"}` → `ask`). ATT&CK IDs record the version they use (v19 split
   Defense Evasion).
-- P0a (success after failures) already shipped as a `then` rule. Under I1 it is
+- P0a (success after failures) shipped as a `then` rule. Under I1 it is now
   expressed as `temporal_ordered`, with no change in behaviour.
 
-### I2: pack test fixtures (v0.2)
+### I2: pack test fixtures (v0.2, shipped)
 
 **What exists:**
 - The backtest on load (#31) replays a pack against the host's last 7 days of
@@ -238,7 +238,7 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
   (MIT) and CRS regression tests (Apache-2.0) against a throwaway nginx
   (`make corpus`).
 
-### I3: intel enrichers and warninglists (v0.2)
+### I3: intel enrichers and warninglists (v0.2, shipped)
 
 - **Built on the existing module kinds** (#27):
   - `Enricher`, between parse and detect: `Enrich(*Event)` must be fast and do
@@ -435,22 +435,22 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
 
 ## Order and milestones
 
-| Milestone | Phases | Depends on |
-|---|---|---|
 Two milestones are new: **v0.3 Threat intel** and **v0.5 Files and host
 state**. Later milestones moved up by one or two numbers (see the note at the top of the
 [roadmap](roadmap.md)).
 
-| Milestone | Phases | Depends on |
+| Milestone | Phases (issues) | Depends on |
 |---|---|---|
-| v0.2 More signal | I1, I2, I3 | builds on shipped R1–R3, P0a, P0b and the Enricher kind (#24–#32) |
-| **v0.3 Threat intel** (new) | I4, I5, I6, Sigma import | I3; I4 needs ADR 0007 |
+| v0.2 More signal (released) | I1 #35, I2 #36, I3 #37 | built on R1–R3, P0a, P0b and the Enricher kind (#24–#32) |
+| **v0.3 Threat intel** (new) | I4 #42, I5 #43, I6 #45, Sigma import #46; keyed sources #44 and CRS corpus traffic #47 (left over from I3 and I2) | I3; I4 needs ADR 0007 |
 | v0.4 Adaptive | — (R8 lands ADR 0006 here) | |
-| **v0.5 Files and host state** (new) | I7, I8, I9 | ADR 0006; I8 needs I7 and `source.fswatch` |
+| **v0.5 Files and host state** (new) | I7 #52, I8 #53, I9 #54; `source.falco` #55 | ADR 0006; I8 needs I7 and `source.fswatch` |
 | v0.6 Autonomous agent | — | |
 | v0.7 eBPF | Falco / Tetragon ideas feed the design | |
-| v0.8 Hardening as code | I10 | |
-| v1.0 Fleet | hub consensus (CrowdSec-style): hash-pinned packs, quorum, expiry; never redistribute feeds whose terms forbid it | R10, I6 |
+| v0.8 Hardening as code | I10 #59 | |
+| v1.0 Fleet | hub consensus (CrowdSec-style): hash-pinned packs, quorum, expiry; never redistribute feeds whose terms forbid it (#62) | R10, I6 |
+
+ADR 0008's X1–X3 (#48–#50) are in v0.3 and X4 (#57) in v0.7; see the [roadmap](roadmap.md).
 
 Start with I1 and I2: they improve every later phase.
 

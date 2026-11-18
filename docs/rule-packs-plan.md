@@ -1,13 +1,13 @@
 # Plan: rule packs, profiles and container coverage
 
-Status: proposed (2026-11-18). Phases are marked R0…R10 in the
+Status: R0–R5 shipped in v0.2.0 (2026-11-18); R6–R10 planned. Phases are marked R0…R10 in the
 [roadmap](roadmap.md). Ideas come from reviewing GoodBoy Guard, an
 in-container runtime firewall: what fits a host daemon that reads logs, and
 what does not.
 
-**Progress:** R0–R5 are done on `main` (#25, #28–#31, #33); see the
-[roadmap](roadmap.md) for what each delivered. R6–R10 are open. Pack test fixtures,
-which complement the backtest, are I2 in the [integrations plan](integrations-plan.md).
+**Progress:** R0–R5 shipped in v0.2.0 (#25, #28–#31, #33); see the
+[roadmap](roadmap.md) for what each delivered. R6–R10 are open (#19–#23). Pack tests,
+which complement the backtest, shipped as I2 in the [integrations plan](integrations-plan.md) (#39).
 
 ## Principle
 
@@ -97,10 +97,13 @@ fingerprint host ─► profiles (merged) ─► proposed config ─► operator
 - On load, run `drafts.Simulate` over the last N days (default 7) and store the
   result: incidents, would-block count, distinct targets, any never-touch
   hits.
-- Dashboard: per rule, "would have blocked N in monitor", sample matches,
-  and a Promote button (an operator action, written to the rules dir like
-  draft approval). The chat agent can draft packs but not promote them
-  (ADR 0005).
+- Dashboard: per pack, "would have blocked N in monitor", sample matches,
+  and a Promote button (an operator action). The chat agent can draft packs
+  but not promote them (ADR 0005).
+- As shipped: mode is set per pack, not per rule. A promotion is stored in
+  the data dir, keyed by pack id and version, so a new version starts in its
+  declared mode again. The pack file is not rewritten: under
+  `ProtectSystem=strict` the daemon cannot write `/etc`.
 - `warden rules test --pack file.yaml --since 7d` does the same from the CLI.
 
 ## R4: user-agent class
@@ -188,12 +191,12 @@ R1 → R2 → R3 in order (each builds on the one before). R0, R4 and R5 can sta
 parallel. R6 needs R1 (profiles name packs). R7 and R8 are independent.
 R10 needs R3.
 
-| Milestone | Phases |
-|---|---|
-| v0.2 More signal | R0, R1, R2, R3, R4, R5 |
-| v0.4 Adaptive | R6, R7, R8 |
-| v0.7 eBPF | R9 (with the other new actuators) |
-| v1.0 Fleet | R10 |
+| Milestone | Phases | Issues |
+|---|---|---|
+| v0.2 More signal (released) | R0, R1, R2, R3, R4, R5 | #13–#18 |
+| v0.4 Adaptive | R6, R7, R8 | #19, #20, #21 |
+| v0.7 eBPF | R9 (with the other new actuators) | #22 |
+| v1.0 Fleet | R10 | #23 |
 
 ## Out of scope
 
