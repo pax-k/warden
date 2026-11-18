@@ -92,6 +92,9 @@ has `//go:build linux` and a `!linux` stub, so `make test` passes on macOS.
 
 - **Tests:** table-driven, next to the code, with `pkg/clock` instead of
   `time.Now()`. `warden replay` is the main end-to-end harness.
+- **Seams:** before adding an interface or seam, check
+  [docs/extensibility-map.md](docs/extensibility-map.md); one implementation
+  needs a trust or ownership boundary to justify it.
 - **Phase IDs** (I4, X2, G0, …) come from the plans in `docs/*-plan.md`. They
   go in branch names (`vX.Y/<id>`), issue titles and PR titles
   (`<ID>: <what it does>`). Use `docs:`, `web:`, `ci:` or `fix:` for other
