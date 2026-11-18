@@ -277,6 +277,21 @@ type Assessment struct {
 	// EvidenceHash identifies the evidence the assessment was made on; the
 	// analyst skips an incident whose evidence has not changed since.
 	EvidenceHash string `json:"evidence_hash,omitempty"`
+	// Model is the model id the analyst asked for (from its config) and
+	// ModelVersion the one the provider says served the answer, which may
+	// be a dated snapshot of it. Both go into the decision log.
+	Model        string `json:"model,omitempty"`
+	ModelVersion string `json:"model_version,omitempty"`
+	// Answers are the typed questions the model answered, each with a
+	// probability. Today the only question is the verdict.
+	Answers []Answer `json:"answers,omitempty"`
+}
+
+// Answer is a model's answer to one typed question about an incident.
+type Answer struct {
+	Question    string  `json:"question"` // "verdict"
+	Answer      string  `json:"answer"`
+	Probability float64 `json:"probability"` // 0-1
 }
 
 // Finding is one audit result.

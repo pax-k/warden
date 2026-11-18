@@ -12,7 +12,7 @@ import (
 // Role interfaces: what each part of warden needs from the store. Code
 // takes the roles it uses instead of *Store, so a second backend (G9) or a
 // test double implements only those. A new table goes behind its own role
-// here (the decision log in P0c, agent runs in A1) rather than becoming more
+// here (the decision log, agent runs in A1) rather than becoming more
 // methods that callers reach through *Store.
 
 // Events is the event log: appends from the pipeline and reads for queries,
@@ -133,6 +133,14 @@ type Watches interface {
 	DeleteWatch(ctx context.Context, id string) error
 }
 
+// DecisionLog is the record of model decisions (P0c): each assessment with
+// its model, evidence hash and answers, and operator labels on them (P0d).
+type DecisionLog interface {
+	SaveDecision(ctx context.Context, d DecisionRecord) error
+	FindDecisions(ctx context.Context, f DecisionFilter) ([]DecisionRecord, error)
+	SaveLabel(ctx context.Context, l DecisionLabel) (int64, error)
+}
+
 // Maintenance is retention, row counts, health and shutdown.
 type Maintenance interface {
 	Prune(ctx context.Context, before time.Time) (int64, error)
@@ -158,6 +166,7 @@ type Backend interface {
 	RuleReloads
 	Chat
 	Watches
+	DecisionLog
 	Maintenance
 }
 
