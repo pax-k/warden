@@ -9,8 +9,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
@@ -52,21 +55,42 @@ func (n *Notifier) Provision(_ context.Context, _ module.Deps, c module.Config) 
 	return nil
 }
 
+// truncate cuts s to at most n bytes, without splitting a UTF-8 rune.
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n-3] + "..."
+	n -= 3
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "..."
 }
+
+// Reports carry text from logs and from models (signal summaries, analyst
+// summaries, action reasons). In chat formats that text must not close the
+// code block, or add links and mentions under warden's name.
+var (
+	// A backtick becomes a look-alike, so "```" cannot end the block.
+	noFence = strings.NewReplacer("`", "ˋ")
+	// Slack mrkdwn: <...> makes links and <!channel> mentions.
+	slackEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "`", "ˋ")
+	// Discord: mentions are also turned off with allowed_mentions.
+	discordEscape = strings.NewReplacer("`", "ˋ", "@everyone", "@​everyone", "@here", "@​here", "*", "\\*", "_", "\\_", "~", "\\~", "|", "\\|")
+)
 
 // Body renders the payload for the configured format.
 func (n *Notifier) Body(r model.Report) ([]byte, error) {
-	text := "*" + r.Title + "*\n```\n" + truncate(r.Body, 3500) + "\n```"
 	switch n.cfg.Format {
 	case "slack":
+		text := "*" + slackEscape.Replace(truncate(r.Title, 300)) + "*\n```\n" + slackEscape.Replace(truncate(r.Body, 3500)) + "\n```"
 		return json.Marshal(map[string]string{"text": text})
 	case "discord":
-		return json.Marshal(map[string]string{"content": truncate("**"+r.Title+"**\n```\n"+r.Body+"\n```", 1990)})
+		content := "**" + discordEscape.Replace(truncate(r.Title, 200)) + "**\n```\n" + noFence.Replace(truncate(r.Body, 1700)) + "\n```"
+		return json.Marshal(map[string]any{
+			"content":          content,
+			"allowed_mentions": map[string]any{"parse": []string{}},
+		})
 	default:
 		return json.Marshal(r)
 	}
@@ -98,7 +122,7 @@ func (n *Notifier) Notify(ctx context.Context, r model.Report) error {
 func (n *Notifier) post(ctx context.Context, body []byte) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.cfg.URL, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return errors.New("webhook: bad url") // the URL may hold the secret; never log it
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "warden")
@@ -107,7 +131,13 @@ func (n *Notifier) post(ctx context.Context, body []byte) error {
 	}
 	resp, err := n.client.Do(req)
 	if err != nil {
-		return err
+		// A *url.Error's text includes the URL, and Slack and Discord webhook
+		// URLs carry their secret in the path. Keep only the cause.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			return fmt.Errorf("webhook post to %s: %w", req.URL.Host, ue.Err)
+		}
+		return fmt.Errorf("webhook post to %s failed", req.URL.Host)
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))

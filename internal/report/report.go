@@ -41,6 +41,9 @@ type queued struct {
 // Send queues a report; it drops (and counts) if the queue is full.
 func (r *Reporter) Send(rep model.Report) { r.send(queued{rep: rep}) }
 
+// Dropped counts reports dropped because the delivery queue was full.
+func (r *Reporter) Dropped() uint64 { return r.dropped.Load() }
+
 // SendFiltered queues a report only for notifiers that choose their reports
 // themselves (module.ReportFilter), e.g. an incident below the alert
 // threshold that a sighting notifier may still want.

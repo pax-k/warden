@@ -52,7 +52,7 @@ type UpdateResult struct {
 // are per source; one failure never stops the others.
 func UpdateSources(ctx context.Context, client *http.Client, srcs []Source, now time.Time, force bool) []UpdateResult {
 	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Minute}
+		client = HTTPClient(5 * time.Minute)
 	}
 	out := make([]UpdateResult, 0, len(srcs))
 	seen := map[string]bool{}
@@ -123,7 +123,7 @@ func (s ListSource) Update(ctx context.Context, client *http.Client, now time.Ti
 // lists.
 func Download(ctx context.Context, client *http.Client, name, url string, maxBytes int64) ([]byte, error) {
 	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Minute}
+		client = HTTPClient(5 * time.Minute)
 	}
 	return fetch(ctx, client, List{Name: name, URL: url, MaxBytes: maxBytes})
 }

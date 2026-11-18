@@ -221,6 +221,8 @@ func (l List) Validate() error {
 		return fmt.Errorf("intel list %s: url is required (not a built-in list)", l.Name)
 	case !strings.HasPrefix(l.URL, "https://") && !strings.HasPrefix(l.URL, "http://") && !strings.HasPrefix(l.URL, "file://"):
 		return fmt.Errorf("intel list %s: url must be http(s):// or file://", l.Name)
+	case l.KeyEnv != "" && PlainHTTP(l.URL):
+		return fmt.Errorf("intel list %s: an API key is never sent over plain http; use an https:// url", l.Name)
 	case l.Confidence < 0 || l.Confidence > 3:
 		return fmt.Errorf("intel list %s: confidence is 0-3", l.Name)
 	case l.MinRatio < 0 || l.MinRatio > 1:

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/pax-k/warden/internal/intel"
 )
 
 // DBIPBaseURL is where DB-IP publishes its free Lite databases (CC BY 4.0).
@@ -40,7 +42,7 @@ const maxDownload = 512 << 20
 // never breaks a running daemon. It returns the paths written.
 func UpdateDBIP(ctx context.Context, client *http.Client, baseURL, dir string, now time.Time) ([]string, error) {
 	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Minute}
+		client = intel.HTTPClient(5 * time.Minute)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err

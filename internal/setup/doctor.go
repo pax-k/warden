@@ -11,7 +11,9 @@ import (
 
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/core"
+	"github.com/pax-k/warden/internal/intel"
 	"github.com/pax-k/warden/internal/policy"
+	"github.com/pax-k/warden/modules/enricher/iplist"
 )
 
 // Result statuses. Only Fail makes doctor exit non-zero.
@@ -68,6 +70,28 @@ func Doctor(ctx context.Context, s System, configPath string, health HealthFunc)
 	rs = append(rs, checkNFTables(s, cfg)...)
 	rs = append(rs, checkFirewalls(s)...)
 	rs = append(rs, checkClock(s)...)
+	rs = append(rs, checkFeedURLs(cfg)...)
+	return rs
+}
+
+// checkFeedURLs warns about lists fetched over plain http: anyone on the
+// path can rewrite them, so they enrich and monitor but are never promoted.
+func checkFeedURLs(cfg *config.Config) []Result {
+	var rs []Result
+	for _, s := range cfg.Enrichers {
+		if s.Module != "enricher.iplist" {
+			continue
+		}
+		_, lists, err := iplist.ParseConfig(s.Cfg())
+		if err != nil {
+			continue // config check reports it
+		}
+		for _, l := range lists {
+			if intel.PlainHTTP(l.URL) {
+				rs = append(rs, Result{Warn, "intel " + l.Name, "fetched over plain http: it can be tampered with on the way and cannot be promoted to a feed set; use https"})
+			}
+		}
+	}
 	return rs
 }
 

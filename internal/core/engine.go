@@ -218,6 +218,7 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		}
 	}
 	e.rep = report.New(notifiers, log)
+	e.Metrics.Gauge("warden_reports_dropped_total", func() float64 { return float64(e.rep.Dropped()) })
 	for _, s := range cfg.Exporters {
 		x, err := Provision[module.Exporter](ctx, s, deps)
 		if err != nil {

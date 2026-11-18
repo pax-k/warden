@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -152,6 +153,12 @@ func ParseKEV(b []byte) (map[string]kevEntry, error) {
 	return out, nil
 }
 
+// Bounds on the decompressed EPSS file.
+const (
+	maxEPSSBytes = 256 << 20
+	maxEPSSRows  = 1_000_000
+)
+
 // ParseEPSS reads the gzipped EPSS CSV: a "#model_version:...,score_date:..."
 // line, a header, then cve,epss,percentile rows.
 func ParseEPSS(gz []byte) ([]epssRow, string, error) {
@@ -159,11 +166,20 @@ func ParseEPSS(gz []byte) ([]epssRow, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("first-epss: %w", err)
 	}
-	sc := bufio.NewScanner(zr)
+	// Only the download is size-capped; a gzip bomb of valid rows would
+	// otherwise exhaust memory. The real file is about 10 MB and 300k rows.
+	lr := &io.LimitedReader{R: zr, N: maxEPSSBytes + 1}
+	sc := bufio.NewScanner(lr)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
 	var rows []epssRow
 	date, header, bad := "", false, 0
 	for sc.Scan() {
+		if lr.N <= 0 {
+			return nil, "", fmt.Errorf("first-epss: more than %d MiB uncompressed; refusing", maxEPSSBytes>>20)
+		}
+		if len(rows) >= maxEPSSRows {
+			return nil, "", fmt.Errorf("first-epss: more than %d rows; refusing", maxEPSSRows)
+		}
 		line := sc.Text()
 		if strings.HasPrefix(line, "#") {
 			if _, d, ok := strings.Cut(line, "score_date:"); ok {

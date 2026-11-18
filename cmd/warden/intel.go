@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -270,7 +269,7 @@ YARA and other non-IP indicators are counted and left out.`,
 			}
 			ctx, cancel := context.WithTimeout(cmd.Context(), 10*time.Minute)
 			defer cancel()
-			objs, err := intel.TAXIIObjects(ctx, &http.Client{Timeout: 2 * time.Minute}, l)
+			objs, err := intel.TAXIIObjects(ctx, intel.HTTPClient(2*time.Minute), l)
 			if err != nil {
 				return err
 			}
