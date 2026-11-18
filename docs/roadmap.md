@@ -266,6 +266,17 @@ Execution plan: [milestone brief](milestones/v0.4-adaptive.md).
   them rather than on `*store.Store`.
 - **G10** (#133) One source for release facts: arch list, `WARDEN_REPO`, actions
   pinned by SHA, a Debian / Ubuntu / Rocky test matrix.
+- Storage ([storage audit](storage-audit.md), added 2026-11-18):
+  - **T1** (#144) Store fast paths and counted drops: event queries that use
+    their indexes, bounded `SourceCounts`, cached status counts, one GeoIP set,
+    cached feed parses, metrics for every drop nothing counts today, store
+    size and free-space health.
+  - **T2** (#145) Event log layout: `events.db` apart from durable state, raw
+    lines with their own retention, G1's well-known fields as columns, an
+    `incident_signals` table, per-minute rollups.
+  - **T3** (#146) Retention for the tables that are never pruned (off by
+    default), batched prunes, incremental vacuum, sightings file rotation,
+    orphaned-file checks in `warden doctor`.
 - **J1** (#104) `scorer.jev` in shadow mode: a new `module.Scorer` kind
   answers five typed questions about the incident's evidence (no IP, no raw
   lines); answers go to the decision log and the web UI and change nothing.
