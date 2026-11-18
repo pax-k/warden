@@ -275,6 +275,10 @@ finished actions (`pipeline.incident_retention`, `pipeline.action_retention`).
 - `auto_vacuum=INCREMENTAL` for new stores, and `warden store vacuum` for
   existing ones.
 - Sightings file rotation.
+- The decision log (`decision_log`, `decision_labels`, P0c) is not pruned
+  yet: one row per analyst call, bounded by `analyst.daily_budget`. T3
+  decides whether `store.retention` covers it; labels are eval data, so a
+  window for them should be long or off.
 - `warden doctor` lists orphaned intel, geoip and temp files.
 - cdncheck's refreshed copy stored gzip.
 

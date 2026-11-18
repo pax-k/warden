@@ -187,6 +187,7 @@ warden ctl status
 warden ctl health                        # each component: ok, warn, fail or off
 warden ctl incidents
 warden ctl incident <id>
+warden ctl decision-log --incident <id>  # analyst assessments: model, evidence hash, answers, labels
 warden ctl actions --status pending      # or dryrun, applied, denied, queued, failed
 warden ctl approve <action-id>
 warden ctl reject <action-id>
