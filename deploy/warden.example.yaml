@@ -31,6 +31,19 @@ sources:
 parsers:
   - module: parser.sshd
   - module: parser.nginx
+  # Other formats are config: parser.json maps JSON paths onto events (Caddy,
+  # Traefik, Docker, app logs), parser.regex maps named captures. Examples
+  # with tests: packs/examples/example-caddy-json.yaml, example-app-regex.yaml.
+  # - name: caddy
+  #   module: parser.json
+  #   config:
+  #     tags: [caddy]                       # source tag (or idents: journald identifiers)
+  #     kind: http.req                      # a declared kind, or custom.<name>
+  #     match: { logger: http.log.access }
+  #     src_ip: request.remote_ip
+  #     time: ts
+  #     time_format: unix                   # rfc3339 (default), unix, unix_ms, common, or a Go layout
+  #     fields: { method: request.method, uri: request.uri, status: status, ua: request.headers.User-Agent }
 
 # --- Rule packs: detection shipped as files (see packs/examples/). ---
 rules:
