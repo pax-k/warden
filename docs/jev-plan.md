@@ -1,13 +1,14 @@
 # Plan: Jev as a calibrated scorer next to the rules
 
 Status: planned (2026-11-18). Phases are marked J0…J6: J0 is P0c #3 and P0d #4,
-J2 is part of P2 #6, and J1 #104, J3 #107, J4 #108, J5 #111, J6 #112 have their
+J2 is P2a #6 (`warden eval` on the labelled corpus), and J1 #104, J3 #107, J4 #108, J5 #111, J6 #112 have their
 own issues in the milestones named in [Order and milestones](#order-and-milestones).
 They refine Phases 2–4 of the [decision-models plan](decision-models-plan.md)
 (P0c #3, P0d #4, P2 #6, P3 #7, P4 #8) and do not replace them. Facts about Jev
 come from a local copy of docs.typesafe.ai for `jev-1.13.0` (limits page last
 reviewed 2026-09-17); prices, limits and data terms were not rechecked against
 the live site. Recheck them before shipping anything.
+Replanned 2026-11-19: see [MVP plan](mvp-plan.md).
 
 ## Question
 
@@ -251,7 +252,7 @@ next to the incident in the web UI. It does not gate the LLM, change a
 notification or touch a decision. This produces the data J2 needs without any
 risk.
 
-## J2: measure it (part of `warden eval`, P2)
+## J2: measure it (part of `warden eval`, P2a)
 
 `warden eval` (#6) replays the labelled corpus (testdata, the AuditBench
 subset, operator labels from J0) through `scorer.jev` alongside the analyst
@@ -379,18 +380,19 @@ attacker text enters the state:
 
 ## Order and milestones
 
-J0 and J1 land in v0.4 next to P0c and P0d, with J2 as part of P2. J3 and J4
-follow in v0.5 once J2 has numbers, still inside the advisory model of
-ADR 0004. J5 belongs with P4 in v0.6 and needs its ADR. J6 is placed in v0.6
-with P3, whose Prompt Guard sidecar it replaces, but only needs J1. The [agent plan](agent-plan.md) runs alongside:
+J0 (P0c and P0d) lands in v0.4, so the pilot's incidents get labels. J1, J2
+(P2a) and J3 follow in v0.5, J3 once J2 has numbers, still inside the
+advisory model of ADR 0004. J4 moves to v0.8. J5 belongs with P4 in v0.8 and
+needs its ADR. J6 is placed in v0.8 with P3, whose Prompt Guard sidecar it
+replaces, but only needs J1. The [agent plan](agent-plan.md) runs alongside:
 its Investigate job (A1) is where J3's cascade applies, and its detection
-engineering job (A3) uses J4's "likely misses".
+engineering job (A3b) uses J4's "likely misses".
 
 | Milestone | Phases | Depends on |
 |---|---|---|
-| v0.4 Adaptive | J0 (#3, #4), J1 #104, J2 (in #6) | P0c #3, P0d #4, P2 #6; G4 #131 (shared token ledger) and G5 #132 (decision log behind a store interface) from the [extensibility map](extensibility-map.md#scheduling) |
-| v0.5 Files and host state | J3 #107, J4 #108 | J2 thresholds |
-| v0.6 Autonomous agent | J5 #111, J6 #112 | J5: J2 + J4 numbers, new ADR amending 0004; J6: J1 |
+| v0.4 Production on RareCloud | J0 (#3, #4) | — |
+| v0.5 MVP | J1 #104, J2 (P2a #6), J3 #107 | J0; G4 #131 (shared token ledger) and G5 #132 (decision log behind a store interface) from the [extensibility map](extensibility-map.md#scheduling); J3: J2 thresholds |
+| v0.8 Autonomous agent and decision models | J4 #108, J5 #111, J6 #112 | J4: J2 thresholds; J5: J2 + J4 numbers, new ADR amending 0004; J6: J1 |
 
 ## Open questions
 

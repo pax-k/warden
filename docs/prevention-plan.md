@@ -2,12 +2,12 @@
 
 Status: planned (2026-11-18). Phases are marked K1…K8 (issues #89–#96 in the
 milestones named below). They build on the [integrations plan](integrations-plan.md)
-(I7 YARA jobs), the eBPF work already on the [roadmap](roadmap.md) (v0.7,
+(I7 YARA jobs), the eBPF work already on the [roadmap](roadmap.md) (v0.9,
 `source.ebpf` #58, X4 #57), [ADR 0006](adr/0006-one-shot-jobs.md) (one-shot
 jobs) and need [ADR 0009](adr/0009-in-kernel-prevention.md) (proposed). Kernel
 versions, distribution defaults and rule licences below were written from
 memory on 2026-11-18 and are listed as gates: recheck each one when its phase
-starts.
+starts. Replanned 2026-11-19: see [MVP plan](mvp-plan.md).
 
 ## Question
 
@@ -32,10 +32,10 @@ part, no cgo, every action reversible?
 
 | Capability | Mechanism | Where it runs | Milestone |
 |---|---|---|---|
-| Know whether the host *can* do any of this | `auditor.kernel` + `warden scan kernel`: lockdown, Secure Boot, active LSMs, BPF LSM, fanotify, module signing, taint, unknown BPF programs, hidden modules | daemon (unprivileged checks) + one-shot job (privileged) | v0.5 (K1) |
-| Memory scanning, polled | `warden scan memory`: fileless indicators from `/proc` and YARA over executable anonymous memory of selected processes | one-shot job, no network, `CAP_SYS_PTRACE` | v0.5 (K2) |
-| Process, file and kernel telemetry | `warden sensor`: CO-RE eBPF programs (cilium/ebpf, no cgo), events to the daemon | new root process, no network | v0.7 (K3) |
-| Exec rules in **monitor** | BPF LSM `bprm_check_security` in audit mode; fanotify `FAN_OPEN_EXEC_PERM` on kernels without BPF LSM; backtest over stored exec events; scans triggered by suspicious events | sensor (in-kernel decision) → daemon (record, backtest) | v0.7 (K4) |
+| Know whether the host *can* do any of this | `auditor.kernel` + `warden scan kernel`: lockdown, Secure Boot, active LSMs, BPF LSM, fanotify, module signing, taint, unknown BPF programs, hidden modules | daemon (unprivileged checks) + one-shot job (privileged) | v0.7 (K1) |
+| Memory scanning, polled | `warden scan memory`: fileless indicators from `/proc` and YARA over executable anonymous memory of selected processes | one-shot job, no network, `CAP_SYS_PTRACE` | v0.7 (K2) |
+| Process, file and kernel telemetry | `warden sensor`: CO-RE eBPF programs (cilium/ebpf, no cgo), events to the daemon | new root process, no network | v0.9 (K3) |
+| Exec rules in **monitor** | BPF LSM `bprm_check_security` in audit mode; fanotify `FAN_OPEN_EXEC_PERM` on kernels without BPF LSM; backtest over stored exec events; scans triggered by suspicious events | sensor (in-kernel decision) → daemon (record, backtest) | v0.9 (K4) |
 | Exec rules **enforced** | same programs return `-EPERM`, after the operator promotes the pack; never-deny list checked by the sensor; leases | in-kernel | v0.9 (K5) |
 | Memory protections | W^X for chosen units (`file_mprotect`, `mmap_file`), no ptrace or `process_vm_writev` into other processes, memfd exec denied | in-kernel | v0.9 (K6) |
 | Self-protection | BPF LSM hooks guarding warden's processes, files, BPF objects and maps; signed maintenance windows; heartbeat and drift alerts | in-kernel + sensor + enforcer | v0.9 (K7) |
@@ -81,7 +81,7 @@ GPL-compatible licence, so warden's BPF C sources are dual-licensed
 
 ## Phases
 
-### K1: kernel posture and readiness audit (v0.5 Files and host state, #89)
+### K1: kernel posture and readiness audit (v0.7 Runtime exploits, #89)
 
 Before blocking anything, tell the operator what this host can do and what
 is already weak.
@@ -104,14 +104,14 @@ is already weak.
   or "not available: add `bpf` to `lsm=` on the kernel command line".
   Several distribution kernels build BPF LSM but leave it out of the default
   `lsm=` order.
-- Findings carry remediation text; nothing is changed (v0.8 `warden harden`
-  may apply them).
+- Findings carry remediation text; nothing is changed (`warden harden`,
+  v0.5 and v0.6, may apply them).
 
 Proof: fixtures for each check; on the VM lab, toggling `lsm=`, lockdown and
 `modules_disabled` changes the findings; loading a test BPF program shows as
 new in `warden scan kernel`.
 
-### K2: memory scanning as a one-shot job (v0.5 Files and host state, #90)
+### K2: memory scanning as a one-shot job (v0.7 Runtime exploits, #90)
 
 Polled, no eBPF needed. Reuses I7's job, rules and yargo engine.
 
@@ -148,7 +148,7 @@ Proof: a test process with a memfd-executed payload and an `rwx` region
 holding a test string is found; a JIT runtime under load is not flagged;
 the scan stays inside its CPU quota.
 
-### K3: `warden sensor`, the kernel telemetry process (v0.7 eBPF, #91)
+### K3: `warden sensor`, the kernel telemetry process (v0.9 Kernel and prevention, #91)
 
 Makes `source.ebpf` (#58) concrete, under ADR 0009.
 
@@ -180,7 +180,7 @@ Proof: replayable fixtures of sensor output; on the VM lab, a web request
 that runs `id` through a test webshell shows up as one incident with the HTTP
 request and the process tree.
 
-### K4: exec and memory rules in monitor (v0.7 eBPF, #92)
+### K4: exec and memory rules in monitor (v0.9 Kernel and prevention, #92)
 
 - A new pack section, `exec:`, compiled by the daemon into a rule set and
   handed to the sensor as a proposal:
@@ -225,7 +225,7 @@ Proof: the corpus test passes (every attack audited, no benign exec
 audited); the overhead budget holds (below 5% on an exec-heavy loop and on
 a package upgrade).
 
-### K5: exec rules enforced (v0.9 Prevention, #93)
+### K5: exec rules enforced (v0.9 Kernel and prevention, #93)
 
 - **Promote** an exec pack (operator only, per version, exactly like rule
   packs and feeds). The sensor switches its maps from audit to deny; the LSM
@@ -255,7 +255,7 @@ Proof: on the VM lab, the webshell request returns an error instead of
 output; `apt upgrade`, `unattended-upgrades` and an SSH login keep working;
 removing the sensor without the uninstaller reverts to audit at lease end.
 
-### K6: memory protections (v0.9 Prevention, #94)
+### K6: memory protections (v0.9 Kernel and prevention, #94)
 
 - Per-unit, in-kernel, monitor first like K4/K5:
   - **W^X:** deny `mprotect` / `mmap` that makes anonymous memory
@@ -266,14 +266,14 @@ removing the sensor without the uninstaller reverts to audit at lease end.
     `process_vm_writev` from web and app units to other processes.
 - For units the operator controls, warden recommends the systemd equivalent
   (`MemoryDenyWriteExecute=yes`, `NoExecPaths=`, `SystemCallFilter=`) through
-  v0.8 `warden harden`; the BPF path is for live rollout with monitor mode and
+  `warden harden` (v0.5 and v0.6); the BPF path is for live rollout with monitor mode and
   for units that cannot be edited.
 
 Proof: a test process in a protected unit cannot `mprotect` a page to
 executable or attach to another process; the JIT allowlist keeps a Node.js
 service working.
 
-### K7: self-protection and break-glass (v0.9 Prevention, #95)
+### K7: self-protection and break-glass (v0.9 Kernel and prevention, #95)
 
 Threat: an attacker with root wants warden silent before doing anything
 noisy.
@@ -334,13 +334,14 @@ incident within two heartbeats.
 
 | Milestone | Phases | Depends on |
 |---|---|---|
-| v0.5 Files and host state | K1 #89, K2 #90 | ADR 0006; K2 reuses I7's job and rules |
-| v0.7 eBPF | K3 #91, K4 #92 | ADR 0009; K3 implements #58's source; X4 #57; K4's `exec:` section registers through G6 #134; #58's `kill_proc` and egress actuators need G8 #136 ([extensibility map](extensibility-map.md#g8-action-kind-registry-and-composite-actuators)) |
-| **v0.9 Prevention** (new) | K5 #93, K6 #94, K7 #95 | K3, K4; ADR 0009 accepted |
+| v0.7 Runtime exploits | K1 #89, K2 #90 | ADR 0006; K2 reuses I7's job and rules |
+| v0.9 Kernel and prevention | K3 #91, K4 #92 | ADR 0009; K3 implements #58's source; X4 #57; K4's `exec:` section registers through G6 #134; #58's `kill_proc` and egress actuators need G8 #136 ([extensibility map](extensibility-map.md#g8-action-kind-registry-and-composite-actuators)) |
+| v0.9 Kernel and prevention | K5 #93, K6 #94, K7 #95 | K3, K4; ADR 0009 accepted |
 | v1.0 Fleet | K8 #96 | warden-hub #61, R10 #23 |
 
-No renumbering: v0.9 fits between v0.8 Hardening as code and v1.0 Fleet.
-Doing K1 and K2 early is deliberate. They need no kernel code, make the host
+Replanned on 2026-11-19: the old v0.7 eBPF and v0.9 Prevention are one
+milestone, v0.9 Kernel and prevention, and K1 and K2 moved to v0.7 Runtime
+exploits. Doing K1 and K2 early is deliberate. They need no kernel code, make the host
 safer at once, and K1's readiness verdict tells operators (and us) how many
 hosts can run K4–K7 at all.
 

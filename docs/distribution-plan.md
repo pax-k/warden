@@ -8,7 +8,7 @@ D6–D10 (proposed 2026-11-18, issues #157–#163) make the platform a detected
 fact instead of a code path; see [Platforms](#platforms-detect-then-configure).
 The first pilot is [RareCloud](https://rarecloud.io). Facts about RareCloud
 were taken from its site and `llms.txt` on 2026-11-18; check them with RareCloud
-before relying on them.
+before relying on them. Replanned 2026-11-19: see [MVP plan](mvp-plan.md).
 
 ## Question
 
@@ -107,6 +107,8 @@ writing them, widen the lab:
 - G10 (#133, [extensibility map](extensibility-map.md#g10-one-source-for-release-facts))
   goes with D0: one architecture list for goreleaser, the Makefile and
   install.sh, `WARDEN_REPO` in install.sh, and actions pinned by SHA.
+  Split on 2026-11-19: G10 covers Debian and Ubuntu in v0.4; G10b (#175)
+  adds Rocky, AlmaLinux and CentOS Stream in v0.6.
 
 ## D1: Packages, signed releases, `install.sh` ✅
 
@@ -332,7 +334,8 @@ below.
   cluster's CNI that a node ban actually drops traffic, both to a NodePort and
   to a LoadBalancer service. D6's doctor warns when XDP or tc BPF programs are
   attached to an interface, so an operator knows to run that test.
-- **Bans are per node.** Until warden-hub (v1.0), each node bans what it
+- **Bans are per node.** Until warden-hub (a thin hub in v0.5, which shares
+  bans as `ask` proposals; the rest in v1.0), each node bans what it
   sees. A cheap interim, if the pilot needs it: each daemon pulls its peers'
   decisions streams (X1) and turns them into `peer:` proposals, which go
   through policy like any other. That is a separate decision, made after the
@@ -385,8 +388,8 @@ the pilot.
 
 **Pilot timeline** (targets to agree with RareCloud, not promises):
 
-1. **Week 0:** D0 lab green on debian-12, ubuntu-24.04 and rocky-9. D1 and D2
-   done.
+1. **Week 0:** D0 lab green on debian-12, ubuntu-22.04 and ubuntu-24.04
+   (rocky-9 waits for G10b, v0.6). D1 and D2 done.
 2. **Week 1:** install on a few RareCloud Cloud VMs and VPSs **in dry-run**.
    Measure the time from create to `doctor` green (target under 2 minutes with
    no manual edits), memory and CPU, and what would have been banned.
@@ -657,18 +660,19 @@ act on it: Fargate, Cloud Run, Railway-style PaaS.
 
 ## Order (D3, D4, D6–D10)
 
-| Phase | Issue | Depends on | Suggested milestone |
+| Phase | Issue | Depends on | Milestone |
 |---|---|---|---|
-| D6 platform facts and doctor verdict | #157 | creates or extends `internal/inventory` with H1 and E1a | v0.4 Adaptive, next to R6 and H1 |
-| D7 host root and log formats | #158 | — | v0.5, next to R7 |
-| D8 syslog intake and ingress mode | #159 | D6 | v0.5 |
-| D3 Docker image | #160 | D6, D7 | v0.5 |
-| D9 edge log intake | #161 | D8, G1 (#128); ADR 0008 amendment | unscheduled |
-| D4 Kubernetes node mode and chart | #162 | D6, D7, D8; pilot cluster answers | with the RareCloud pilot |
-| D10 OpenRC and no-systemd | #163 | D6 | unscheduled, on demand |
+| D6 platform facts and doctor verdict | #157 | creates or extends `internal/inventory` with H1 and E1a | v0.4 Production on RareCloud, next to R6 |
+| D7 host root and log formats | #158 | — | v0.6 Coverage and posture |
+| D8 syslog intake and ingress mode | #159 | D6 | v0.6 Coverage and posture |
+| D3 Docker image | #160 | D6, D7 | v0.6 Coverage and posture |
+| D9 edge log intake | #161 | D8, G1 (#128); ADR 0008 amendment | later (no milestone) |
+| D4 Kubernetes node mode and chart | #162 | D6, D7, D8; pilot cluster answers | later (no milestone) |
+| D10 OpenRC and no-systemd | #163 | D6 | later (no milestone), on demand |
 
-D0 is G10's distro matrix (#133). The operator schedules all of these. The
-milestones are suggestions.
+D0 is G10's distro matrix (#133, v0.4; G10b #175, v0.6). The rest of the D5
+kit (#172) and the pilot soak D11 (#173) are in v0.4 Production on
+RareCloud.
 
 ## Open questions (D6–D10)
 

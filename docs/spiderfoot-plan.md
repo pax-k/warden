@@ -1,6 +1,6 @@
 # Plan: what warden can take from SpiderFoot
 
-Status: S1 shipped in v0.3.0 (ec55260, #114); S2–S7 proposed, not scheduled, no issues yet. Phases are marked S1…S7.
+Status: S1 shipped in v0.3.0 (ec55260, #114); S2–S7 proposed, not scheduled, no issues yet (still unscheduled after the 2026-11-19 replan, see [MVP plan](mvp-plan.md)). Phases are marked S1…S7.
 They build on the [integrations plan](integrations-plan.md) (I3, I4, I6, I7, I10),
 the [ProjectDiscovery plan](projectdiscovery-plan.md) (I11, I14, I15) and
 [ADR 0006](adr/0006-one-shot-jobs.md). Sources were read from
@@ -37,12 +37,12 @@ What is worth taking is a short list of **data sources** and **two ideas**:
 |---|---|---|---|---|
 | **1** | Four more bulk lists in `enricher.iplist` (CINS Army, Emerging Threats compromised, GreenSnow) and a Tor exit label | `sfp_cinsscore`, `sfp_emergingthreats`, `sfp_greensnow`, `sfp_torexits` | S1 | v0.3 (shipped, #114) |
 | **1** | `intel.count`: how many independent lists name an address; corroboration in rules and policy | correlation `multiple_malicious` | S1 | same |
-| **1** | `auditor.reputation`: is **this host** listed? Own IPs against downloaded lists, DNSBLs; own vhosts against filtering resolvers | `sfp_spamhaus`, `sfp_spamcop`, `sfp_uceprotect`, `sfp_dronebl`, `sfp_quad9`, `sfp_cloudflaredns`, `sfp_adguard_dns`, `sfp_opendns` | S2 | not scheduled (groundwork: G2 #129, v0.4) |
-| **2** | `intel.lookup`: on-demand, cached per-IP lookups behind the analyst / chat `ip_info` tool (a known v0.1 gap) | `sfp_greynoise_community`, `sfp_isc`, `sfp_abuseipdb` (check), `sfp_shodan` (→ InternetDB) | S3 | not scheduled (groundwork: G3 #130, v0.4) |
+| **1** | `auditor.reputation`: is **this host** listed? Own IPs against downloaded lists, DNSBLs; own vhosts against filtering resolvers | `sfp_spamhaus`, `sfp_spamcop`, `sfp_uceprotect`, `sfp_dronebl`, `sfp_quad9`, `sfp_cloudflaredns`, `sfp_adguard_dns`, `sfp_opendns` | S2 | not scheduled (groundwork: G2 #129, v0.6) |
+| **2** | `intel.lookup`: on-demand, cached per-IP lookups behind the analyst / chat `ip_info` tool (a known v0.1 gap) | `sfp_greynoise_community`, `sfp_isc`, `sfp_abuseipdb` (check), `sfp_shodan` (→ InternetDB) | S3 | not scheduled (groundwork: G3 #130, v0.6) |
 | **2** | What the internet sees on **your** IP, without a hub: InternetDB / LeakIX vs `auditor.listeners` | `sfp_shodan`, `sfp_leakix`, `sfp_censys` | S4 | not scheduled |
 | **2** | Source metadata: access model, terms, and what each source **sends** | the `dataSource` block every module carries | S5 | with S2/S3 |
 | **3** | DNSBLs and Project Honey Pot http:BL for inbound mail / web attackers | `sfp_spamhaus`, `sfp_spamcop`, `sfp_dronebl`, `sfp_abusix`, `sfp_honeypot` | S6 | after postfix parser (#51) |
-| **3** | Outbound IOC domains (miner pools, malware C2) once outbound connections are visible | `sfp_coinblocker`, `sfp_abusech`, `sfp_threatfox`, `sfp_botvrij`, `sfp_stevenblack_hosts` | S7 | v0.7 eBPF / I9 |
+| **3** | Outbound IOC domains (miner pools, malware C2) once outbound connections are visible | `sfp_coinblocker`, `sfp_abusech`, `sfp_threatfox`, `sfp_botvrij`, `sfp_stevenblack_hosts` | S7 | not scheduled (after `source.ebpf`, v0.9, or I9, v0.6) |
 | **3** | Smaller ideas: retire.js data in the I7 scan job, base64 decoding before pathprobe, RDAP abuse contacts, CT monitoring of own names, TLS checks | `sfp_tool_retirejs`, `sfp_base64`, `sfp_ripe`/`sfp_arin`, `sfp_crt`/`sfp_certspotter`, `sfp_sslcert`/`sfp_tool_testsslsh` | — | see [Tier 3](#tier-3-later-each-waits-on-something) |
 | **No** | ~150 modules: people / social / phone / e-mail OSINT, subdomain and passive-DNS recon, search engines, cloud bucket finders, crypto, active scanners, content extractors, breach search | see [Out of scope](#out-of-scope) | — | — |
 
@@ -195,7 +195,7 @@ description) is why its UI can show which modules need a key. warden's
   the S3 interface.
 - **S7: outbound IOC domains.** CoinBlocker (mining pools), abuse.ch ThreatFox
   domains, botvrij, Steven Black's malware hosts. Useless until warden sees
-  outbound connections or DNS queries: v0.7 `source.ebpf` connect events, or I9's
+  outbound connections or DNS queries: v0.9 `source.ebpf` connect events, or I9's
   osquery `process_open_sockets`. Then "a process on this host talks to a
   mining pool" is a critical finding.
 - **retire.js data in the I7 scan job.** retire.js's vulnerability repository
@@ -290,10 +290,10 @@ Two things came up while checking sources:
 | S3 | S5; P0b evidence; chat tools; G3 (#130) `intel.Lookup` | medium once G3 exists: the `ip_info` tool and remaining providers |
 | S4 | S3's interface; `auditor.listeners` | small once S3 exists |
 | S6 | S3; postfix parser (#51) | small |
-| S7 | v0.7 `source.ebpf` or I9 | small once outbound events exist |
+| S7 | v0.9 `source.ebpf` or I9 (v0.6) | small once outbound events exist |
 
 G3 in the [extensibility map](extensibility-map.md#g3-per-ip-lookup-providers)
-(v0.4, #130) builds S3's interface (asynchronous lookups, rate limit, cache)
+(v0.6, #130) builds S3's interface (asynchronous lookups, rate limit, cache)
 with its first providers, so S3 itself is the `ip_info` tool on top.
 
 Start with S1 (no key, a few hours, more signal for the existing rules), then

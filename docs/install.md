@@ -305,7 +305,7 @@ fetches a newer copy daily and keeps the last good one if a download is wrong.
   from CDN or WAF edges and `trusted_proxies` is unset, `warden ctl health`
   and the dashboard warn that bans cannot reach the attackers. Set
   `trusted_proxies: [waf:cloudflare]` (or the proxy's CIDRs) to acknowledge
-  it; from v0.7 warden will use it to read the client address from the
+  it; from v0.9 warden will use it to read the client address from the
   forwarding headers.
 
 **`enricher.iplist`** (off by default) marks addresses on IP reputation lists

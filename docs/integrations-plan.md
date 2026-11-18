@@ -1,6 +1,6 @@
 # Plan: learning from YARA, OpenCTI, osquery and friends
 
-Status: I1–I3 shipped in v0.2.0 (2026-11-18, #38–#40); I4, I5, I6 and Sigma import shipped in v0.3.0 (#75, #97, #99, #88), with follow-up I6b (#98) moved to v0.4; I7–I10 planned. Phases are marked I1…I10. They extend the
+Status: I1–I3 shipped in v0.2.0 (2026-11-18, #38–#40); I4, I5, I6 and Sigma import shipped in v0.3.0 (#75, #97, #99, #88), with follow-up I6b (#98) now in v0.6; I7–I10 planned. Replanned 2026-11-19: see [MVP plan](mvp-plan.md). Phases are marked I1…I10. They extend the
 [rule packs plan](rule-packs-plan.md) (R…) and the
 [decision-models plan](decision-models-plan.md) (P…), and do not replace them.
 ProjectDiscovery tools (cdncheck, Nuclei, vulnx) have their own plan,
@@ -31,8 +31,8 @@ starts in monitor mode (rule packs plan).
 | **Nuclei templates / OWASP CRS** | **Use as content and test traffic** | seed path-probe packs; generate replay corpora |
 | **cdncheck** (ProjectDiscovery) | **Integrate its data** | CDN / WAF / cloud CIDRs as `cdn.*` fields; never ban a CDN edge; warn when behind a CDN ([I11](projectdiscovery-plan.md#i11-enrichercdncheck-v03-threat-intel-merged-74)) |
 | **Nuclei CVE templates, KEV / EPSS, vulnx** | **Integrate as content and evidence** | generated CVE path pack, "probe answered 200" rule, KEV / EPSS facts ([I12, I13](projectdiscovery-plan.md)) |
-| **nuclei scanner** | **Integrate, out of the daemon** | allowlisted self-scan job ([I14](projectdiscovery-plan.md#i14-warden-scan-exposure-a-self-scan-with-nuclei-v05-files-and-host-state)) |
-| Falco / Tetragon / Tracee | Design reference for v0.7 eBPF and v0.9 Prevention ([prevention plan](prevention-plan.md)) | lists, macros, exceptions, maturity tags, monitor/enforce modes |
+| **nuclei scanner** | **Integrate, out of the daemon** | allowlisted self-scan job ([I14](projectdiscovery-plan.md#i14-warden-scan-exposure-a-self-scan-with-nuclei-v06-coverage-and-posture)) |
+| Falco / Tetragon / Tracee | Design reference for v0.9 Kernel and prevention ([prevention plan](prevention-plan.md)) | lists, macros, exceptions, maturity tags, monitor/enforce modes |
 | OCSF / ECS | Field names on export only | sightings, webhooks |
 | YARA C / go-yara / YARA-X Go bindings | **No** | all need cgo |
 | Coraza / CRS inline WAF | **No** | puts warden in the request path (rule packs plan, out of scope) |
@@ -175,7 +175,7 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
 - **Velociraptor** artifacts add typed `parameters` and a `precondition` (skip on
   this distro / service absent).
 - **Falco** has `list`/`macro`/`exceptions`, `maturity_*` tags, and only stable rules on
-  by default. Tetragon has enforcement / monitor modes. Both feed the v0.7 eBPF design.
+  by default. Tetragon has enforcement / monitor modes. Both feed the eBPF design (v0.9 Kernel and prevention).
 - **Elastic** detection-rules have `new_terms` (first time this user was seen from
   this ASN), which is a cheap and strong rule type for P1, and `[[rule.threat]]` ATT&CK
   blocks.
@@ -330,7 +330,7 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
   explicitly.
 - STIX objects via `TcM1911/stix2`; field names follow OCSF / ECS on export.
 
-### I7: YARA file scanning (v0.5 Files and host state, ADR 0006)
+### I7: YARA file scanning (v0.5 MVP, ADR 0006)
 
 - **The scan runs out of the daemon.** `warden scan` is a one-shot job started by a systemd timer
   (`warden-scan.service`, the same pattern as R8):
@@ -365,7 +365,7 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
 - **No automatic quarantine or delete.** A hit is a finding and an event. The
   only automatic action stays `block_ip`, via I8.
 
-### I8: correlate files with traffic (v0.5 Files and host state)
+### I8: correlate files with traffic (v0.5 MVP)
 
 - This is something warden can do that standalone scanners cannot. `file.yara`
   events land in the same store as nginx events, so a threshold rule can say:
@@ -381,7 +381,7 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
   operator points at). Drafts go through the same review and clean-scan simulation as rule
   drafts (ADR 0005); the agent cannot promote them.
 
-### I9: osquery as an optional source (v0.5 Files and host state)
+### I9: osquery as an optional source (v0.6 Coverage and posture)
 
 - `parser.osquery` for `osqueryd.results.log` (read through `source.file`; it
   needs read access to the log, not root).
@@ -399,7 +399,7 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
 - The same queries are worth writing natively later as auditors whose findings
   diff into `added` / `removed` events. That is the osquery idea without osquery.
 
-### I10: check packs for auditors (v0.8 Hardening as code)
+### I10: check packs for auditors (v0.6 Coverage and posture)
 
 - Declarative audit checks as data, modelled on Wazuh SCA, plus Velociraptor
   preconditions and parameters:
@@ -440,22 +440,23 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
 
 ## Order and milestones
 
-Two milestones are new: **v0.3 Threat intel** and **v0.5 Files and host
-state**. Later milestones moved up by one or two numbers (see the note at the top of the
+Replanned on 2026-11-19 ([MVP plan](mvp-plan.md)): the milestones after
+v0.3 Threat intel were renamed and reordered (see the
 [roadmap](roadmap.md)).
 
 | Milestone | Phases (issues) | Depends on |
 |---|---|---|
 | v0.2 More signal (released) | I1 #35, I2 #36, I3 #37 | built on R1–R3, P0a, P0b and the Enricher kind (#24–#32) |
 | **v0.3 Threat intel** (new) | I4 #42, I5 #43, I6 #45, Sigma import #46, I11 #64, I12 #65, I13 #66; keyed sources #44 and CRS corpus traffic #47 (left over from I3 and I2) | I3; I4 needs ADR 0007 |
-| v0.4 Adaptive | I6b #98 (OpenCTI API sightings, mark-benign); groundwork from the [extensibility map](extensibility-map.md#scheduling): G1 generic parsers #128, G2 intel source registry #129, G3 per-IP lookups #130, G6 pack-section registry #134 | I6b: P0d #4 |
-| **v0.5 Files and host state** (new) | I7 #52, I8 #53, I9 #54, I14 #67; `source.falco` #55 | ADR 0006 (landed with I7 or R8, both now in v0.5); I8 needs I7 and `source.fswatch`; I7 and I9 packs need G6 #134; I9 and `source.falco` use G1's `parser.json` |
-| v0.6 Autonomous agent | — | |
-| v0.7 eBPF | Falco / Tetragon ideas feed the design | |
-| v0.8 Hardening as code | I10 #59 | |
+| v0.4 Production on RareCloud | groundwork from the [extensibility map](extensibility-map.md#scheduling): G1 generic parsers #128 | |
+| v0.5 MVP | I7 #52, I8 #53; groundwork: G6 pack-section registry #134 | ADR 0006 (lands with I7); I8 needs I7 and `source.fswatch`; I7 packs need G6 #134 |
+| v0.6 Coverage and posture | I6b #98 (OpenCTI API sightings, mark-benign), I9 #54, I14 #67, `source.falco` #55, I10 #59; groundwork: G2 intel source registry #129, G3 per-IP lookups #130 | I6b: P0d #4; I9 packs need G6 #134; I9 and `source.falco` use G1's `parser.json` |
+| v0.7 Runtime exploits | — | |
+| v0.8 Autonomous agent and decision models | — | |
+| v0.9 Kernel and prevention | Falco / Tetragon ideas feed the design | |
 | v1.0 Fleet | I15 #68; hub consensus (CrowdSec-style): hash-pinned packs, quorum, expiry; never redistribute feeds whose terms forbid it (#62) | R10, I6 |
 
-ADR 0008's X1–X3 (#48–#50) shipped in v0.3.0, X2b (#86, opt-in raw event export) is in v0.4 and X4 (#57) in v0.7; see the [roadmap](roadmap.md).
+ADR 0008's X1–X3 (#48–#50) shipped in v0.3.0, X2b (#86, opt-in raw event export) is in v0.6 and X4 (#57) in v0.9; see the [roadmap](roadmap.md).
 
 Start with I1 and I2: they improve every later phase.
 

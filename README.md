@@ -322,7 +322,7 @@ All off or monitor-only until you turn them on. Setup for each is in
 - [Research: how AI defenders work](docs/research.md)
 
 **Plans**
-- [Roadmap](docs/roadmap.md), the [v0.3 milestone](docs/milestones/v0.3-threat-intel.md) and the [v0.4 milestone](docs/milestones/v0.4-adaptive.md)
+- [Roadmap](docs/roadmap.md), the [MVP plan](docs/mvp-plan.md) and the [v0.3 milestone](docs/milestones/v0.3-threat-intel.md)
 - [Extensibility map: what is hardcoded and when it opens up](docs/extensibility-map.md)
 - [Decision models and baselines](docs/decision-models-plan.md)
 - [Rule packs, profiles and container coverage](docs/rule-packs-plan.md)

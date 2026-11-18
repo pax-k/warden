@@ -2,6 +2,7 @@
 
 Status: planned (2026-11-18). Phases are marked A1…A5 (issues #105, #106, #109,
 #110, #113 in the milestones named in [Phases](#phases)).
+Replanned 2026-11-19: see [MVP plan](mvp-plan.md).
 The decision is drafted as [ADR 0010](adr/0010-proactive-agent.md)
 (proposed). It builds on [ADR 0004](adr/0004-llm-advisory-only.md),
 [ADR 0005](adr/0005-web-ui-and-chat-agent.md), the
@@ -93,7 +94,7 @@ budget share. Jobs are listed in priority order.
 | What to investigate and which tools to call | `block_ip` proposals (policy forces `ask`) | Unban, allowlist, add to `never_touch` |
 | How urgent an item is (`raise`) | Rule drafts, always with a simulation | Edit configuration or policy |
 | Creating watches (tagged `agent`, TTL, capped) | Promoting or demoting a rule's mode | Load, enable or unload a rule |
-| Scheduling a follow-up on its own case (capped) | Remediation steps (text; applying them is the operator's job, or v0.8 `harden`) | Route a watch to the notifiers |
+| Scheduling a follow-up on its own case (capped) | Remediation steps (text; applying them is the operator's job, or `warden harden`, v0.5) | Route a watch to the notifiers |
 | Running a read-only auditor (rate-limited) | | Run commands, read files outside auditors |
 | Writing notes on a case | | Fetch URLs or call other services |
 
@@ -237,18 +238,17 @@ drafts") on the agent page and in the pilot report (P5).
 |---|---|---|
 | **A1** | `internal/agent` core, run log, inbox store and page, Investigate job (the analyst moved over), Briefing job, `proactive` level, `warden ctl agent` | J0 decision log |
 | **A2** | Code-computed read tools; `schedule_followup`, `run_audit`, `add_note`, `raise`; watches with TTL; Compromise follow-up | A1 |
-| **A3** | Detection engineering and false-positive review | A2; J4 for "likely misses" |
+| **A3** | Detection engineering and false-positive review. Split: A3a false-positive review, A3b the weekly detection-engineering job | A2; J4 for "likely misses" (A3b) |
 | **A4** | Posture × traffic, intel retro-hunt, health triage | A2 |
 | **A5** | `act` level: narrow automatic actions under policy for rule-proposed targets only, after `warden eval` numbers and a new ADR (P4/J5) | P2, J2, J4 |
 
-Later: `harden plan` suggestions (v0.8) through typed, reversible enforcer
+Later: `harden plan` suggestions (`harden plan` itself ships in v0.5) through typed, reversible enforcer
 actions; approvals from chat-ops buttons; per-user accounts.
 
 | Milestone | Phases |
 |---|---|
-| v0.4 Adaptive | A1 #105, A2 #106 (with J0–J2) |
-| v0.5 Files and host state | A3 #109, A4 #110 |
-| v0.6 Autonomous agent | A5 #113 |
+| v0.5 MVP | A1 #105, A2 #106, A3a #109 (false-positive review), A4 #110 (with J1–J3) |
+| v0.8 Autonomous agent and decision models | A3b #179 (weekly detection engineering), A5 #113 |
 
 ## Out of scope
 

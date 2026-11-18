@@ -1,6 +1,6 @@
 # Plan: ProjectDiscovery tools (cdncheck, Nuclei, vulnx)
 
-Status: I11–I13 shipped in v0.3.0 (#74, #76, #77, #79; I13 without Ubuntu data and without `intel.vulnx`, which is I13c #78 in v0.4); I14 and I15 planned. Phases are marked I11…I15 (issues #64–#68) and continue the
+Status: I11–I13 shipped in v0.3.0 (#74, #76, #77, #79; I13 without Ubuntu data, which is G7a #135 in v0.4, and without `intel.vulnx`, which is I13c #78 in v0.6); I14 and I15 planned. Replanned 2026-11-19: see [MVP plan](mvp-plan.md). Phases are marked I11…I15 (issues #64–#68) and continue the
 [integrations plan](integrations-plan.md) (I1…I10). They build on its I2, I3 and I7, on
 the [rule packs plan](rule-packs-plan.md) (R3, R9) and on
 [ADR 0006](adr/0006-one-shot-jobs.md). Licences and data formats were checked
@@ -144,7 +144,7 @@ warden scan exposure (nuclei job) ─► findings over ctl socket ────�
   `trusted_proxies` is unset, it raises a high finding, "bans cannot reach
   attackers behind <provider>". The finding shows in the health endpoint (R5) and on
   the dashboard. This is the first part of R9 and costs almost nothing.
-- **Later, R9 (v0.7).** `trusted_proxies` accepts `cdn:cloudflare`-style names,
+- **Later, R9 (v0.9).** `trusted_proxies` accepts `cdn:cloudflare`-style names,
   resolved from the same data, so operators do not maintain CIDR lists by hand.
 - **Tests.** Fixture events from known edge addresses; a replay where a
   brute force comes "from" Cloudflare and the ban is denied with that reason;
@@ -221,7 +221,7 @@ warden scan exposure (nuclei job) ─► findings over ctl socket ────�
   template, HackerOne activity). Without a key, `cve_info` answers from
   `cve_intel` alone.
 
-### I14: `warden scan exposure`, a self-scan with Nuclei (v0.5 Files and host state)
+### I14: `warden scan exposure`, a self-scan with Nuclei (v0.6 Coverage and posture)
 
 - **A one-shot job (ADR 0006)**, off by default, on a weekly timer. It runs an
   optional, checksum-pinned `nuclei` binary, the same treatment as `yr` in I7.
@@ -271,9 +271,8 @@ warden scan exposure (nuclei job) ─► findings over ctl socket ────�
 | Milestone | Phases | Depends on |
 |---|---|---|
 | v0.3 Threat intel | I11 #64, I12 #65, I13 #66 | I11: I3's `warden intel update` and `internal/intel` (shipped in v0.2.0, #40); I12: I1 labels; I2 corpus and fixtures; I13's evidence needs I12's `cve` labels |
-| v0.4 Adaptive | I13c #78 (optional vulnx behind `cve_info`) | G4 #131 (chat tool registry); I13's `cve_info` |
-| v0.5 Files and host state | I14 #67 | ADR 0006 and its amendment; `auditor.listeners` |
-| v0.7 eBPF | R9 uses I11's data for `trusted_proxies: [cdn:…]` | I11 |
+| v0.6 Coverage and posture | I13c #78 (optional vulnx behind `cve_info`), I14 #67 | I13c: G4 #131 (chat tool registry), I13's `cve_info`; I14: ADR 0006 and its amendment, `auditor.listeners` |
+| v0.9 Kernel and prevention | R9 uses I11's data for `trusted_proxies: [cdn:…]` | I11 |
 | v1.0 Fleet | I15 #68 | warden-hub |
 
 Start with I11. It is small, needs no key, and stops warden from banning a

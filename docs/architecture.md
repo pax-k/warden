@@ -197,7 +197,7 @@ Shipped (X3): the integrations listener (`internal/integrations`,
 and the two write routes, and the decisions stream for proxy bouncers (X1,
 `GET /v1/decisions/stream`, CrowdSec LAPI v1 subset), and SIEM exporters (X2:
 OCSF 1.3 over `exporter.otlp`, `exporter.http` and `exporter.syslog`, at least
-once from a store outbox). Planned: opt-in raw event export (X2b, #86, v0.4).
+once from a store outbox). Planned: opt-in raw event export (X2b, #86, v0.6).
 
 ## Planned: kernel sensor and prevention
 

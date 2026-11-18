@@ -1,7 +1,8 @@
 # Plan: host coverage (what runs here, and what warden sees of it)
 
-Status: proposed. Suggested milestones are in
-[Order and milestones](#order-and-milestones); the operator schedules them.
+Status: proposed. Scheduled in v0.6 Coverage and posture, see
+[Order and milestones](#order-and-milestones). Replanned 2026-11-19: see
+[MVP plan](mvp-plan.md).
 Issues #148–#154. Phases are marked H1…H7. They build on R6 `warden init` profiles (#19),
 G1 generic parsers (#128), G5 store roles (#132, merged in #143), G6 the
 pack-section registry (#134), A1 the agent core (#105) and ADR 0006's one-shot
@@ -317,21 +318,21 @@ and `auditor.lynis` reads it.
 
 ## Order and milestones
 
-| Phase | Issue | What | Needs | Suggested milestone |
+| Phase | Issue | What | Needs | Milestone |
 |---|---|---|---|---|
-| **H1** | #148 | service catalogue and unprivileged inventory | — (shares `internal/inventory` with E1a) | v0.4 Adaptive, with R6 |
-| **H3** | #150 | unparsed counters per stream, samples | G5 for the store role (met, #143) | v0.4 Adaptive |
-| **H2** | #149 | `warden services` report, dashboard page, doctor line | H1, H3 | v0.4 Adaptive |
-| **H4** | #151 | generic auth-failure pattern set in monitor | G1 | v0.4 Adaptive |
-| **H5** | #152 | template mining | H3 | v0.5 Files and host state |
-| **H6** | #153 | drafted parsers | H5, G6, A1 (ADR 0010 proposed) | v0.5 Files and host state |
-| **H7** | #154 | root inventory and Lynis job | ADR 0006 job runner (ADR proposed) | v0.5 Files and host state |
+| **H1** | #148 | service catalogue and unprivileged inventory | — (shares `internal/inventory` with E1a) | v0.6 Coverage and posture |
+| **H3** | #150 | unparsed counters per stream, samples | G5 for the store role (met, #143) | v0.6 Coverage and posture |
+| **H2** | #149 | `warden services` report, dashboard page, doctor line | H1, H3 | v0.6 Coverage and posture |
+| **H4** | #151 | generic auth-failure pattern set in monitor | G1 | v0.6 Coverage and posture |
+| **H5** | #152 | template mining | H3 | v0.6 Coverage and posture |
+| **H6** | #153 | drafted parsers | H5, G6, A1 (ADR 0010 proposed) | v0.6 Coverage and posture |
+| **H7** | #154 | root inventory and Lynis job | ADR 0006 job runner (ADR proposed) | v0.6 Coverage and posture |
 
 The GitHub issues carry these milestones; move them if the operator
 schedules differently.
 
-v0.4 is already large. If it has to shrink, H1 and H3 matter most: they let
-every later phase be measured. H2 and H4 can move to v0.5.
+If v0.6 has to shrink, H1 and H3 matter most: they let every later phase be
+measured.
 
 ## Open questions
 

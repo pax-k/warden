@@ -10,6 +10,7 @@ The work is split into phases G0…G10, G for groundwork (E is taken by the
 seam lands as the first PR of the roadmap phase that needs it, so every
 abstraction ships with a real user. There is no separate "refactor"
 milestone. G0 is the set of small fixes that go in before the v0.3.0 tag.
+Replanned 2026-11-19: see [MVP plan](mvp-plan.md).
 
 **Status legend.** **Pluggable**: chosen by module ID from config; adding one
 means a new package and a blank import. **Configurable**: one implementation,
@@ -221,22 +222,24 @@ These limits are the safety model; making them configurable would weaken it.
 | Phase | Issue | Milestone | Lands with |
 |---|---|---|---|
 | G0 fixes before v0.3.0 | [#127](https://github.com/pax-k/warden/issues/127) | v0.3 Threat intel | the v0.3.0 release |
-| G1 generic parsers and an event schema | [#128](https://github.com/pax-k/warden/issues/128) | v0.4 Adaptive | More parsers (#51) and runtime-exploits E2 `parser.fault` (#117), E4a (#119), E6 derived kinds (#121); later R7 (#20), E5 `parser.auditd` (#125), `source.falco` (#55), I9 (#54) |
-| G2 intel source registry | [#129](https://github.com/pax-k/warden/issues/129) | v0.4 Adaptive | SpiderFoot S2 `auditor.reputation` |
-| G3 per-IP lookup providers | [#130](https://github.com/pax-k/warden/issues/130) | v0.4 Adaptive | SpiderFoot S3 `ip_info`; A2 agent tools (#106) |
-| G4 LLM provider parity | [#131](https://github.com/pax-k/warden/issues/131) | v0.4 Adaptive | A1 agent core (#105), J1 scorer (#104) |
-| G5 store role interfaces (landed, #143) | [#132](https://github.com/pax-k/warden/issues/132) | v0.4 Adaptive | P0c decision log (#3), J1, A1 |
-| G10 one source for release facts | [#133](https://github.com/pax-k/warden/issues/133) | v0.4 Adaptive | distribution plan D0 |
-| G6 pack-section registry | [#134](https://github.com/pax-k/warden/issues/134) | v0.4 Adaptive | runtime-exploits E3 `attribution:` (#122) and E4b `shape:` (#123) sections; then I7 YARA packs (#52), I9 osquery pack (#54), K4 `exec:` (#92) |
-| G7 distro-neutral updates and CVE data | [#135](https://github.com/pax-k/warden/issues/135) | v0.5 Files and host state | I13's Ubuntu leftover; A4 retro-hunt (#110) |
-| G8 action-kind registry and composite actuators | [#136](https://github.com/pax-k/warden/issues/136) | v0.7 eBPF | `source.ebpf` actuators (#58), R9 deny-map (#22); needs an ADR |
+| G1 generic parsers and an event schema | [#128](https://github.com/pax-k/warden/issues/128) | v0.4 Production on RareCloud | R6 profiles (#19), Caddy and JSON app logs; later runtime-exploits E2 `parser.fault` (#117), R7 (#20), E5 `parser.auditd` (#125), more parsers (#51), `source.falco` (#55), I9 (#54), E4a (#119), E6 derived kinds (#121) |
+| G2 intel source registry | [#129](https://github.com/pax-k/warden/issues/129) | v0.6 Coverage and posture | SpiderFoot S2 `auditor.reputation` |
+| G3 per-IP lookup providers | [#130](https://github.com/pax-k/warden/issues/130) | v0.6 Coverage and posture | SpiderFoot S3 `ip_info`; A2's `ip_info` and per-IP lookups (#106) |
+| G4 LLM provider parity | [#131](https://github.com/pax-k/warden/issues/131) | v0.5 MVP | A1 agent core (#105), J1 scorer (#104) |
+| G5 store role interfaces (landed, #143) | [#132](https://github.com/pax-k/warden/issues/132) | v0.4 Production on RareCloud | P0c decision log (#3), J1, A1 |
+| G10 one source for release facts (Debian and Ubuntu) | [#133](https://github.com/pax-k/warden/issues/133) | v0.4 Production on RareCloud | distribution plan D0 |
+| G10b the RHEL family in the lab and smoke | [#175](https://github.com/pax-k/warden/issues/175) | v0.6 Coverage and posture | Rocky, AlmaLinux and CentOS Stream in the lab; G7b (#174) |
+| G6 pack-section registry | [#134](https://github.com/pax-k/warden/issues/134) | v0.5 MVP | I7 YARA packs (#52); then I9 osquery pack (#54), runtime-exploits E3 `attribution:` (#122) and E4b `shape:` (#123) sections, K4 `exec:` (#92) |
+| G7a Ubuntu CVE data and `CVESource` | [#135](https://github.com/pax-k/warden/issues/135) | v0.4 Production on RareCloud | I13's Ubuntu leftover; A4 retro-hunt (#110) |
+| G7b the `pkgmgr` interface | [#174](https://github.com/pax-k/warden/issues/174) | v0.6 Coverage and posture | G10b (#175) |
+| G8 action-kind registry and composite actuators | [#136](https://github.com/pax-k/warden/issues/136) | v0.9 Kernel and prevention | `source.ebpf` actuators (#58), R9 deny-map (#22); needs an ADR |
 | G9 backend-neutral core for the hub | [#137](https://github.com/pax-k/warden/issues/137) | v1.0 Fleet | warden-hub (#61) |
 
 Folded into existing phases rather than given a G number:
 
 - **R7 (#20):** an explicit `parser:` on a source spec. (The journald
   `fields:` list moved into G1, because E2 needs `UNIT=` and `COREDUMP_*` in
-  v0.4.)
+  v0.5.)
 - **R6 (#19):** setup log discovery as data (adds Caddy and Traefik);
   `warden init --analyst=`.
 - **I10 (#59):** the sysctl and sshd baselines become the first check packs.
@@ -262,7 +265,7 @@ changing the replay corpus. This is the largest gain in reach: Caddy, Traefik,
 Postfix, Docker and Falco become config. The
 [runtime-exploits plan](runtime-exploits-plan.md) adds kinds (`service.fault`,
 `proc.exec`, `derived.*`) and parsers (`parser.fault`, `parser.auditd`)
-in v0.4 and v0.5: they declare their kinds in the schema, and `parser.fault`
+in v0.5 and v0.7: they declare their kinds in the schema, and `parser.fault`
 can be a pattern set on `parser.regex`. Land G1 before E2 (#117) where
 possible.
 
@@ -291,7 +294,7 @@ turn cap in config.
 ### G5: store role interfaces
 
 Role interfaces next to `evidence.Store`; core, drafts and packs take the ones
-they use. New v0.4 tables (decision log, agent runs) go behind their interface.
+they use. New v0.4 and v0.5 tables (decision log, agent runs) go behind their interface.
 SQLite stays the only backend.
 
 *As built:* `internal/store/roles.go` defines one role per table group
@@ -308,15 +311,17 @@ ua_classes become registered sections; fixtures, backtest, coverage (through
 `RuleLister`) and drafts work for any section; `internal/packs` and
 `internal/drafts` stop importing concrete detectors; `ua_classes` in operator
 packs; a `Condition` interface with `lang:` on threshold rules (expr stays the
-default). In v0.4 because the runtime-exploits plan adds two sections there:
-`attribution:` (E3, #122) and `shape:` (E4b, #123). Land G6 before E3, so
-those are the first registered sections instead of two more special cases.
+default). In v0.5 because I7's YARA packs need it; the runtime-exploits plan
+adds two more sections in v0.7: `attribution:` (E3, #122) and `shape:` (E4b,
+#123). Land G6 before E3, so those are registered sections instead of two more
+special cases.
 
 ### G7: distro-neutral updates and CVE data
 
 A `pkgmgr` interface (apt, dnf, zypper, apk); a `CVESource` interface whose
 partial facts are merged (KEV, EPSS, debsecan, then Ubuntu); a shrink guard
-per source.
+per source. Split on 2026-11-19: G7a (#135, v0.4) is the Ubuntu CVE data and
+`CVESource`; G7b (#174, v0.6) is the `pkgmgr` interface.
 
 ### G8: action-kind registry and composite actuators
 
@@ -338,3 +343,5 @@ backend (Postgres) behind G5's interfaces; a metrics sink interface.
 One architecture list read by goreleaser, the Makefile and install.sh;
 `WARDEN_REPO` in install.sh with the cosign identity derived from it; GitHub
 Actions pinned by SHA; Debian, Ubuntu and Rocky in the VM lab and itest.
+Split on 2026-11-19: G10 (v0.4) covers Debian and Ubuntu; G10b (#175, v0.6)
+adds Rocky, AlmaLinux and CentOS Stream.

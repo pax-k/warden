@@ -1,7 +1,7 @@
 # Plan: rule packs, profiles and container coverage
 
 Status: R0–R5 shipped in v0.2.0 (2026-11-18); R6–R10 planned. Phases are marked R0…R10 in the
-[roadmap](roadmap.md). Ideas come from reviewing GoodBoy Guard, an
+[roadmap](roadmap.md). Replanned 2026-11-19: see [MVP plan](mvp-plan.md). Ideas come from reviewing GoodBoy Guard, an
 in-container runtime firewall: what fits a host daemon that reads logs, and
 what does not.
 
@@ -194,15 +194,16 @@ R10 needs R3.
 | Milestone | Phases | Issues |
 |---|---|---|
 | v0.2 More signal (released) | R0, R1, R2, R3, R4, R5 | #13–#18 |
-| v0.4 Adaptive | R6 | #19 |
-| v0.5 Files and host state | R7, R8 (moved from v0.4 on 2026-11-18: R8 needs ADR 0006's job runner, which v0.5 builds for I7) | #20, #21 |
-| v0.7 eBPF | R9 (with the other new actuators) | #22 |
+| v0.4 Production on RareCloud | R6 | #19 |
+| v0.5 MVP | R7 | #20 |
+| v0.6 Coverage and posture | R8 (needs ADR 0006's job runner, which v0.5 builds for I7) | #21 |
+| v0.9 Kernel and prevention | R9 (with the other new actuators) | #22 |
 | v1.0 Fleet | R10 | #23 |
 
 Packs accept only `threshold`, `pathprobe` and `ua_classes` sections today.
-G6 (#134, v0.4) in the [extensibility map](extensibility-map.md#g6-pack-section-registry)
+G6 (#134, v0.5) in the [extensibility map](extensibility-map.md#g6-pack-section-registry)
 makes sections a registry, so the runtime-exploits sections (`attribution:`,
-`shape:`, v0.4), YARA (I7), osquery (I9) and later `exec:` (K4) packs get
+`shape:`, v0.7), YARA (I7), osquery (I9) and later `exec:` (K4) packs get
 fixtures, backtest, coverage and monitor → promote without special cases. R7 also picks up an explicit `parser:` on sources and G1's generic
 parsers (#128).
 

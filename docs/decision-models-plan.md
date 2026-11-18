@@ -1,12 +1,16 @@
 # Plan: decision models, baselines and calibrated actions
 
-Status: 0a and 0b shipped in v0.2.0 (2026-11-18); the rest planned. Pulls parts of v0.4/v0.6 forward; see
+Status: 0a and 0b shipped in v0.2.0 (2026-11-18); the rest planned. See
 [roadmap](roadmap.md). Background in [research](research.md).
+Replanned 2026-11-19: see [MVP plan](mvp-plan.md).
 
 **Progress:**
 - 0a and 0b shipped in v0.2.0: sequence rules with `ssh-login-after-failures`
   (#24), and `internal/evidence` with `Assessment.EvidenceHash` (#32).
 - 0c, 0d and Phases 1–5 are open (#3–#9); the eBPF and Fleet items are #10–#12.
+- Split on 2026-11-19: Phase 1 into P1 (Go forecaster, v0.5) and P1b (the
+  TSFM sidecar, #177, v0.8); Phase 2 into P2a (`warden eval` on the labelled
+  corpus, = J2, v0.5) and P2b (the bake-off, #178, v0.8).
 
 ## Principle
 
@@ -29,7 +33,7 @@ events ─► rules / correlator ─► baseline (Forecaster) ─► evidence bu
 | 0a | Rule: successful login after failures from the same source (likely compromise). May need an "A then B within window" form in `detector.threshold`. | `rules/ssh.yaml`, `modules/detector/threshold` |
 | 0b | Evidence builder: incident → trusted facts (counts, distinct users, success after fail, first seen, path classes, UA class). Raw lines become optional, quoted extras. | new package, used by `modules/analyst/internal/triage` |
 | 0c | Decision log: model id + version, evidence hash, per-question probabilities, operator feedback. The evidence hash already exists (`Assessment.EvidenceHash`, #32). | `pkg/model.Assessment`, a new store migration (`0003` is taken by rule reloads) |
-| 0d | Confirm / reject on incidents (the v0.4 `ctl mark`, pulled forward). | `internal/web`, `internal/ctl` |
+| 0d | Confirm / reject on incidents (`ctl mark`, v0.4). | `internal/web`, `internal/ctl` |
 
 ## Phase 1: `detector.baseline` with a pluggable Forecaster
 
@@ -80,6 +84,9 @@ Depends on 0b and 0c.
 - Optional: Jev as the cheap scorer (a `scorer.jev` module rather than
   `analyst.jev`); its injection check stands in for a Prompt Guard 2 sidecar.
   See the [Jev plan](jev-plan.md) (J0…J6).
+- Since the 2026-11-19 replan, Jev answers the typed questions (J1) and runs
+  the cascade (J3) in v0.5. Phase 3 keeps only the engine-built `block_ip`
+  proposals (v0.8).
 
 ## Phase 4: confidence in policy
 
@@ -92,7 +99,7 @@ Depends on 0b and 0c.
 | low | watch only |
 
 The ADR-0004 forced `ask` for analyst proposals stays until Phase 2 numbers
-justify a new ADR allowing narrow `auto` (v0.6).
+justify a new ADR allowing narrow `auto` (v0.8).
 
 ## Phase 5: pilot report
 
@@ -108,7 +115,7 @@ Rollout: watch → learn → act. Report four numbers, plus a funnel
 
 - GeoIP/ASN enricher (v0.2) feeding "hosting network" into evidence.
 - Answer cache keyed on bucketed evidence.
-- Forecasters on eBPF series (egress, process rates) in v0.7, and cross-host
+- Forecasters on eBPF series (egress, process rates) in v0.9, and cross-host
   in warden-hub (v1.0).
 - Anonymised cross-host summaries (v1.0).
 
@@ -120,16 +127,16 @@ before Phase 4.
 | Milestone | Phases | Issues |
 |---|---|---|
 | v0.2 More signal (released) | 0a, 0b | #1, #2 |
-| v0.4 Adaptive | 0c, 0d, 1, 2 | #3, #4, #5, #6 |
-| v0.6 Autonomous agent | 3, 4, 5 | #7, #8, #9 |
-| v0.7 eBPF | Forecasters on eBPF series | #10 |
+| v0.4 Production on RareCloud | 0c, 0d | #3, #4 |
+| v0.5 MVP | 1 (Go forecaster only), 2a (`warden eval`, = J2) | #5, #6 |
+| v0.8 Autonomous agent and decision models | 1b (TSFM sidecar), 2b (bake-off), 3 (engine-built proposals), 4, 5 | #177, #178, #7, #8, #9 |
+| v0.9 Kernel and prevention | Forecasters on eBPF series | #10 |
 | v1.0 Fleet | cross-host forecasting, summaries, answer cache | #11, #12 |
 
-Parts of Phases 3 and 4 arrive earlier through the [Jev plan](jev-plan.md):
-the scorer's typed questions in v0.4 (J1) and the cascade in v0.5 (J3). The
-answer cache keyed on evidence comes with J1 too. The
-[agent plan](agent-plan.md) (A1–A5) uses the decision log and labels of 0c and
-0d from v0.4 on.
+Parts of Phase 3 arrive earlier through the [Jev plan](jev-plan.md): the
+scorer's typed questions (J1) and the cascade (J3), both in v0.5. The answer
+cache keyed on evidence comes with J1 too. The [agent plan](agent-plan.md)
+(A1–A5) uses the decision log and labels of 0c and 0d, which ship in v0.4.
 
 See [roadmap](roadmap.md).
 

@@ -81,7 +81,7 @@ happened.
 | A successful login right after many failures from the same source | `ssh-login-after-failures` raises a **critical** incident (it does not block: the session is already open, so check the account) | rules |
 | New listening port, new setuid file, changed SSH settings | The next audit reports them as new findings | audits |
 | What else did this address do? | The IP page and event search show its whole history; the analyst can summarise it | dashboard, analyst |
-| Process and file activity after the break-in | Not visible to a log reader. Run Falco or similar; ingesting its alerts is planned for v0.5 (`source.falco`) | (outside warden) |
+| Process and file activity after the break-in | Not visible to a log reader. Run Falco or similar; ingesting its alerts is planned for v0.6 (`source.falco`) | (outside warden) |
 
 ## What warden is not
 
@@ -89,5 +89,5 @@ happened.
   slow down or take down your service.
 - Not a replacement for patching, an edge WAF or in-app checks.
 - Not an EDR yet: it does not watch processes or files in real time. Kernel
-  telemetry is planned for v0.7, and exec blocking, memory protections and
-  self-protection for v0.9 ([prevention plan](prevention-plan.md)).
+  telemetry, exec blocking, memory protections and self-protection are
+  planned for v0.9 ([prevention plan](prevention-plan.md)).
