@@ -73,6 +73,14 @@ export const useSetPackMode = () =>
     (a: { id: string; verb: "promote" | "demote" }) => api.setPackMode(a.id, a.verb),
     ["rules"],
   );
+/** Feed sets (ADR 0007); refreshed with "bans_changed" and "rules" updates and every minute. */
+export const useFeeds = () =>
+  useQuery({ queryKey: ["rules", "feeds"], queryFn: () => api.feeds(), refetchInterval: 60_000 });
+export const useSetFeedMode = () =>
+  useInvalidating(
+    (a: { name: string; verb: "promote" | "demote" }) => api.setFeedMode(a.name, a.verb),
+    ["rules", "bans"],
+  );
 export const useRuleReloads = (limit = 5) =>
   useQuery({ queryKey: ["rules", "reloads", limit], queryFn: () => api.ruleReloads(limit) });
 

@@ -3,6 +3,14 @@
 ## Unreleased
 
 ### Threat intel
+- Feed sets ([ADR 0007](docs/adr/0007-feed-derived-blocking.md)): an IP list
+  marked `block_set: true` starts in monitor mode ("would have dropped N"),
+  and once an operator promotes it (`warden ctl feeds promote NAME` or the
+  Rules page) the enforcer drops its addresses in nftables interval sets,
+  replaced atomically on every download. never_touch and warninglisted ranges
+  are cut out in the daemon and checked again by overlap in the enforcer,
+  which also applies its own caps (`enforcer.feeds`) and removes a set whose
+  time is up even when the daemon is down.
 - `warden intel update` now updates every dataset the configured enrichers
   declare (an `intel.Source` per dataset, offered by modules through
   `intel.Provider`), so new feeds are new modules, not changes to the command.

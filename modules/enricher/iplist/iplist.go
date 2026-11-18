@@ -118,6 +118,17 @@ func (e *Enricher) IntelSources(c module.Config) ([]intel.Source, error) {
 
 var _ intel.Provider = (*Enricher)(nil)
 
+// Feeds returns the lists marked block_set and where they are stored, for the
+// engine's feed sets (ADR 0007).
+func (e *Enricher) Feeds() (dir string, lists []intel.List) {
+	for _, l := range e.lists {
+		if l.BlockSet {
+			lists = append(lists, l)
+		}
+	}
+	return e.cfg.Dir, lists
+}
+
 func builtinNames() string {
 	var n []string
 	for _, l := range intel.Builtin {

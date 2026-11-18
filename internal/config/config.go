@@ -53,6 +53,17 @@ type Enforcer struct {
 	OnUnreachable string        `yaml:"on_unreachable"`
 	QueueSize     int           `yaml:"queue_size"`
 	QueueTimeout  time.Duration `yaml:"queue_timeout"`
+	// Feeds caps feed sets (ADR 0007). Read by the enforcer process from its
+	// own config; zero fields take the defaults (8 sets, 100k prefixes per
+	// set, 200k in all).
+	Feeds FeedCaps `yaml:"feeds"`
+}
+
+// FeedCaps bound what feed sets the enforcer accepts.
+type FeedCaps struct {
+	MaxSets           int `yaml:"max_sets"`
+	MaxPrefixesPerSet int `yaml:"max_prefixes_per_set"`
+	MaxPrefixes       int `yaml:"max_prefixes"`
 }
 
 // Store configures event storage alarms.

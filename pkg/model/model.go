@@ -147,7 +147,19 @@ type ActionKind string
 const (
 	ActBlockIP ActionKind = "block_ip"
 	ActNotify  ActionKind = "notify"
+	// ActBlockSet drops a whole feed (ADR 0007): Target is the feed's name and
+	// Set carries its prefixes. Only promoted feeds propose it.
+	ActBlockSet ActionKind = "block_set"
 )
+
+// SetSpec is the content of a block_set: the prefixes left after never_touch
+// and benign ranges were cut out, and their hash. Stored actions and receipts
+// keep the hash only; the prefixes live once per hash in the store.
+type SetSpec struct {
+	Hash     string   `json:"hash"`
+	Prefixes []string `json:"prefixes,omitempty"`
+	Count    int      `json:"count"`
+}
 
 // Proposal is a suggested action. It has no effect until the policy engine decides.
 type Proposal struct {
@@ -158,6 +170,8 @@ type Proposal struct {
 	By     string        `json:"by"` // "rule:<id>" or "analyst:<module>"
 	// Labels of the rule that proposed it, for policy rules to match.
 	Labels *Labels `json:"labels,omitempty"`
+	// Set is the content of a block_set proposal.
+	Set *SetSpec `json:"set,omitempty"`
 }
 
 // Verdict is the policy outcome for a proposal.
@@ -206,6 +220,7 @@ type Action struct {
 	By         string        `json:"by"`
 	Status     ActionStatus  `json:"status" tstype:"'pending' | 'applied' | 'dryrun' | 'denied' | 'rejected' | 'reverted' | 'expired' | 'failed'"`
 	Created    time.Time     `json:"created"`
+	Set        *SetSpec      `json:"set,omitempty"`
 }
 
 // Receipt records an applied action and how to undo it.
@@ -216,6 +231,7 @@ type Receipt struct {
 	Applied  time.Time       `json:"applied"`
 	Expires  time.Time       `json:"expires"`
 	Undo     json.RawMessage `json:"undo,omitempty"`
+	Set      *SetSpec        `json:"set,omitempty"`
 }
 
 // Assessment is the analyst's view of an incident.

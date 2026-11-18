@@ -356,7 +356,13 @@ func (s *Store) SaveAction(ctx context.Context, a model.Action, decisionReason s
 	var rec []byte
 	var expires int64
 	if r != nil {
-		rec, _ = json.Marshal(r)
+		rc := *r
+		if rc.Set != nil { // the prefixes live in feed_sets, once per hash
+			set := *rc.Set
+			set.Prefixes = nil
+			rc.Set = &set
+		}
+		rec, _ = json.Marshal(rc)
 		expires = r.Expires.UnixNano()
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO actions(id,incident_id,kind,target,ttl,reason,by,status,created,decision,receipt,expires)

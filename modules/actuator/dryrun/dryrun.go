@@ -36,7 +36,9 @@ func (a *Actuator) Provision(_ context.Context, d module.Deps, _ module.Config) 
 	return nil
 }
 
-func (a *Actuator) Kinds() []model.ActionKind { return []model.ActionKind{model.ActBlockIP} }
+func (a *Actuator) Kinds() []model.ActionKind {
+	return []model.ActionKind{model.ActBlockIP, model.ActBlockSet}
+}
 
 func (a *Actuator) Apply(_ context.Context, act model.Action) (model.Receipt, error) {
 	a.mu.Lock()

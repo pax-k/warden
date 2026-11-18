@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"net/netip"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"go4.org/netipx"
 
 	"github.com/pax-k/warden/pkg/model"
 )
@@ -179,6 +182,8 @@ type State struct {
 	Benign string
 }
 
+var feedNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,40}$`)
+
 // BenignReason marks decisions that step 5 turned from auto into ask.
 const BenignReason = "target is on a benign warninglist"
 
@@ -206,6 +211,34 @@ func (c *Config) Decide(p model.Proposal, st State) model.Decision {
 		}
 		d.Proposal.Target = addr.String()
 	case model.ActNotify:
+	case model.ActBlockSet:
+		// A promoted feed (ADR 0007). The operator decided by promoting it, so
+		// rules, escalation and the rate limit do not apply; never_touch,
+		// max_ttl and global dry-run do.
+		if !feedNameRE.MatchString(p.Target) || p.Set == nil || len(p.Set.Prefixes) == 0 {
+			return deny("block_set needs a feed name and prefixes")
+		}
+		if !strings.HasPrefix(p.By, "feed:") {
+			return deny("block_set comes from promoted feeds only")
+		}
+		ps, err := ParseSet(p.Set.Prefixes)
+		if err != nil {
+			return deny("block_set: " + err.Error())
+		}
+		for _, q := range ps {
+			if Overlaps(q, c.prefixes) {
+				return deny(fmt.Sprintf("block_set prefix %s overlaps never_touch", q))
+			}
+		}
+		d.TTL = min(p.TTL, c.MaxTTL)
+		if d.TTL <= 0 {
+			return deny("block_set without TTL")
+		}
+		d.Verdict, d.Reason = model.VerdictAuto, "feed promoted by operator"
+		if c.Mode == ModeDryRun {
+			d.Verdict, d.Reason = model.VerdictDryRun, d.Reason+"; mode=dryrun"
+		}
+		return d
 	default:
 		return deny("unknown action kind")
 	}
@@ -346,4 +379,54 @@ func cmpMatch(cond string, v int) bool {
 		return v < n
 	}
 	return v == n
+}
+
+// Overlaps reports whether p overlaps any prefix in list.
+func Overlaps(p netip.Prefix, list []netip.Prefix) bool {
+	for _, q := range list {
+		if p.Overlaps(q) {
+			return true
+		}
+	}
+	return false
+}
+
+// SplitAround returns the parts of prefixes that overlap nothing in cut,
+// merged and sorted, and how many input prefixes had to be cut. The daemon
+// and the enforcer both run it; the enforcer refuses a set whose prefixes
+// would be cut again (ADR 0007).
+func SplitAround(prefixes, cut []netip.Prefix) (kept []netip.Prefix, touched int) {
+	var b netipx.IPSetBuilder
+	for _, p := range prefixes {
+		p = p.Masked()
+		b.AddPrefix(p)
+		if Overlaps(p, cut) {
+			touched++
+		}
+	}
+	for _, c := range cut {
+		b.RemovePrefix(c.Masked())
+	}
+	set, err := b.IPSet()
+	if err != nil {
+		return nil, touched
+	}
+	return set.Prefixes(), touched
+}
+
+// ParseSet parses a block_set's prefixes, rejecting anything that is not a
+// masked prefix.
+func ParseSet(prefixes []string) ([]netip.Prefix, error) {
+	out := make([]netip.Prefix, 0, len(prefixes))
+	for _, s := range prefixes {
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			return nil, fmt.Errorf("bad prefix %q", s)
+		}
+		if p != p.Masked() || p.Addr().Is4In6() {
+			return nil, fmt.Errorf("prefix %q is not in canonical form", s)
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }

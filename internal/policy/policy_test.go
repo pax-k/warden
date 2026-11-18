@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -183,5 +184,52 @@ func TestBenignTargetNeedsConfidentRule(t *testing.T) {
 	pt.Target = "10.1.2.3"
 	if d := c.Decide(pt, benign); d.Verdict != model.VerdictDeny {
 		t.Fatalf("never_touch: %s", d.Verdict)
+	}
+}
+
+func TestBlockSetDecide(t *testing.T) {
+	c := cfg(t, ModeEnforce)
+	set := func(by string, ps ...string) model.Proposal {
+		return model.Proposal{Kind: model.ActBlockSet, Target: "spamhaus-drop", By: by, TTL: 90 * 24 * time.Hour,
+			Set: &model.SetSpec{Hash: "h", Count: len(ps), Prefixes: ps}}
+	}
+	d := c.Decide(set("feed:spamhaus-drop", "198.51.100.0/24"), State{})
+	if d.Verdict != model.VerdictAuto || d.TTL != c.MaxTTL {
+		t.Fatalf("promoted feed: %s ttl %s (%s)", d.Verdict, d.TTL, d.Reason)
+	}
+	for name, p := range map[string]model.Proposal{
+		"not from a feed":      set("rule:x", "198.51.100.0/24"),
+		"overlaps never_touch": set("feed:x", "10.1.0.0/16"),
+		"contains never_touch": set("feed:x", "203.0.113.0/24"),
+		"no prefixes":          set("feed:x"),
+		"not canonical":        set("feed:x", "198.51.100.7/24"),
+	} {
+		if d := c.Decide(p, State{}); d.Verdict != model.VerdictDeny {
+			t.Errorf("%s: %s (%s)", name, d.Verdict, d.Reason)
+		}
+	}
+	if d := cfg(t, ModeDryRun).Decide(set("feed:spamhaus-drop", "198.51.100.0/24"), State{}); d.Verdict != model.VerdictDryRun {
+		t.Fatalf("global dry-run: %s", d.Verdict)
+	}
+}
+
+func TestSplitAround(t *testing.T) {
+	pp := func(ss ...string) []netip.Prefix {
+		var out []netip.Prefix
+		for _, s := range ss {
+			out = append(out, netip.MustParsePrefix(s))
+		}
+		return out
+	}
+	kept, touched := SplitAround(pp("198.51.100.0/24", "192.0.2.0/24", "192.0.2.0/25"), pp("198.51.100.128/25", "127.0.0.0/8"))
+	var got []string
+	for _, p := range kept {
+		got = append(got, p.String())
+	}
+	if strings.Join(got, ",") != "192.0.2.0/24,198.51.100.0/25" || touched != 1 {
+		t.Fatalf("got %v touched %d", got, touched)
+	}
+	if _, touched := SplitAround(kept, pp("198.51.100.128/25")); touched != 0 {
+		t.Fatal("a split result must not be cut again")
 	}
 }

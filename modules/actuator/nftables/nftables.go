@@ -8,14 +8,24 @@
 //	table inet warden {
 //	  set blocked4 { type ipv4_addr; flags timeout; }
 //	  set blocked6 { type ipv6_addr; flags timeout; }
+//	  set feeds4   { type ipv4_addr; flags interval; }
+//	  set feeds6   { type ipv6_addr; flags interval; }
 //	  chain prerouting { type filter hook prerouting priority raw; policy accept;
 //	    ip  saddr @blocked4 counter drop
 //	    ip6 saddr @blocked6 counter drop
+//	    ip  saddr @feeds4 counter drop
+//	    ip6 saddr @feeds6 counter drop
 //	  }
 //	}
 //
 // The prerouting/raw hook drops before conntrack and DNAT, so it also covers
 // traffic forwarded to containers (e.g. Docker-published ports).
+//
+// Feed sets (block_set, ADR 0007) share feeds4/feeds6: the actuator keeps
+// each promoted feed's prefixes and, on every change, replaces the sets'
+// contents with their union in one netlink batch, so the kernel switches
+// atomically from the old set to the new one. Their expiry is enforced by the
+// enforcer (Local.Run), not by element timeouts.
 package nftables
 
 import (
@@ -28,6 +38,8 @@ import (
 
 	nft "github.com/google/nftables"
 	"github.com/google/nftables/expr"
+	"github.com/mdlayher/netlink"
+	"go4.org/netipx"
 	"golang.org/x/sys/unix"
 
 	"github.com/pax-k/warden/pkg/clock"
@@ -46,6 +58,9 @@ type Actuator struct {
 	table *nft.Table
 	set4  *nft.Set
 	set6  *nft.Set
+	feed4 *nft.Set
+	feed6 *nft.Set
+	feeds map[string][]netip.Prefix // promoted feed sets in place, by name
 	clock clock.Clock
 	ready bool
 }
@@ -62,10 +77,28 @@ func (a *Actuator) Provision(_ context.Context, d module.Deps, c module.Config) 
 	a.table = &nft.Table{Family: nft.TableFamilyINet, Name: cfg.Table}
 	a.set4 = &nft.Set{Table: a.table, Name: "blocked4", KeyType: nft.TypeIPAddr, HasTimeout: true}
 	a.set6 = &nft.Set{Table: a.table, Name: "blocked6", KeyType: nft.TypeIP6Addr, HasTimeout: true}
+	a.feed4 = &nft.Set{Table: a.table, Name: "feeds4", KeyType: nft.TypeIPAddr, Interval: true}
+	a.feed6 = &nft.Set{Table: a.table, Name: "feeds6", KeyType: nft.TypeIP6Addr, Interval: true}
+	a.feeds = map[string][]netip.Prefix{}
 	return nil
 }
 
-func (a *Actuator) Kinds() []model.ActionKind { return []model.ActionKind{model.ActBlockIP} }
+// dial opens a netlink connection with buffers large enough for big feed
+// set batches (the defaults overflow silently at a few thousand elements).
+func dial() (*nft.Conn, error) {
+	return nft.New(nft.WithSockOptions(func(c *netlink.Conn) error {
+		if err := c.SetWriteBuffer(sockBuf); err != nil {
+			return err
+		}
+		return c.SetReadBuffer(sockBuf)
+	}))
+}
+
+const sockBuf = 32 << 20
+
+func (a *Actuator) Kinds() []model.ActionKind {
+	return []model.ActionKind{model.ActBlockIP, model.ActBlockSet}
+}
 
 func (a *Actuator) tableExists(c *nft.Conn) (bool, error) {
 	ts, err := c.ListTablesOfFamily(nft.TableFamilyINet)
@@ -89,6 +122,12 @@ func (a *Actuator) build(c *nft.Conn) error {
 	if err := c.AddSet(a.set6, nil); err != nil {
 		return err
 	}
+	if err := c.AddSet(a.feed4, nil); err != nil {
+		return err
+	}
+	if err := c.AddSet(a.feed6, nil); err != nil {
+		return err
+	}
 	policy := nft.ChainPolicyAccept
 	chain := c.AddChain(&nft.Chain{
 		Name:     "prerouting",
@@ -110,6 +149,166 @@ func (a *Actuator) build(c *nft.Conn) error {
 	}
 	c.AddRule(rule(unix.NFPROTO_IPV4, 12, 4, a.set4))
 	c.AddRule(rule(unix.NFPROTO_IPV6, 8, 16, a.set6))
+	c.AddRule(rule(unix.NFPROTO_IPV4, 12, 4, a.feed4))
+	c.AddRule(rule(unix.NFPROTO_IPV6, 8, 16, a.feed6))
+	return nil
+}
+
+// feedElements encodes the union of every feed as interval elements: each
+// merged range [from, to] is a start element and an end element at to+1.
+func (a *Actuator) feedElements() (v4, v6 []nft.SetElement) {
+	var b netipx.IPSetBuilder
+	for _, ps := range a.feeds {
+		for _, p := range ps {
+			b.AddPrefix(p)
+		}
+	}
+	set, _ := b.IPSet()
+	for _, r := range set.Ranges() {
+		els := []nft.SetElement{{Key: r.From().AsSlice()}}
+		if next := r.To().Next(); next.IsValid() && next.Is4() == r.To().Is4() {
+			els = append(els, nft.SetElement{Key: next.AsSlice(), IntervalEnd: true})
+		}
+		if r.From().Is4() {
+			v4 = append(v4, els...)
+		} else {
+			v6 = append(v6, els...)
+		}
+	}
+	return v4, v6
+}
+
+// queueFeeds replaces both feed sets' contents on c (does not flush) and
+// returns how many elements each set must hold afterwards.
+func (a *Actuator) queueFeeds(c *nft.Conn) (n4, n6 int, err error) {
+	c.FlushSet(a.feed4)
+	c.FlushSet(a.feed6)
+	v4, v6 := a.feedElements()
+	if err := addChunked(c, a.feed4, v4); err != nil {
+		return 0, 0, err
+	}
+	return len(v4), len(v6), addChunked(c, a.feed6, v6)
+}
+
+// verifyFeeds reads both feed sets back after a flush: a batch the kernel
+// dropped without an error must not be reported as applied.
+func (a *Actuator) verifyFeeds(c *nft.Conn, n4, n6 int) error {
+	for _, x := range []struct {
+		set  *nft.Set
+		want int
+	}{{a.feed4, n4}, {a.feed6, n6}} {
+		got, err := c.GetSetElements(x.set)
+		if err != nil {
+			return fmt.Errorf("read back %s: %w", x.set.Name, err)
+		}
+		if len(got) != x.want {
+			return fmt.Errorf("%s holds %d elements after the swap, want %d", x.set.Name, len(got), x.want)
+		}
+	}
+	return nil
+}
+
+// swapFeeds replaces the feed sets with the current union and checks it.
+func (a *Actuator) swapFeeds(c *nft.Conn) error {
+	n4, n6, err := a.queueFeeds(c)
+	if err != nil {
+		return err
+	}
+	if err := c.Flush(); err != nil {
+		return err
+	}
+	return a.verifyFeeds(c, n4, n6)
+}
+
+// elementChunk bounds the elements per netlink message. One message with tens
+// of thousands of elements is dropped without an error; several messages in
+// the same batch still commit atomically. An interval's start and end stay in
+// the same message (the chunk size is even and elements come in pairs, or a
+// lone final start).
+const elementChunk = 1024
+
+func addChunked(c *nft.Conn, set *nft.Set, els []nft.SetElement) error {
+	for len(els) > 0 {
+		n := min(elementChunk, len(els))
+		if n < len(els) && els[n-1].IntervalEnd == false {
+			n-- // keep a start with its end
+		}
+		if err := c.SetAddElements(set, els[:n]); err != nil {
+			return err
+		}
+		els = els[n:]
+	}
+	return nil
+}
+
+// hasFeedSets reports whether an existing table already has the feed sets
+// (a table made by an older warden has not; Reconcile rebuilds it).
+func (a *Actuator) hasFeedSets(c *nft.Conn) bool {
+	_, err := c.GetSetByName(a.table, a.feed4.Name)
+	return err == nil
+}
+
+func parsePrefixes(ss []string) ([]netip.Prefix, error) {
+	out := make([]netip.Prefix, 0, len(ss))
+	for _, s := range ss {
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p.Masked())
+	}
+	return out, nil
+}
+
+func (a *Actuator) applySet(act model.Action) (model.Receipt, error) {
+	if act.Set == nil {
+		return model.Receipt{}, errors.New("block_set without prefixes")
+	}
+	ps, err := parsePrefixes(act.Set.Prefixes)
+	if err != nil {
+		return model.Receipt{}, err
+	}
+	c, err := dial()
+	if err != nil {
+		return model.Receipt{}, err
+	}
+	defer c.CloseLasting()
+	if err := a.ensure(c); err != nil {
+		return model.Receipt{}, err
+	}
+	if !a.hasFeedSets(c) {
+		return model.Receipt{}, errors.New("nftables table predates feed sets; it is rebuilt on the next reconcile")
+	}
+	prev, had := a.feeds[act.Target]
+	a.feeds[act.Target] = ps
+	if err := a.swapFeeds(c); err != nil {
+		if had {
+			a.feeds[act.Target] = prev
+		} else {
+			delete(a.feeds, act.Target)
+		}
+		a.ready = false
+		return model.Receipt{}, fmt.Errorf("nftables feed set: %w", err)
+	}
+	now := a.clock.Now()
+	return model.Receipt{ActionID: act.ID, Kind: act.Kind, Target: act.Target, Applied: now, Expires: now.Add(act.TTL)}, nil
+}
+
+func (a *Actuator) revertSet(r model.Receipt) error {
+	if _, ok := a.feeds[r.Target]; !ok {
+		return nil
+	}
+	c, err := dial()
+	if err != nil {
+		return err
+	}
+	defer c.CloseLasting()
+	prev := a.feeds[r.Target]
+	delete(a.feeds, r.Target)
+	if err := a.swapFeeds(c); err != nil {
+		a.feeds[r.Target] = prev
+		return fmt.Errorf("nftables feed set: %w", err)
+	}
 	return nil
 }
 
@@ -151,7 +350,10 @@ func (a *Actuator) element(target string, ttl time.Duration) (*nft.Set, nft.SetE
 func (a *Actuator) Apply(_ context.Context, act model.Action) (model.Receipt, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	c, err := nft.New()
+	if act.Kind == model.ActBlockSet {
+		return a.applySet(act)
+	}
+	c, err := dial()
 	if err != nil {
 		return model.Receipt{}, err
 	}
@@ -180,7 +382,10 @@ func (a *Actuator) Apply(_ context.Context, act model.Action) (model.Receipt, er
 func (a *Actuator) Revert(_ context.Context, r model.Receipt) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	c, err := nft.New()
+	if r.Kind == model.ActBlockSet {
+		return a.revertSet(r)
+	}
+	c, err := dial()
 	if err != nil {
 		return err
 	}
@@ -203,7 +408,7 @@ func (a *Actuator) Revert(_ context.Context, r model.Receipt) error {
 func (a *Actuator) Reconcile(_ context.Context, active []model.Receipt) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	c, err := nft.New()
+	c, err := dial()
 	if err != nil {
 		return err
 	}
@@ -220,9 +425,18 @@ func (a *Actuator) Reconcile(_ context.Context, active []model.Receipt) error {
 	}
 	now := a.clock.Now()
 	var v4, v6 []nft.SetElement
+	a.feeds = map[string][]netip.Prefix{}
 	for _, r := range active {
 		ttl := r.Expires.Sub(now).Truncate(time.Second)
 		if ttl <= 0 {
+			continue
+		}
+		if r.Kind == model.ActBlockSet {
+			if r.Set != nil {
+				if ps, err := parsePrefixes(r.Set.Prefixes); err == nil {
+					a.feeds[r.Target] = ps
+				}
+			}
 			continue
 		}
 		set, el, err := a.element(r.Target, ttl)
@@ -245,7 +459,14 @@ func (a *Actuator) Reconcile(_ context.Context, active []model.Receipt) error {
 			return err
 		}
 	}
+	n4, n6, err := a.queueFeeds(c)
+	if err != nil {
+		return err
+	}
 	if err := c.Flush(); err != nil {
+		return fmt.Errorf("nftables reconcile: %w", err)
+	}
+	if err := a.verifyFeeds(c, n4, n6); err != nil {
 		return fmt.Errorf("nftables reconcile: %w", err)
 	}
 	a.ready = true

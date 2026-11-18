@@ -93,6 +93,54 @@ export interface Bus {
 }
 
 //////////
+// source: feeds.go
+
+/**
+ * Feed modes.
+ */
+export const FeedMonitor = "monitor";
+/**
+ * Feed modes.
+ */
+export const FeedEnforce = "enforce";
+/**
+ * FeedSource is implemented by enrichers that own IP lists (enricher.iplist).
+ */
+export type FeedSource = any;
+/**
+ * BenignRanges is implemented by enrichers that know benign networks
+ * (enricher.warninglist); feed sets leave them out.
+ */
+export type BenignRanges = any;
+/**
+ * FeedStatus is what the dashboard and `warden ctl feeds` show per feed.
+ */
+export interface FeedStatus {
+  name: string;
+  url: string;
+  mode: 'monitor' | 'enforce';
+  problem?: string;
+  updated: string /* RFC3339 */; // when the list was last downloaded
+  listed: number /* int */; // prefixes in the list
+  blocked: number /* int */; // prefixes left after never_touch and benign ranges
+  cut: number /* int */; // list prefixes that overlapped never_touch or benign ranges
+  set_hash: string; // hash of the prefixes to block
+  /**
+   * In monitor mode: stored events and distinct sources of the last 24h
+   * the set would have dropped.
+   */
+  would_drop: number /* int */;
+  would_drop_sources: number /* int */;
+  /**
+   * The block_set in place, if any.
+   */
+  action_id?: string;
+  status?: string;
+  expires?: string /* RFC3339 */;
+  checked: string /* RFC3339 */;
+}
+
+//////////
 // source: health.go
 
 /**

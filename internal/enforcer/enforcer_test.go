@@ -111,3 +111,59 @@ func TestSetLimits(t *testing.T) {
 		t.Fatal("loopback must stay protected after reload")
 	}
 }
+
+func feedAction(name string, prefixes ...string) model.Action {
+	return model.Action{ID: "f-" + name, Kind: model.ActBlockSet, Target: name, TTL: time.Hour,
+		Set: &model.SetSpec{Hash: "h", Count: len(prefixes), Prefixes: prefixes}}
+}
+
+// TestBlockSet: the enforcer re-checks feed sets on its own: never_touch by
+// overlap (a set that would be cut again is refused), canonical prefixes, its
+// own caps, and it removes a set whose time is up even without the daemon.
+func TestBlockSet(t *testing.T) {
+	ctx := context.Background()
+	act := dryrun.New()
+	clk := clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	_ = act.Provision(ctx, module.Deps{Clock: clk, Log: slog.Default()}, module.EmptyConfig{})
+	l, _ := NewLocal([]module.Actuator{act}, []netip.Prefix{netip.MustParsePrefix("198.51.100.128/25")}, 0, clk, slog.Default())
+	l.SetFeedCaps(FeedCaps{MaxSets: 2, MaxPrefixesPerSet: 3, MaxPrefixes: 4})
+
+	for name, a := range map[string]model.Action{
+		"overlaps never_touch": feedAction("drop", "198.51.100.0/24"),
+		"overlaps loopback":    feedAction("drop", "127.0.0.0/7"),
+		"not canonical":        feedAction("drop", "203.0.113.5/24"),
+		"wrong count":          {Kind: model.ActBlockSet, Target: "drop", TTL: time.Hour, Set: &model.SetSpec{Count: 9, Prefixes: []string{"203.0.113.0/24"}}},
+		"no prefixes":          {Kind: model.ActBlockSet, Target: "drop", TTL: time.Hour},
+		"bad name":             feedAction("Drop List", "203.0.113.0/24"),
+		"over per-set cap":     feedAction("drop", "203.0.113.0/26", "203.0.113.64/26", "203.0.113.128/26", "203.0.113.192/26"),
+		"no ttl":               {Kind: model.ActBlockSet, Target: "drop", Set: &model.SetSpec{Count: 1, Prefixes: []string{"203.0.113.0/24"}}},
+	} {
+		if _, err := l.Apply(ctx, a); !errors.Is(err, ErrRefused) {
+			t.Errorf("%s: want refused, got %v", name, err)
+		}
+	}
+	// The daemon's split result is accepted.
+	if _, err := l.Apply(ctx, feedAction("drop", "198.51.100.0/25", "203.0.113.0/24")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Apply(ctx, feedAction("feodo", "192.0.2.1/32", "192.0.2.3/32")); err != nil {
+		t.Fatal(err)
+	}
+	// Total cap (2 + 2 = 4) and set count (2) are reached.
+	if _, err := l.Apply(ctx, feedAction("third", "192.0.2.9/32")); !errors.Is(err, ErrRefused) {
+		t.Fatal("max_sets not enforced")
+	}
+	if _, err := l.Apply(ctx, feedAction("feodo", "192.0.2.1/32", "192.0.2.3/32", "192.0.2.5/32")); !errors.Is(err, ErrRefused) {
+		t.Fatal("max_prefixes not enforced")
+	}
+	// Replacing a set with a smaller one fits.
+	if _, err := l.Apply(ctx, feedAction("feodo", "192.0.2.1/32")); err != nil {
+		t.Fatal(err)
+	}
+	// Time is up: Run's expiry removes both sets without the daemon.
+	clk.Advance(2 * time.Hour)
+	l.expireSets(ctx)
+	if len(act.Active()) != 0 || len(l.sets) != 0 {
+		t.Fatalf("expired sets remain: %v", act.Active())
+	}
+}

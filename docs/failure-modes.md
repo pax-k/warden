@@ -17,6 +17,8 @@ component as ok, warn, fail or off.
 | **Analyst calls fail** (API down, refusal, timeout) | The incident stays unassessed; the next qualifying signal tries again. | `analyst.timeout` | `warden_analyst_calls_total{ok="false"}` | `analyst: warn` with the error until a call succeeds |
 | **Analyst evidence unchanged** | Not a failure: the incident isn't sent again. | (none) | `warden_analyst_skipped_unchanged_total` | (none) |
 | **Notifier fails** (webhook down) | Retried with backoff (`notifier.webhook` retries), then logged; reports are queued in memory and dropped when the queue is full. | per notifier | (logged) | (none) |
+| **A feed set is refused by the enforcer** (prefixes overlap its never_touch, caps exceeded) | The `block_set` is marked `failed` with the reason; the feed shows the problem in `warden ctl feeds` and on the Rules page; the previous version (if any) stays in place until it expires. | `enforcer.feeds` caps in the enforcer's config | `warden_actions_total{kind="block_set",status="failed"}` | (none) |
+| **A feed stops updating** (download fails, list older than `max_age`) | The set in place is not renewed and expires after three refresh intervals; the enforcer removes it on its own even if the daemon is down. | list `refresh`, `max_age` | (logged) | (none) |
 | **GeoIP databases missing or broken** | Enrichment and the dashboard map stay off until the files exist; a broken update keeps the previous database. | (none) | (logged) | (none) |
 
 Alerts go to the configured notifiers at most once per 15 minutes per kind.

@@ -131,6 +131,16 @@ func (e *Enricher) Benign(addr netip.Addr) []string {
 	return hits
 }
 
+// BenignPrefixes returns every range of the lists in use; feed sets (ADR 0007)
+// leave them out.
+func (e *Enricher) BenignPrefixes() []netip.Prefix {
+	var out []netip.Prefix
+	for _, s := range e.sets {
+		out = append(out, s.ips.Prefixes()...)
+	}
+	return out
+}
+
 // Enrich implements module.Enricher.
 func (e *Enricher) Enrich(ev *model.Event) {
 	if !ev.SrcIP.IsValid() {
