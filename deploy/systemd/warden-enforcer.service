@@ -1,0 +1,40 @@
+[Unit]
+Description=warden enforcer (privileged executor, no network)
+Documentation=https://github.com/pax-k/warden
+Before=warden.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/warden enforcer --config /etc/warden/warden.yaml
+Restart=always
+RestartSec=2
+RuntimeDirectory=warden
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+
+# Root, but only with CAP_NET_ADMIN and no network access besides netlink + unix sockets.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_CHOWN
+AmbientCapabilities=
+NoNewPrivileges=yes
+PrivateNetwork=no
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+ReadWritePaths=/run/warden
+
+[Install]
+WantedBy=multi-user.target

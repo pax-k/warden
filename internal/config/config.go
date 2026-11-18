@@ -131,7 +131,7 @@ func (c *Config) applyDefaults() {
 		c.DataDir = "/var/lib/warden"
 	}
 	if c.CtlSocket == "" {
-		c.CtlSocket = "/run/warden/ctl.sock"
+		c.CtlSocket = "/run/wardend/ctl.sock"
 	}
 	if c.LogLevel == "" {
 		c.LogLevel = "info"

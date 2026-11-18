@@ -1,0 +1,44 @@
+[Unit]
+Description=warden daemon (log detection, audits, reporting)
+Documentation=https://github.com/pax-k/warden
+After=network-online.target warden-enforcer.service
+Wants=network-online.target warden-enforcer.service
+
+[Service]
+Type=simple
+User=warden
+Group=warden
+# adm: read /var/log/auth.log; systemd-journal: read the journal
+SupplementaryGroups=adm systemd-journal
+ExecStart=/usr/local/bin/warden daemon --config /etc/warden/warden.yaml
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=2
+EnvironmentFile=-/etc/warden/warden.env
+StateDirectory=warden
+StateDirectoryMode=0750
+RuntimeDirectory=wardend
+RuntimeDirectoryMode=0750
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+ReadWritePaths=/var/lib/warden /run/wardend
+
+[Install]
+WantedBy=multi-user.target

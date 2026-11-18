@@ -10,12 +10,39 @@ deterministic policy engine decides; a tiny privileged enforcer executes.
 ## Quickstart (replay, works on macOS too)
 
 ```bash
-make build
-./bin/warden replay testdata/auth.log --config deploy/warden.example.yaml
+make replay
+# or: ./bin/warden replay -c testdata/replay.yaml testdata/auth.log testdata/access.log:nginx
 ```
 
-Replay feeds a log file through the full pipeline with a simulated clock and the
-dry-run actuator, then prints incidents and policy decisions.
+Replay feeds log files through the full pipeline with a simulated clock and the
+dry-run actuator, then prints incidents and policy decisions:
+
+```
+INCIDENTS
+  2026-11-18 10:00:10  high      src_ip:198.51.100.23         rules=ssh-bruteforce
+  2026-11-18 10:02:08  high      src_ip:10.0.0.5              rules=ssh-bruteforce
+  …
+DECISIONS
+  2026-11-18 10:00:10  applied  block_ip 198.51.100.23    ttl=1h0m0s   by=rule:ssh-bruteforce  (rule 0)
+  2026-11-18 10:02:08  denied   block_ip 10.0.0.5         ttl=0s       by=rule:ssh-bruteforce  (target is in never_touch)
+  2026-11-18 12:30:09  applied  block_ip 198.51.100.23    ttl=24h0m0s  by=rule:ssh-bruteforce  (rule 0)
+```
+
+Other useful commands: `warden audit -c deploy/warden.example.yaml` (one-off host
+audit), `warden modules`, `warden check`.
+
+## Development
+
+```bash
+make test     # unit + end-to-end replay tests (macOS or Linux)
+make vet      # vets for the host and for linux
+make itest    # nftables integration tests in a privileged Linux container
+make cross    # static linux/amd64 + linux/arm64 binaries
+```
+
+Layout: `pkg/model` + `pkg/module` are the stable plugin API; `internal/*` is the
+core (engine, policy, correlate, store, enforcer, ctl, replay); `modules/*` are
+plugins registered at compile time (`cmd/warden/modules.go`).
 
 ## Running on a server
 
@@ -25,7 +52,7 @@ sudo ./bin/warden enforcer --config /etc/warden/warden.yaml   # root, no network
 ./bin/warden ctl status
 ```
 
-See `deploy/systemd/` for hardened units and `docs/install.md`.
+See [docs/install.md](docs/install.md) and the hardened units in `deploy/systemd/`.
 
 ## Safety notes
 

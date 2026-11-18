@@ -1,0 +1,9 @@
+# Linux integration tests (nftables needs a real kernel netlink API).
+# Run with: make itest   (uses --privileged so the container can manage its own netns firewall)
+FROM golang:1.27-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends nftables && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+CMD ["go", "test", "-tags", "itest", "-count=1", "-v", "./modules/actuator/nftables/..."]
