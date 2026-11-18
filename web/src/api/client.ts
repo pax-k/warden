@@ -1,6 +1,7 @@
 import type {
   Action,
   ActionRow,
+  APIKey,
   AuditResult,
   BacktestSummary,
   ConfigView,
@@ -118,6 +119,10 @@ export const api = {
     get<{ summary: BacktestSummary; result?: SimResult }>(`/v1/packs/${encodeURIComponent(id)}/backtest`),
   setPackMode: (id: string, verb: "promote" | "demote") =>
     request<PackInfo>("POST", `/v1/packs/${encodeURIComponent(id)}/${verb}`),
+  keys: () => get<APIKey[]>("/v1/keys"),
+  createKey: (name: string, scopes: string[]) =>
+    request<{ key: APIKey; secret: string }>("POST", "/v1/keys", undefined, { name, scopes }),
+  revokeKey: (name: string) => request<unknown>("DELETE", `/v1/keys/${encodeURIComponent(name)}`),
   feeds: () => get<FeedStatus[]>("/v1/feeds"),
   setFeedMode: (name: string, verb: "promote" | "demote") =>
     request<FeedStatus>("POST", `/v1/feeds/${encodeURIComponent(name)}/${verb}`),

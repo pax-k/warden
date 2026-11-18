@@ -398,6 +398,53 @@ Mark it with `block_set: true`:
 
 Global `policy.mode: dryrun` records promoted feeds as dry-run too.
 
+## Integrations: SOAR, EDR and SIEM with scoped keys
+
+Other systems talk to warden on their own listener with **integration keys**,
+never with the dashboard token ([ADR 0008](adr/0008-deployment-model-and-integrations.md)):
+
+```yaml
+integrations:
+  listen: 127.0.0.1:8085          # off when empty; off loopback it needs:
+  # tls_cert: /etc/warden/tls/cert.pem
+  # tls_key:  /etc/warden/tls/key.pem
+```
+
+Create a key per system with only the scopes it needs. The secret is printed
+once; warden stores only its hash. Revoking takes effect at once, and a name is
+never reused:
+
+```bash
+warden ctl keys create soar-playbooks --scope proposals:write
+warden ctl keys create crowdstrike    --scope findings:write
+warden ctl keys                       # scopes, uses, last use
+warden ctl keys revoke soar-playbooks
+```
+
+The dashboard's System page does the same.
+
+| Scope | Allows | Endpoint |
+|---|---|---|
+| `proposals:write` | a SOAR or script proposes `block_ip` | `POST /v1/proposals` `{"kind":"block_ip","target":"198.51.100.7","ttl":"24h","reason":"…"}` |
+| `findings:write` | an EDR or SIEM reports an alert; it becomes an event of kind `integration.finding` (fields `title`, `severity`, `host`, `ref`, `src_ip`, `user`) that rules can match and the analyst sees, never a verdict on its own | `POST /v1/findings` `{"title":"…","severity":"high","src_ip":"…"}` |
+| `decisions:read` | proxy bouncers read the bans in force (v0.3, X1) | `GET /v1/decisions/stream` |
+
+Send the key as `X-Api-Key: wk_…` or `Authorization: Bearer wk_…`. Each key
+is rate limited, every use is recorded and logged, and **no key can approve,
+unban, allowlist, change config or touch rules**.
+
+A SOAR proposal (`soar:<key>`) goes through policy like any other
+(never_touch, TTL caps, the rate limit) and **waits for approval** unless a
+policy rule names it. A catch-all rule or the default never makes it
+automatic:
+
+```yaml
+policy:
+  rules:
+    - match: { kind: block_ip, by: "soar:soar-playbooks", max_ttl: 24h }
+      decide: auto
+```
+
 ## Rule packs
 
 New detection can ship as a file instead of a release. A rule pack is one

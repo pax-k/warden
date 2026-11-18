@@ -48,6 +48,7 @@ export type {
 } from "./gen/model";
 export type {
   ActionRow,
+  APIKey,
   Bucket,
   Conversation,
   RuleDraft,

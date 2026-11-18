@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -124,6 +125,29 @@ func eventQuery(r *http.Request, now time.Time, defSince time.Duration) (module.
 
 func registerExtra(mux *http.ServeMux, e *core.Engine) {
 	st := e.Store()
+
+	// Integration keys (ADR 0008): created, listed and revoked by the
+	// operator only. The secret is returned once, at creation.
+	mux.HandleFunc("GET /v1/keys", func(w http.ResponseWriter, r *http.Request) {
+		v, err := e.ListKeys(r.Context())
+		writeJSON(w, emptyIfNil(v), err)
+	})
+	mux.HandleFunc("POST /v1/keys", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Name   string   `json:"name"`
+			Scopes []string `json:"scopes"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil {
+			badRequest(w, err)
+			return
+		}
+		secret, k, err := e.CreateKey(r.Context(), in.Name, in.Scopes)
+		writeJSON(w, map[string]any{"key": k, "secret": secret, "note": "shown once: store it now"}, err)
+	})
+	mux.HandleFunc("DELETE /v1/keys/{name}", func(w http.ResponseWriter, r *http.Request) {
+		err := e.RevokeKey(r.Context(), r.PathValue("name"))
+		writeJSON(w, map[string]string{"revoked": r.PathValue("name")}, err)
+	})
 
 	// Feed sets (ADR 0007). Promotion is an operator action; the chat agent
 	// has no tool for it.

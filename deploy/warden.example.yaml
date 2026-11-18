@@ -192,6 +192,12 @@ chat:
     effort: medium
     api_key_env: ANTHROPIC_API_KEY
 
+# API for other systems with scoped integration keys (`warden ctl keys create`):
+# SOAR proposals, EDR / SIEM findings, proxy bouncers. Off when empty; a
+# non-loopback address needs tls_cert and tls_key.
+# integrations:
+#   listen: 127.0.0.1:8085
+
 # Reverse proxies or CDN edges in front of this host: CIDRs, or provider names
 # from enricher.cdncheck ("waf:cloudflare", "cdn:fastly"). Today this only
 # acknowledges the "behind a CDN" health warning; from v0.7 (R9) warden will

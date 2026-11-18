@@ -105,6 +105,7 @@ type Engine struct {
 	alerted     map[string]time.Time
 	healthMu    sync.Mutex
 	healthFns   map[string]func() HealthItem
+	inject      injector // integration findings into the raw queue
 	feedsMu     sync.Mutex
 	feeds       map[string]FeedStatus
 	feedSyncMu  sync.Mutex // one feed sync at a time
@@ -263,6 +264,21 @@ func (e *Engine) Run(ctx context.Context) error {
 			return err
 		})
 	}
+	if !e.replay {
+		// Integrations (findings:write) feed the same queue as a source that
+		// lives until shutdown.
+		srcWG.Add(1)
+		e.inject.mu.Lock()
+		e.inject.emit, e.inject.closed = e.emitter(gctx, NamedSource{Name: "integrations", Tag: integrationTag}, raw), false
+		e.inject.mu.Unlock()
+		go func() {
+			<-gctx.Done()
+			e.inject.mu.Lock()
+			e.inject.closed = true
+			e.inject.mu.Unlock()
+			srcWG.Done()
+		}()
+	}
 	go func() { srcWG.Wait(); close(raw) }()
 
 	repCtx, repCancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -345,7 +361,15 @@ func (e *Engine) emitter(ctx context.Context, s NamedSource, raw chan<- model.Ra
 
 // process is the hot path. It runs on a single goroutine.
 func (e *Engine) process(ctx context.Context, r model.RawRecord) {
-	evs, _, perrs := e.pipe.Parse(&r)
+	var evs []model.Event
+	var perrs int
+	if r.Tag == integrationTag {
+		if ev, ok := integrationEvent(r, e.clock.Now()); ok {
+			evs = []model.Event{ev}
+		}
+	} else {
+		evs, _, perrs = e.pipe.Parse(&r)
+	}
 	if perrs > 0 {
 		e.Metrics.Add("warden_parse_errors_total", uint64(perrs))
 	}

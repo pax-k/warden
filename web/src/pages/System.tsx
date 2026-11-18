@@ -1,5 +1,6 @@
 import { useConfig, useHealth, useStatus } from "../api/queries";
 import type { ModuleView, PolicyRule } from "../api/types";
+import { KeysPanel } from "../components/Keys";
 import { cn, ErrorNote, Field, PageHeader, Panel, Spinner, TimeAgo } from "../components/kit";
 import { compactNumber, formatDuration } from "../lib/format";
 
@@ -187,6 +188,8 @@ export function System() {
             </Field>
           </dl>
         </Panel>
+
+        <KeysPanel />
 
         <Panel title="Counters" bodyClassName="max-h-96 overflow-auto">
           <table className="w-full">

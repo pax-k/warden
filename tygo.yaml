@@ -26,7 +26,7 @@ packages:
 
   - path: github.com/pax-k/warden/internal/store
     output_path: web/src/api/gen/store.ts
-    include_files: [store.go, store_web.go, store_chat.go, store_drafts.go, store_watches.go, store_rules.go]
+    include_files: [store.go, store_web.go, store_chat.go, store_drafts.go, store_watches.go, store_rules.go, store_keys.go]
     frontmatter: |
       import type { Result as SimResult } from "./drafts";
       import type { Action, Receipt, Severity } from "./model";
@@ -67,6 +67,9 @@ packages:
   - path: github.com/pax-k/warden/internal/evidence
     output_path: web/src/api/gen/evidence.ts
     include_files: [evidence.go]
+    frontmatter: |
+      import type { CVEFact } from "./model";
     type_mappings:
       <<: *common
+      model.CVEFact: CVEFact
       time.Hour: "3_600_000_000_000 /* time.Hour, ns */"

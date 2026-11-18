@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Integrations
+- Scoped integration keys (ADR 0008): `warden ctl keys create NAME --scope
+  …`, list, revoke; also on the dashboard's System page. Stored hashed, rate
+  limited, every use recorded; separate from the dashboard token, and no key
+  can approve, unban, allowlist or change config or rules.
+- Integrations listener (`integrations.listen`, loopback or TLS):
+  `POST /v1/proposals` (`proposals:write`) for SOAR `block_ip` proposals,
+  attributed to `soar:<key>`, which wait for approval unless a policy rule
+  names them; `POST /v1/findings` (`findings:write`) turns EDR / SIEM alerts
+  into `integration.finding` events for correlation.
+
 ### Threat intel
 - Keyed reputation lists `threatfox` (abuse.ch ThreatFox API, IP IOCs of the
   last day) and `abuseipdb` (AbuseIPDB blacklist, confidence >= 90), off by
