@@ -6,6 +6,8 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"os/exec"
 	"strconv"
 	"time"
@@ -74,7 +76,18 @@ type entry struct {
 	Ident    field `json:"SYSLOG_IDENTIFIER"`
 	Unit     field `json:"_SYSTEMD_UNIT"`
 	PID      field `json:"_PID"`
+	// Trusted fields: journald sets these itself, the logging process
+	// cannot. SYSLOG_IDENTIFIER is whatever the client says
+	// (`logger -t sshd ...`), so parsers that must know who wrote a line
+	// check these instead.
+	Comm field `json:"_COMM"`
+	UID  field `json:"_UID"`
+	Exe  field `json:"_EXE"`
 }
+
+// maxEntry bounds one journal entry (a JSON line). Larger entries are
+// skipped and counted; reading continues with the next one.
+const maxEntry = 1 << 20
 
 func (s *Source) Run(ctx context.Context, emit func(model.RawRecord) bool) error {
 	backoff := time.Second
@@ -89,6 +102,7 @@ func (s *Source) Run(ctx context.Context, emit func(model.RawRecord) bool) error
 			return nil
 		}
 		s.deps.Log.Warn("journalctl exited; restarting", "err", err, "backoff", backoff)
+		s.deps.Add(`warden_source_restarts_total{source="`+s.deps.Name+`"}`, 1)
 		if time.Since(start) > time.Minute {
 			backoff = time.Second
 		}
@@ -111,13 +125,12 @@ func (s *Source) follow(ctx context.Context, cursor string, emit func(model.RawR
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	sc := bufio.NewScanner(out)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	last, lastSave := "", time.Now()
-	for sc.Scan() {
+	readErr := readEntries(out, func(line []byte) {
 		var e entry
-		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
-			continue
+		if err := json.Unmarshal(line, &e); err != nil {
+			s.deps.Add(`warden_source_lines_skipped_total{source="`+s.deps.Name+`",reason="bad_json"}`, 1)
+			return
 		}
 		var t time.Time
 		if us, err := strconv.ParseInt(e.Realtime.s, 10, 64); err == nil {
@@ -126,16 +139,68 @@ func (s *Source) follow(ctx context.Context, cursor string, emit func(model.RawR
 		emit(model.RawRecord{
 			Time: t,
 			Line: e.Message.s,
-			Meta: map[string]string{"ident": e.Ident.s, "unit": e.Unit.s, "pid": e.PID.s},
+			Meta: map[string]string{"ident": e.Ident.s, "unit": e.Unit.s, "pid": e.PID.s,
+				"comm": e.Comm.s, "uid": e.UID.s, "exe": e.Exe.s},
 		})
 		last = e.Cursor.s
 		if s.deps.State != nil && last != "" && time.Since(lastSave) > 2*time.Second {
 			_ = s.deps.State.SetState(ctx, s.key, last)
 			lastSave = time.Now()
 		}
-	}
+	}, func() {
+		s.deps.Add(`warden_source_lines_skipped_total{source="`+s.deps.Name+`",reason="too_long"}`, 1)
+	})
 	if s.deps.State != nil && last != "" {
 		_ = s.deps.State.SetState(context.WithoutCancel(ctx), s.key, last)
 	}
-	return cmd.Wait()
+	// Stop journalctl before waiting: if reading stopped early, it may be
+	// blocked writing to a pipe nobody reads, and Wait would never return.
+	_ = cmd.Process.Kill()
+	waitErr := cmd.Wait()
+	if readErr != nil {
+		return readErr
+	}
+	return waitErr
+}
+
+// readEntries calls line for each newline-terminated entry in r, and
+// tooLong for each entry over maxEntry, which is skipped without being held
+// in memory. It returns at EOF (nil) or on a read error.
+func readEntries(r io.Reader, line func([]byte), tooLong func()) error {
+	br := bufio.NewReaderSize(r, 64<<10)
+	var buf []byte
+	skipping := false
+	for {
+		chunk, err := br.ReadSlice('\n')
+		switch {
+		case errors.Is(err, bufio.ErrBufferFull):
+			if !skipping && len(buf)+len(chunk) > maxEntry {
+				skipping, buf = true, buf[:0]
+				tooLong()
+			}
+			if !skipping {
+				buf = append(buf, chunk...)
+			}
+			continue
+		case err != nil:
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+		if skipping {
+			skipping = false
+			continue
+		}
+		if len(buf) > 0 {
+			buf = append(buf, chunk...)
+			chunk = buf
+		}
+		if len(chunk) > maxEntry {
+			tooLong()
+		} else {
+			line(chunk)
+		}
+		buf = buf[:0]
+	}
 }

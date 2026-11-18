@@ -105,7 +105,9 @@ type Engine struct {
 	alerted     map[string]time.Time
 	healthMu    sync.Mutex
 	healthFns   map[string]func() HealthItem
-	inject      injector // integration findings into the raw queue
+	// stoppedSources: source name -> when its Run returned before shutdown.
+	stoppedSources sync.Map
+	inject         injector // integration findings into the raw queue
 	exporters   []*namedExporter
 	feedsMu     sync.Mutex
 	feeds       map[string]FeedStatus
@@ -167,7 +169,7 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		e.clock = clock.Real{}
 	}
 	e.started = time.Now()
-	deps := module.Deps{Log: log, Clock: e.clock, Host: cfg.Host, State: opt.Store}
+	deps := module.Deps{Log: log, Clock: e.clock, Host: cfg.Host, State: opt.Store, Count: e.Metrics.Add}
 
 	var errs []error
 	if opt.Sources != nil {
@@ -265,11 +267,22 @@ func (e *Engine) Run(ctx context.Context) error {
 	var srcWG sync.WaitGroup
 	for _, s := range e.sources {
 		srcWG.Add(1)
+		if !e.replay {
+			e.Metrics.Gauge(`warden_source_up{source="`+s.Name+`"}`, func() float64 {
+				if _, down := e.stoppedSources.Load(s.Name); down {
+					return 0
+				}
+				return 1
+			})
+		}
 		g.Go(func() error {
 			defer srcWG.Done()
 			emit := e.emitter(gctx, s, raw)
 			err := s.Src.Run(gctx, emit)
-			if err != nil && !e.replay {
+			if gctx.Err() == nil && !e.replay {
+				// A source that returns before shutdown is down for good: say
+				// so on /metrics and in health, not only in the log.
+				e.stoppedSources.Store(s.Name, e.clock.Now())
 				e.log.Error("source stopped", "source", s.Name, "err", err)
 				return nil // keep the rest of the defender running
 			}

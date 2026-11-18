@@ -51,7 +51,7 @@ func (e *Engine) RegisterHealth(component string, fn func() HealthItem) {
 
 // Health reports every component's state.
 func (e *Engine) Health() Health {
-	items := []HealthItem{e.enforcerHealth(), e.eventsHealth(), e.analystHealth()}
+	items := []HealthItem{e.enforcerHealth(), e.eventsHealth(), e.analystHealth(), e.sourcesHealth()}
 	e.healthMu.Lock()
 	names := make([]string, 0, len(e.healthFns))
 	for n := range e.healthFns {
@@ -71,6 +71,27 @@ func (e *Engine) Health() Health {
 		}
 	}
 	return h
+}
+
+// sourcesHealth warns when a log source stopped while the daemon runs: its
+// logs are no longer read, so detection for them is blind.
+func (e *Engine) sourcesHealth() HealthItem {
+	it := HealthItem{Component: "sources", Status: HealthOK}
+	var names []string
+	var first time.Time
+	e.stoppedSources.Range(func(k, v any) bool {
+		names = append(names, k.(string))
+		if t := v.(time.Time); first.IsZero() || t.Before(first) {
+			first = t
+		}
+		return true
+	})
+	if len(names) > 0 {
+		sort.Strings(names)
+		it.Status, it.Since = HealthWarn, &first
+		it.Reason = "stopped: " + strings.Join(names, ", ")
+	}
+	return it
 }
 
 func (e *Engine) enforcerHealth() HealthItem {

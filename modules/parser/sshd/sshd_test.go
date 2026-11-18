@@ -62,6 +62,88 @@ func TestParse(t *testing.T) {
 	}
 }
 
+// sshd logs the client's user name verbatim, spaces included. A user name
+// that contains another "<address> port <n>" must never get that address
+// blamed: such lines are dropped and counted.
+func TestHostileUserNames(t *testing.T) {
+	var counted []string
+	p := &Parser{}
+	deps := module.Deps{
+		Clock: clock.NewFake(time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)),
+		Count: func(name string, _ uint64) { counted = append(counted, name) },
+	}
+	if err := p.Provision(context.Background(), deps, module.EmptyConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	const victim = "203.0.113.7"
+	for _, msg := range []string{
+		"Failed password for invalid user x from 203.0.113.7 port 22 from 198.51.100.9 port 5555 ssh2",
+		"Failed password for x from 203.0.113.7 port 22 from 198.51.100.9 port 5555 ssh2",
+		"Invalid user x from 203.0.113.7 port 1 from 198.51.100.9 port 5555",
+		"Connection closed by invalid user x 203.0.113.7 port 1 198.51.100.9 port 5555 [preauth]",
+		"Disconnected from invalid user x 203.0.113.7 port 1 198.51.100.9 port 5555 [preauth]",
+		"maximum authentication attempts exceeded for invalid user x from 203.0.113.7 port 1 from 198.51.100.9 port 5555 ssh2 [preauth]",
+		"Accepted publickey for x from 203.0.113.7 port 22 from 198.51.100.9 port 5555 ssh2: RSA SHA256:x",
+		// A certificate key ID is also client text.
+		"Failed publickey for root from 198.51.100.9 port 5555 ssh2: RSA-CERT SHA256:x ID y from 203.0.113.7 port 22 (serial 1) CA RSA SHA256:z",
+		"Failed password for [preauth] x 2001:db8::7 port 22 from 198.51.100.9 port 5555 ssh2",
+	} {
+		evs, err := p.Parse(&model.RawRecord{Line: msg, Meta: map[string]string{"ident": "sshd"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range evs {
+			if e.SrcIP.String() == victim || e.SrcIP.String() == "2001:db8::7" {
+				t.Errorf("%q blamed %s", msg, e.SrcIP)
+			}
+		}
+		if len(evs) != 0 {
+			t.Errorf("%q: ambiguous line produced %d events", msg, len(evs))
+		}
+	}
+	if len(counted) != 9 {
+		t.Fatalf("counted %d ambiguous lines, want 9: %v", len(counted), counted)
+	}
+	// Ordinary lines with odd but harmless user names still parse, and a
+	// line with one real "<address> port <n>" names that address.
+	for msg, ip := range map[string]string{
+		"Invalid user x from 203.0.113.7 from 198.51.100.9 port 5555":             "198.51.100.9",
+		"Failed password for invalid user from from 198.51.100.9 port 5555 ssh2": "198.51.100.9",
+		"Invalid user port 22 from 198.51.100.9 port 5555":                         "198.51.100.9",
+		"Failed password for invalid user a b c from 198.51.100.9 port 5555 ssh2":  "198.51.100.9",
+	} {
+		evs, _ := p.Parse(&model.RawRecord{Line: msg, Meta: map[string]string{"ident": "sshd"}})
+		if len(evs) != 1 || evs[0].SrcIP.String() != ip {
+			t.Errorf("%q: got %+v", msg, evs)
+		}
+	}
+}
+
+// journald: SYSLOG_IDENTIFIER is set by the client (`logger -t sshd`); only
+// a record whose trusted _COMM/_UID say sshd running as root counts.
+func TestJournaldTrustedFields(t *testing.T) {
+	p := &Parser{}
+	if err := p.Provision(context.Background(), module.Deps{Clock: clock.NewFake(time.Now())}, module.EmptyConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	line := "Failed password for root from 198.51.100.23 port 1 ssh2"
+	for _, tt := range []struct {
+		meta map[string]string
+		want int
+	}{
+		{map[string]string{"ident": "sshd", "comm": "sshd-session", "uid": "0"}, 1},
+		{map[string]string{"ident": "sshd", "comm": "sshd", "uid": "0"}, 1},
+		{map[string]string{"ident": "sshd", "comm": "logger", "uid": "1000"}, 0},
+		{map[string]string{"ident": "sshd", "comm": "sshd", "uid": "1000"}, 0}, // a user's own binary named sshd
+		{map[string]string{"ident": "sshd", "comm": "", "uid": ""}, 0},
+		{map[string]string{"ident": "sshd"}, 1}, // no trusted fields: older source or replay
+	} {
+		if evs, _ := p.Parse(&model.RawRecord{Line: line, Meta: tt.meta}); len(evs) != tt.want {
+			t.Errorf("%v: got %d events, want %d", tt.meta, len(evs), tt.want)
+		}
+	}
+}
+
 func TestYearRollover(t *testing.T) {
 	p := &Parser{}
 	_ = p.Provision(context.Background(), module.Deps{Clock: clock.NewFake(time.Date(2027, 1, 1, 0, 5, 0, 0, time.UTC))}, module.EmptyConfig{})
