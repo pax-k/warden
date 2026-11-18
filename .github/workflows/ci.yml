@@ -37,3 +37,10 @@ jobs:
         with: { go-version-file: go.mod }
       - run: sudo apt-get update && sudo apt-get install -y nftables
       - run: sudo -E env "PATH=$PATH" go test -tags itest -count=1 -v ./modules/actuator/nftables/... ./internal/enforcer/...
+  # Root enforcer + unprivileged daemon in a privileged container: SSH brute
+  # force -> real nftables ban -> ctl unban. deploy/docker/smoke.sh asserts each step.
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make smoke
