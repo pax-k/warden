@@ -448,8 +448,8 @@ state**. Later milestones moved up by one or two numbers (see the note at the to
 |---|---|---|
 | v0.2 More signal (released) | I1 #35, I2 #36, I3 #37 | built on R1–R3, P0a, P0b and the Enricher kind (#24–#32) |
 | **v0.3 Threat intel** (new) | I4 #42, I5 #43, I6 #45, Sigma import #46, I11 #64, I12 #65, I13 #66; keyed sources #44 and CRS corpus traffic #47 (left over from I3 and I2) | I3; I4 needs ADR 0007 |
-| v0.4 Adaptive | — | |
-| **v0.5 Files and host state** (new) | I7 #52, I8 #53, I9 #54, I14 #67; `source.falco` #55 | ADR 0006 (landed with I7 or R8, both now in v0.5); I8 needs I7 and `source.fswatch` |
+| v0.4 Adaptive | — (groundwork from the [extensibility map](extensibility-map.md#scheduling): G1 generic parsers #128, G2 intel source registry #129, G3 per-IP lookups #130, G6 pack-section registry #134) | |
+| **v0.5 Files and host state** (new) | I7 #52, I8 #53, I9 #54, I14 #67; `source.falco` #55 | ADR 0006 (landed with I7 or R8, both now in v0.5); I8 needs I7 and `source.fswatch`; I7 and I9 packs need G6 #134; I9 and `source.falco` use G1's `parser.json` |
 | v0.6 Autonomous agent | — | |
 | v0.7 eBPF | Falco / Tetragon ideas feed the design | |
 | v0.8 Hardening as code | I10 #59 | |

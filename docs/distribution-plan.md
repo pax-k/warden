@@ -78,6 +78,9 @@ writing them, widen the lab:
 - **CI:** run the guest install and smoke scripts in a systemd container for
   each distro on every release tag. They already pass there. Lima stays for
   local runs, where the hardening checks matter.
+- G10 (#133, [extensibility map](extensibility-map.md#g10-one-source-for-release-facts))
+  goes with D0: one architecture list for goreleaser, the Makefile and
+  install.sh, `WARDEN_REPO` in install.sh, and actions pinned by SHA.
 
 ## D1: Packages, signed releases, `install.sh` ✅
 

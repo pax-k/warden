@@ -335,7 +335,7 @@ incident within two heartbeats.
 | Milestone | Phases | Depends on |
 |---|---|---|
 | v0.5 Files and host state | K1 #89, K2 #90 | ADR 0006; K2 reuses I7's job and rules |
-| v0.7 eBPF | K3 #91, K4 #92 | ADR 0009; K3 implements #58's source; X4 #57 |
+| v0.7 eBPF | K3 #91, K4 #92 | ADR 0009; K3 implements #58's source; X4 #57; K4's `exec:` section registers through G6 #134; #58's `kill_proc` and egress actuators need G8 #136 ([extensibility map](extensibility-map.md#g8-action-kind-registry-and-composite-actuators)) |
 | **v0.9 Prevention** (new) | K5 #93, K6 #94, K7 #95 | K3, K4; ADR 0009 accepted |
 | v1.0 Fleet | K8 #96 | warden-hub #61, R10 #23 |
 

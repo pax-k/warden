@@ -286,11 +286,15 @@ Two things came up while checking sources:
 |---|---|---|
 | S1 | I3 (`intel.Builtin`, `plain` format) | small: three list entries, one label source, a count field |
 | S5 | — | small; do it with S2 or S3, before anything sends data |
-| S2 | S5; own-address set from I14 (or config) | medium: a new auditor, DNS client with a chosen resolver |
-| S3 | S5; P0b evidence; chat tools | medium: interface, cache table, four providers |
+| S2 | S5; own-address set from I14 (or config); G2 (#129) for list formats | medium: a new auditor, DNS client with a chosen resolver |
+| S3 | S5; P0b evidence; chat tools; G3 (#130) `intel.Lookup` | medium once G3 exists: the `ip_info` tool and remaining providers |
 | S4 | S3's interface; `auditor.listeners` | small once S3 exists |
 | S6 | S3; postfix parser (#51) | small |
 | S7 | v0.7 `source.ebpf` or I9 | small once outbound events exist |
+
+G3 in the [extensibility map](extensibility-map.md#g3-per-ip-lookup-providers)
+(v0.4, #130) builds S3's interface (asynchronous lookups, rate limit, cache)
+with its first providers, so S3 itself is the `ip_info` tool on top.
 
 Start with S1 (no key, a few hours, more signal for the existing rules), then
 S5 and S2: "your server is on a blocklist" is a finding no other part of

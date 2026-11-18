@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pax-k/warden/internal/export"
 	"github.com/pax-k/warden/pkg/module"
 )
 
@@ -67,7 +68,7 @@ func (x *Exporter) Body(batch []module.ExportRecord) ([]byte, error) {
 			"timeUnixNano":   strconv.FormatInt(r.Time.UnixNano(), 10),
 			"severityNumber": sev[0], "severityText": sev[1],
 			"body":       map[string]any{"stringValue": string(body)},
-			"attributes": []any{str("ocsf.class_uid", fmt.Sprint(r.OCSF["class_uid"])), str("ocsf.version", "1.3.0"), str("warden.record_id", r.ID)},
+			"attributes": []any{str("ocsf.class_uid", fmt.Sprint(r.OCSF["class_uid"])), str("ocsf.version", export.OCSFVersion), str("warden.record_id", r.ID)},
 		})
 	}
 	return json.Marshal(map[string]any{"resourceLogs": []any{map[string]any{

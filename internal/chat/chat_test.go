@@ -577,3 +577,35 @@ func TestCancelEndpointStopsTheStream(t *testing.T) {
 		}
 	})
 }
+
+func TestUnwiredToolsNotOffered(t *testing.T) {
+	withEngine(t, nil, func(e *core.Engine) {
+		ctx := context.Background()
+		offered := func(svc *chat.Service, p *scripted) map[string]bool {
+			conv, _ := svc.Create(ctx)
+			var evs []chat.Event
+			if err := svc.Send(ctx, conv.ID, "hi", nil, collect(&evs)); err != nil {
+				t.Fatal(err)
+			}
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			names := map[string]bool{}
+			for _, tl := range p.seen[0].Tools {
+				names[tl.Name] = true
+			}
+			return names
+		}
+		p := &scripted{turns: []module.ChatResponse{{Stop: module.ChatStopEnd, Text: "ok"}}}
+		got := offered(chat.NewWith(e, p, "test", chatCfg(), nil), p)
+		if got["draft_rule"] || got["create_watch"] || !got["query_events"] {
+			t.Fatalf("without drafts and watches: offered %v", got)
+		}
+		p = &scripted{turns: []module.ChatResponse{{Stop: module.ChatStopEnd, Text: "ok"}}}
+		svc := chat.NewWith(e, p, "test", chatCfg(), nil)
+		svc.SetDrafts(&fakeDrafts{})
+		svc.SetWatches(e)
+		if got := offered(svc, p); !got["draft_rule"] || !got["create_watch"] {
+			t.Fatalf("with drafts and watches: offered %v", got)
+		}
+	})
+}

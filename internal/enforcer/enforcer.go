@@ -73,6 +73,9 @@ func NewLocal(acts []module.Actuator, neverTouch []netip.Prefix, maxTTL time.Dur
 	l.setLimits(neverTouch, maxTTL)
 	for _, a := range acts {
 		for _, k := range a.Kinds() {
+			if !validated[k] {
+				return nil, fmt.Errorf("enforcer: an actuator handles %s, which the enforcer has no checks for", k)
+			}
 			if _, dup := l.actuators[k]; dup {
 				return nil, fmt.Errorf("enforcer: two actuators handle %s", k)
 			}
@@ -152,10 +155,10 @@ func (l *Local) validate(kind model.ActionKind, target string, ttl time.Duration
 	if _, ok := l.actuators[kind]; !ok {
 		return fmt.Errorf("%w: no actuator for %s", ErrRefused, kind)
 	}
-	if kind == model.ActBlockSet {
+	switch kind {
+	case model.ActBlockSet:
 		return l.validateSet(target, ttl, set)
-	}
-	if kind == model.ActBlockIP {
+	case model.ActBlockIP:
 		addr, err := netip.ParseAddr(target)
 		if err != nil {
 			return fmt.Errorf("%w: bad ip %q", ErrRefused, target)
@@ -166,9 +169,18 @@ func (l *Local) validate(kind model.ActionKind, target string, ttl time.Duration
 		if ttl <= 0 || ttl > l.maxTTL {
 			return fmt.Errorf("%w: ttl %s out of range (0, %s]", ErrRefused, ttl, l.maxTTL)
 		}
+		return nil
+	default:
+		// A kind without checks here is refused, never passed through: every
+		// new target kind needs its never_touch and TTL checks in the
+		// enforcer as well as the daemon.
+		return fmt.Errorf("%w: the enforcer has no checks for %s", ErrRefused, kind)
 	}
-	return nil
 }
+
+// validated are the action kinds validate checks. NewLocal refuses
+// actuators that handle any other kind.
+var validated = map[model.ActionKind]bool{model.ActBlockIP: true, model.ActBlockSet: true}
 
 func (l *Local) Apply(ctx context.Context, a model.Action) (model.Receipt, error) {
 	l.mu.Lock()

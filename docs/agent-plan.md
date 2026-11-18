@@ -177,16 +177,20 @@ drafts") on the agent page and in the pilot report (P5).
   `internal/core/analyst.go` moves onto it as the Investigate job; the
   `module.Analyst` interface stays for one release as a compatibility shim.
 - **One tool registry**, with a per-job allowlist and per-job caps. Chat uses
-  the same registry with its own allowlist.
+  the same registry with its own allowlist. The registry and its availability
+  check (tools not wired on this daemon are not offered) are G4 (#131) in the
+  [extensibility map](extensibility-map.md#g4-llm-provider-parity).
 - **Triggers** are engine hooks that already exist (`onSignal`, `auditLoop`,
   `failureLoop`, feed sync, watch evaluation) plus timers. They enqueue a job
   with a reference; they never block the hot path.
 - **Queue:** priority order as in [Jobs](#jobs); dedup by job and reference;
   bounded concurrency (`agent.max_concurrent`).
-- **Budget:** one daily token budget with a reserved share per job. When it
+- **Budget:** one daily token budget with a reserved share per job, on G4's
+  shared token ledger (the analyst counts calls today, chat counts tokens). When it
   runs out, lower-priority jobs stop first; compromise follow-up keeps a
   reserve.
-- **Store:** a migration after the decision log's (J0):
+- **Store:** a migration after the decision log's (J0), behind a store role
+  interface (G5, #132):
   - `agent_runs`: id, job, trigger, ref, model, tokens, tool trace, status,
     started, finished;
   - `agent_items`: id, kind, priority, refs, state (open, done, dismissed),
@@ -196,7 +200,7 @@ drafts") on the agent page and in the pilot report (P5).
   ```yaml
   agent:
     level: proactive          # off | assist | proactive
-    module: chat.anthropic    # or a local model via analyst/chat openaicompat
+    module: chat.anthropic    # or chat.openaicompat for a local model (G4, #131)
     daily_token_budget: 2000000
     max_concurrent: 2
     max_watches: 50
