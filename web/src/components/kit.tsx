@@ -48,8 +48,10 @@ export function Button({
       className={cn(
         "cursor-pointer gap-1.5 shadow-none",
         size === "sm" ? "h-6 px-2 text-xs has-[>svg]:px-1.5" : "h-8 px-3 text-[13px] has-[>svg]:px-2.5",
-        variant === "default" && "border-input bg-muted hover:bg-accent dark:bg-muted",
-        variant === "primary" && "font-semibold",
+        size === "md" && "rounded-lg",
+        variant === "default" &&
+          "border-input bg-transparent hover:bg-accent dark:bg-transparent dark:hover:bg-accent",
+        variant === "primary" && "font-semibold hover:bg-primary/90",
         variant === "ghost" && "text-muted-foreground hover:text-foreground",
         className,
       )}
@@ -78,11 +80,11 @@ export function Panel({
     <Card
       role={typeof title === "string" ? "region" : undefined}
       aria-label={typeof title === "string" ? title : undefined}
-      className={cn("flex min-h-0 flex-col gap-0 rounded-lg py-0 shadow-none", className)}
+      className={cn("flex min-h-0 flex-col gap-0 rounded-xl border-0 py-0 shadow-none", className)}
     >
       {(title || actions) && (
-        <CardHeader className="flex h-9 shrink-0 flex-row items-center justify-between gap-2 border-b px-3 py-0 [.border-b]:pb-0">
-          <CardTitle className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        <CardHeader className="flex h-11 shrink-0 flex-row items-center justify-between gap-2 px-4 py-0">
+          <CardTitle className="text-[14px] font-semibold tracking-[-0.01em] text-foreground">
             {title}
           </CardTitle>
           <div className="flex items-center gap-2">{actions}</div>
@@ -93,41 +95,76 @@ export function Panel({
   );
 }
 
-const sevClass: Record<Severity, string> = {
-  info: "text-sev-info border-sev-info/40 bg-sev-info/10",
-  low: "text-sev-low border-sev-low/40 bg-sev-low/10",
-  medium: "text-sev-medium border-sev-medium/40 bg-sev-medium/10",
-  high: "text-sev-high border-sev-high/40 bg-sev-high/10",
-  critical: "text-sev-critical border-sev-critical/50 bg-sev-critical/15",
+const sevDot: Record<Severity, string> = {
+  info: "bg-sev-info",
+  low: "bg-sev-low",
+  medium: "bg-sev-medium",
+  high: "bg-sev-high",
+  critical: "bg-sev-critical",
+};
+
+// Text a shade lighter than the dot, for contrast on the dark surfaces.
+const sevText: Record<Severity, string> = {
+  info: "text-muted-foreground",
+  low: "text-[#8cc8ff]",
+  medium: "text-[#f5d77a]",
+  high: "text-[#ffb870]",
+  critical: "text-[#ff8a8a]",
 };
 
 export function Badge({ className, ...rest }: HTMLAttributes<HTMLSpanElement>) {
   return (
     <UIBadge
       variant="outline"
-      className={cn("h-[18px] rounded px-1.5 py-0 text-[11px] leading-none font-medium", className)}
+      className={cn(
+        "h-[18px] rounded-md border-transparent px-1.5 py-0 text-[11px] leading-none font-medium",
+        className,
+      )}
       {...rest}
     />
   );
 }
 
-export function SeverityBadge({ severity }: { severity: Severity }) {
-  return <Badge className={sevClass[severity]}>{severity}</Badge>;
+/** Severity as a coloured dot and the word, so colour is never the only cue. */
+export function SeverityBadge({ severity, className }: { severity: Severity; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 text-[12px] leading-none font-medium whitespace-nowrap",
+        sevText[severity],
+        className,
+      )}
+    >
+      <span className={cn("size-[7px] shrink-0 rounded-full", sevDot[severity])} aria-hidden />
+      {severity}
+    </span>
+  );
+}
+
+export function SeverityDot({ severity, className }: { severity: Severity; className?: string }) {
+  return (
+    <span
+      role="img"
+      aria-label={severity}
+      title={severity}
+      className={cn("inline-block size-[7px] shrink-0 rounded-full", sevDot[severity], className)}
+    />
+  );
 }
 
 const statusClass: Record<ActionStatus | IncidentState, string> = {
-  pending: "text-warn border-warn/40 bg-warn/10",
-  queued: "text-sev-medium border-sev-medium/40 bg-sev-medium/10",
-  applied: "text-destructive border-destructive/40 bg-destructive/10",
-  dryrun: "text-sev-low border-sev-low/40 bg-sev-low/10",
-  denied: "text-muted-foreground border-input bg-muted",
-  rejected: "text-muted-foreground border-input bg-muted",
-  reverted: "text-muted-foreground border-input bg-muted",
-  expired: "text-faint border-border bg-transparent",
-  failed: "text-destructive border-destructive/60 bg-destructive/20",
-  open: "text-warn border-warn/40 bg-warn/10",
-  actioned: "text-ok border-ok/40 bg-ok/10",
-  closed: "text-faint border-border bg-transparent",
+  pending: "text-[#f5d77a] bg-warn/12",
+  queued: "text-[#f5d77a] bg-sev-medium/12",
+  applied: "text-[#ff8a8a] bg-destructive/12",
+  dryrun: "text-[#8cc8ff] bg-sev-low/12",
+  denied: "text-muted-foreground bg-muted",
+  rejected: "text-muted-foreground bg-muted",
+  reverted: "text-muted-foreground bg-muted",
+  expired: "text-faint bg-transparent border-border",
+  failed: "text-[#ff8a8a] bg-destructive/20",
+  open: "text-[#f5d77a] bg-warn/12",
+  actioned: "text-ok bg-ok/12",
+  closed: "text-faint bg-transparent border-border",
 };
 
 const statusLabel: Partial<Record<ActionStatus | IncidentState, string>> = {
@@ -206,7 +243,7 @@ export function IpChip({ addr, className }: { addr: string; className?: string }
       to="/ips/$addr"
       params={{ addr }}
       className={cn(
-        "mono rounded px-1 text-[12px] text-foreground hover:bg-muted hover:text-primary",
+        "mono rounded-md px-1 text-[12px] text-foreground hover:bg-muted hover:text-primary",
         className,
       )}
       onClick={(e) => e.stopPropagation()}
@@ -231,7 +268,7 @@ export function TimeAgo({ time, className }: { time: string; className?: string 
 
 export function Kbd({ children }: { children: ReactNode }) {
   return (
-    <kbd className="mono inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-input bg-muted px-1 text-[10px] text-muted-foreground">
+    <kbd className="mono inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-md border border-input px-1 text-[10px] text-muted-foreground">
       {children}
     </kbd>
   );
@@ -259,41 +296,87 @@ export function Empty({ title, children, icon }: { title: string; children?: Rea
 export function ErrorNote({ error }: { error: unknown }) {
   const msg = error instanceof Error ? error.message : String(error);
   return (
-    <div
-      role="alert"
-      className="m-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
-    >
+    <div role="alert" className="m-3 rounded-lg bg-destructive/10 px-3 py-2 text-[#ff8a8a]">
       {msg}
     </div>
   );
 }
 
+const toneText = { warn: "text-[#f5d77a]", bad: "text-[#ff8a8a]", ok: "text-ok" } as const;
+const toneStroke = { warn: "#f2c94c", bad: "#ff6b6b", ok: "#7fd99a" } as const;
+
+/**
+ * A headline number with an optional sparkline (one value per bucket). With
+ * `bare` it renders without its own card, for a row of stats on one surface.
+ */
 export function Stat({
   label,
   value,
   hint,
   tone,
+  spark,
+  sparkColor,
+  bare,
 }: {
   label: string;
   value: ReactNode;
   hint?: ReactNode;
   tone?: "warn" | "bad" | "ok";
+  spark?: number[];
+  sparkColor?: string;
+  bare?: boolean;
 }) {
-  return (
-    <Card className="gap-0 rounded-lg px-3 py-2.5 shadow-none">
-      <div className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{label}</div>
-      <div
-        className={cn(
-          "tnum mt-0.5 text-2xl leading-tight font-semibold",
-          tone === "warn" && "text-warn",
-          tone === "bad" && "text-destructive",
-          tone === "ok" && "text-ok",
+  const body = (
+    <>
+      <div className="text-[12px] text-muted-foreground">{label}</div>
+      <div className="mt-1.5 flex items-end justify-between gap-3">
+        <div
+          className={cn(
+            "tnum text-[32px] leading-none font-semibold tracking-[-0.03em]",
+            tone && toneText[tone],
+          )}
+        >
+          {value}
+        </div>
+        {spark && spark.length > 1 && (
+          <Sparkline values={spark} color={sparkColor ?? (tone ? toneStroke[tone] : "#7aa2ff")} />
         )}
-      >
-        {value}
       </div>
-      {hint && <div className="mt-0.5 truncate text-[11px] text-faint">{hint}</div>}
-    </Card>
+      {hint && <div className="mt-1.5 truncate text-[12px] text-faint">{hint}</div>}
+    </>
+  );
+  if (bare) return <div className="min-w-0 px-5 py-4">{body}</div>;
+  return <Card className="gap-0 rounded-xl border-0 px-5 py-4 shadow-none">{body}</Card>;
+}
+
+/** A decorative trend line; the number next to it carries the meaning. */
+export function Sparkline({
+  values,
+  color,
+  width = 112,
+  height = 30,
+}: {
+  values: number[];
+  color: string;
+  width?: number;
+  height?: number;
+}) {
+  const max = Math.max(1, ...values);
+  const step = width / (values.length - 1);
+  const pts = values.map(
+    (v, i) => `${(i * step).toFixed(1)},${(height - 2 - (v / max) * (height - 4)).toFixed(1)}`,
+  );
+  return (
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden className="shrink-0">
+      <polyline
+        points={pts.join(" ")}
+        fill="none"
+        stroke={color}
+        strokeWidth={1.5}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }
 
@@ -307,10 +390,10 @@ export function PageHeader({
   children?: ReactNode;
 }) {
   return (
-    <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="truncate text-lg font-semibold">{title}</h1>
-        {sub && <div className="mt-0.5 text-muted-foreground">{sub}</div>}
+        <h1 className="truncate text-[24px] leading-tight font-semibold tracking-[-0.02em]">{title}</h1>
+        {sub && <div className="mt-1 text-[13px] text-muted-foreground">{sub}</div>}
       </div>
       <div className="flex flex-wrap items-center gap-2">{children}</div>
     </div>
@@ -319,7 +402,7 @@ export function PageHeader({
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[9rem_1fr] gap-2 border-b border-border/60 px-3 py-1.5 last:border-0">
+    <div className="grid grid-cols-[9rem_1fr] gap-2 border-b border-border/70 px-4 py-2 last:border-0">
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="min-w-0 break-words">{children}</dd>
     </div>
@@ -328,7 +411,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 
 /** Compact sizing shared by the text inputs (applied on top of ui/input). */
 export const inputClass =
-  "h-8 rounded-md border-input bg-background px-2 text-[13px] shadow-none md:text-[13px] dark:bg-background";
+  "h-8 rounded-lg border-input bg-sunken px-2.5 text-[13px] shadow-none md:text-[13px] dark:bg-sunken";
 
 const ALL = "__all__";
 
@@ -355,7 +438,7 @@ export function Choice({
         aria-label={label}
         size="sm"
         className={cn(
-          "h-8 gap-1.5 border-input bg-background px-2 text-[13px] shadow-none dark:bg-background",
+          "h-8 gap-1.5 rounded-lg border-input bg-transparent px-2.5 text-[13px] shadow-none dark:bg-transparent dark:hover:bg-accent",
           className,
         )}
       >

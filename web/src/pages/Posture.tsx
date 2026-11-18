@@ -49,7 +49,7 @@ export function Posture() {
 
       <div className="grid grid-cols-5 gap-2">
         {[...SEVERITIES].reverse().map((s) => (
-          <div key={s} className="rounded-lg border border-border bg-card px-3 py-2">
+          <div key={s} className="rounded-xl bg-card px-4 py-3">
             <SeverityBadge severity={s} />
             <div className={cn("tnum mt-1 text-2xl font-semibold", counts[s] === 0 && "text-faint")}>
               {counts[s]}
@@ -115,7 +115,7 @@ export function Posture() {
                       )}
                       {f.remediation && (
                         <div>
-                          <div className="mb-0.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+                          <div className="mb-0.5 text-[12px] font-medium text-muted-foreground">
                             How to fix
                           </div>
                           <p className="mono break-words whitespace-pre-wrap">{f.remediation}</p>
@@ -137,7 +137,7 @@ export function Posture() {
 function ChangeList({ title, tone, items }: { title: string; tone: string; items: Finding[] }) {
   return (
     <div>
-      <div className={cn("mb-1 text-[11px] font-semibold tracking-wide uppercase", tone)}>
+      <div className={cn("mb-1 text-[12px] font-semibold", tone)}>
         {title} ({items.length})
       </div>
       {items.length === 0 ? (

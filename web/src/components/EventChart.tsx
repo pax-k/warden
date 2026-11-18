@@ -10,8 +10,8 @@ import { clockTime, compactNumber, shortDate } from "../lib/format";
 const KIND_ORDER = ["auth.fail", "http.req", "auth.invalid_user", "auth.preauth_disconnect", "auth.ok"];
 const KIND_COLORS = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181"];
 const OTHER_COLOR = "#9085e9";
-const AXIS = "#5d6a7d";
-const GRID = "#222b38";
+const AXIS = "#80838d";
+const GRID = "#1f2025";
 
 export function kindColor(kind: string): string {
   const i = KIND_ORDER.indexOf(kind);
@@ -91,7 +91,7 @@ export function EventChart({ data, height = 150 }: { data: Histogram | undefined
       ),
     );
     const order = model.kinds.map((_, i) => i).reverse(); // tallest first
-    const bars = uPlot.paths.bars?.({ size: [0.78, 64], gap: 1, radius: 0 });
+    const bars = uPlot.paths.bars?.({ size: [0.72, 48], gap: 1, radius: 0.3 });
     const half = model.step / 2000;
     const opts: uPlot.Options = {
       width: Math.max(120, el.clientWidth),
@@ -106,14 +106,14 @@ export function EventChart({ data, height = 150 }: { data: Histogram | undefined
       axes: [
         {
           stroke: AXIS,
-          font: "10px 'JetBrains Mono Variable', monospace",
+          font: "10px 'Geist Mono Variable', monospace",
           grid: { show: false },
           ticks: { stroke: GRID, size: 4 },
           size: 22,
         },
         {
           stroke: AXIS,
-          font: "10px 'JetBrains Mono Variable', monospace",
+          font: "10px 'Geist Mono Variable', monospace",
           grid: { stroke: GRID, width: 1, dash: [2, 4] },
           ticks: { show: false },
           size: 34,
@@ -174,7 +174,7 @@ export function EventChart({ data, height = 150 }: { data: Histogram | undefined
       />
       {hovered && hover !== undefined && (
         <div
-          className="pointer-events-none absolute top-6 z-10 min-w-36 rounded-md border border-input bg-popover px-2 py-1.5 text-[11px] shadow-lg"
+          className="pointer-events-none absolute top-6 z-10 min-w-36 rounded-lg bg-popover px-2.5 py-2 text-[11px] shadow-xl ring-1 ring-white/5"
           style={
             hover / model.bars.length > 0.6
               ? { right: `${100 - (hover / model.bars.length) * 100 + 1}%` }

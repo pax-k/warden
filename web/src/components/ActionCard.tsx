@@ -50,19 +50,80 @@ export function ActionCard({ action, compact }: { action: ActionRow; compact?: b
   const err = approve.error ?? reject.error;
   const labels = useProposalLabels(action);
 
+  // A pending proposal in a queue: one decision per row, the reason up front.
+  if (compact && pending) {
+    return (
+      <article className="flex flex-col gap-2 rounded-xl bg-card px-4 py-3.5" data-testid="action-card">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-semibold">{action.kind === "block_ip" ? "Block" : action.kind}</span>
+          {action.kind === "block_ip" ? (
+            <IpChip addr={action.target} className="text-[14px] font-medium" />
+          ) : (
+            <span className="mono">{action.target}</span>
+          )}
+          <span className="text-muted-foreground">for</span>
+          <span className="tnum font-medium">{formatDuration(action.ttl)}</span>
+          <StatusBadge status={action.status} />
+          <TimeAgo time={action.created} className="ml-auto text-[11px]" />
+        </div>
+        <p className="line-clamp-2 text-[12px] break-words text-muted-foreground">
+          <span className="text-foreground">{byLabel[byKind] ?? byKind}</span>
+          {byName && <span className="mono text-[#c9cbd1]"> {byName}</span>}
+          {action.reason && <> · {action.reason}</>}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <LabelBadges labels={labels} />
+          {action.incident_id && (
+            <Link
+              to="/incidents/$id"
+              params={{ id: action.incident_id }}
+              className="text-[12px] text-muted-foreground hover:text-primary"
+            >
+              incident
+            </Link>
+          )}
+          <span className="ml-auto flex gap-2">
+            <Button
+              busy={reject.isPending}
+              disabled={approve.isPending}
+              onClick={() => reject.mutate(action.id)}
+            >
+              <X className="size-3.5" />
+              Reject
+            </Button>
+            <Button
+              variant="primary"
+              busy={approve.isPending}
+              disabled={reject.isPending}
+              onClick={() => approve.mutate(action.id)}
+            >
+              <Check className="size-3.5" />
+              {dry ? "Approve (dry run)" : "Approve and block"}
+            </Button>
+          </span>
+        </div>
+        {err && (
+          <div role="alert" className="text-[12px] text-[#ff8a8a]">
+            {err.message}
+          </div>
+        )}
+      </article>
+    );
+  }
+
   return (
     <article
       className={cn(
-        "rounded-lg border bg-card",
-        pending ? "border-warn/40" : "border-border",
-        compact ? "px-3 py-2" : "px-3.5 py-3",
+        "rounded-xl bg-card",
+        pending && "ring-1 ring-warn/25 ring-inset",
+        compact ? "px-4 py-3" : "px-5 py-4",
       )}
       data-testid="action-card"
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-semibold">{action.kind === "block_ip" ? "Block" : action.kind}</span>
         {action.kind === "block_ip" ? (
-          <IpChip addr={action.target} className="text-[13px]" />
+          <IpChip addr={action.target} className="text-[14px] font-medium" />
         ) : (
           <span className="mono">{action.target}</span>
         )}
@@ -72,7 +133,7 @@ export function ActionCard({ action, compact }: { action: ActionRow; compact?: b
         <TimeAgo time={action.created} className="ml-auto text-[11px]" />
       </div>
 
-      <dl className="mt-2 grid grid-cols-[5.5rem_1fr] gap-x-2 gap-y-0.5 text-[12px]">
+      <dl className="mt-2.5 grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-1 text-[12px]">
         <dt className="text-muted-foreground">Proposed by</dt>
         <dd>
           {byLabel[byKind] ?? byKind}
@@ -116,7 +177,7 @@ export function ActionCard({ action, compact }: { action: ActionRow; compact?: b
       </dl>
 
       {pending && (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="mt-3.5 flex flex-wrap items-center gap-2">
           <Button
             variant="primary"
             busy={approve.isPending}
@@ -142,7 +203,7 @@ export function ActionCard({ action, compact }: { action: ActionRow; compact?: b
         </div>
       )}
       {err && (
-        <div role="alert" className="mt-2 text-[12px] text-destructive">
+        <div role="alert" className="mt-2 text-[12px] text-[#ff8a8a]">
           {err.message}
         </div>
       )}

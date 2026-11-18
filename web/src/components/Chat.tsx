@@ -378,7 +378,7 @@ function ChatPanel({
       aria-label="Ask warden"
     >
       <header className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-3">
-        <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Ask warden</h2>
+        <h2 className="text-[14px] font-semibold tracking-[-0.01em]">Ask warden</h2>
         {provider && <span className="mono ml-1 truncate text-[10px] text-faint">{provider}</span>}
         <span className="ml-auto" />
         <Button
@@ -556,7 +556,7 @@ function Answer({ text }: { text: string }) {
             return <code className="rounded bg-muted px-1 text-[12px]">{children}</code>;
           },
           pre: ({ children }) => (
-            <pre className="my-2 overflow-auto rounded-md border border-border bg-background p-2 text-[11.5px] [&_code]:bg-transparent [&_code]:p-0">
+            <pre className="my-2 overflow-auto rounded-lg bg-sunken p-3 text-[11.5px] [&_code]:bg-transparent [&_code]:p-0">
               {children}
             </pre>
           ),
