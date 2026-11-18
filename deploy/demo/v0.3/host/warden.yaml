@@ -1,0 +1,61 @@
+# warden config for the v0.3 milestone demo (deploy/demo/v0.3/run.sh).
+host: demo
+data_dir: /var/lib/warden
+ctl_socket: /run/wardend/ctl.sock
+sources:
+  - name: nginx
+    module: source.file
+    tag: nginx
+    config: { path: /var/log/nginx/access.log }
+parsers:
+  - module: parser.nginx
+enrichers:
+  - module: enricher.warninglist
+  - module: enricher.cdncheck
+    config: { dir: /var/lib/warden/intel }
+  - module: enricher.cve
+    config: { dir: /var/lib/warden/intel, debian_release: none }
+  - module: enricher.iplist
+    config:
+      dir: /var/lib/warden/intel
+      lists:
+        # Feed set (I4): a local feed, so its addresses can be real demo clients.
+        - { name: demo-drop, url: "file:///demo/feed.txt", block_set: true, confidence: 3, refresh: 2m }
+        # Indicator feed (I5): a real TAXII 2.1 server (OASIS medallion).
+        - name: demo-taxii
+          url: "http://172.30.0.20:5000/demo/collections/a1b2c3d4-0000-4000-8000-000000000001/objects/"
+          format: taxii
+          key_env: TAXII_AUTH
+          key_header: Authorization
+          confidence: 2
+detectors:
+  - module: detector.threshold
+    config: { rule_files: ["/demo/rules/*.yaml"] }
+  - module: detector.pathprobe
+rules:
+  dirs: [/demo/packs]
+policy:
+  mode: enforce
+  never_touch: [172.30.0.96/27]
+  rules:
+    - match: { kind: block_ip, by: "rule:*" }
+      decide: auto
+  default: ask
+enforcer:
+  socket: /run/warden-enforcer/enforcer.sock
+  socket_group: warden
+  actuators:
+    - module: actuator.nftables
+notifiers:
+  - module: notifier.stdout
+  - module: notifier.sighting
+    config: { target: stix-file, path: /var/lib/warden/sightings.jsonl, min_severity: medium }
+exporters:
+  - module: exporter.otlp
+    config: { endpoint: "http://172.30.0.30:4318/v1/logs" }
+  - module: exporter.syslog
+    config: { address: "172.30.0.30:54527", network: tcp, format: cef }
+integrations:
+  listen: 0.0.0.0:8085
+  tls_cert: /demo/tls/server.pem
+  tls_key: /demo/tls/server.key

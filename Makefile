@@ -5,7 +5,7 @@ export CGO_ENABLED=0
 
 NUCLEI_TEMPLATES ?= v10.5.1
 
-.PHONY: cve-pack build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke vm-lab vm-lab-destroy replay clean corpus
+.PHONY: demo-v0.3 cve-pack build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke vm-lab vm-lab-destroy replay clean corpus
 
 build:
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/warden
@@ -76,6 +76,12 @@ smoke:
 
 # Full Debian 12 VM (Lima) with the real systemd units: checks that the unit
 # hardening applies, then brute force -> nftables ban -> unban. See docs/vm-lab.md.
+# The v0.3 milestone demo on Docker: feed sets in nftables, CDN edges, a CVE
+# probe with KEV, a TAXII feed and STIX sightings, CrowdSec's bouncer on the
+# decisions stream, OTLP / syslog export, feed expiry. Prints PASS / FAIL.
+demo-v0.3:
+	deploy/demo/v0.3/run.sh
+
 vm-lab:
 	scripts/vm-lab.sh all
 

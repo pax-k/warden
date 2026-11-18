@@ -1,0 +1,85 @@
+{
+ "/discovery": {
+  "title": "warden demo TAXII",
+  "default": "http://172.30.0.20:5000/demo/",
+  "api_roots": [
+   "http://172.30.0.20:5000/demo/"
+  ]
+ },
+ "demo": {
+  "information": {
+   "title": "demo",
+   "versions": [
+    "application/taxii+json;version=2.1"
+   ],
+   "max_content_length": 9765625
+  },
+  "status": [],
+  "collections": [
+   {
+    "id": "a1b2c3d4-0000-4000-8000-000000000001",
+    "title": "demo indicators",
+    "can_read": true,
+    "can_write": false,
+    "media_types": [
+     "application/stix+json;version=2.1"
+    ],
+    "objects": [
+     {
+      "type": "indicator",
+      "spec_version": "2.1",
+      "id": "indicator--a1b2c3d4-0000-4000-8000-000000000101",
+      "created": "2026-11-18T12:00:00.000Z",
+      "modified": "2026-11-18T12:00:00.000Z",
+      "name": "demo C2 client",
+      "pattern_type": "stix",
+      "pattern": "[ipv4-addr:value = '172.30.0.171']",
+      "valid_from": "2026-11-18T12:00:00.000Z"
+     },
+     {
+      "type": "indicator",
+      "spec_version": "2.1",
+      "id": "indicator--a1b2c3d4-0000-4000-8000-000000000102",
+      "created": "2026-11-18T12:00:00.000Z",
+      "modified": "2026-11-18T12:00:00.000Z",
+      "name": "not an IP: ignored",
+      "pattern_type": "stix",
+      "pattern": "[domain-name:value = 'evil.example']",
+      "valid_from": "2026-11-18T12:00:00.000Z"
+     },
+     {
+      "type": "indicator",
+      "spec_version": "2.1",
+      "id": "indicator--a1b2c3d4-0000-4000-8000-000000000103",
+      "created": "2026-11-18T12:00:00.000Z",
+      "modified": "2026-11-18T12:00:00.000Z",
+      "name": "webshell probe (Sigma)",
+      "pattern_type": "sigma",
+      "pattern": "title: Webshell Command Probe\nid: 22222222-0000-0000-0000-000000000001\nlevel: high\nlogsource: {category: webserver}\ndetection:\n  sel:\n    cs-uri-query|contains: 'cmd=whoami'\n  condition: sel\n",
+      "valid_from": "2026-11-18T12:00:00.000Z"
+     }
+    ],
+    "manifest": [
+     {
+      "date_added": "2026-11-18T12:00:00.000000Z",
+      "id": "indicator--a1b2c3d4-0000-4000-8000-000000000101",
+      "media_type": "application/stix+json;version=2.1",
+      "version": "2026-11-18T12:00:00.000Z"
+     },
+     {
+      "date_added": "2026-11-18T12:00:00.000000Z",
+      "id": "indicator--a1b2c3d4-0000-4000-8000-000000000102",
+      "media_type": "application/stix+json;version=2.1",
+      "version": "2026-11-18T12:00:00.000Z"
+     },
+     {
+      "date_added": "2026-11-18T12:00:00.000000Z",
+      "id": "indicator--a1b2c3d4-0000-4000-8000-000000000103",
+      "media_type": "application/stix+json;version=2.1",
+      "version": "2026-11-18T12:00:00.000Z"
+     }
+    ]
+   }
+  ]
+ }
+}

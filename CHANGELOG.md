@@ -169,6 +169,10 @@
   ban and unban (docs/vm-lab.md).
 
 ### Fixed
+- Incidents below `reporting.alert_min_severity` never reached
+  `notifier.sighting`, so its own `min_severity` had no effect below the
+  alert threshold. They now go to notifiers that filter for themselves
+  (sightings) only; webhook and stdout notifiers are unchanged.
 - Release tarballs now include `deploy/warden.example.yaml`.
 
 ## v0.2.0 — 2026-11-18

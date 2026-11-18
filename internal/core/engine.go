@@ -450,13 +450,19 @@ func (e *Engine) onSignal(ctx context.Context, s model.Signal) {
 	// A rule in monitor mode records what it sees but does not page anyone
 	// or spend analyst budget until it is promoted (its proposals dry-run).
 	quiet := e.ruleInMonitor("rule:" + s.RuleID)
-	notify := !quiet && (res.New || res.Escalated || actioned) && inc.Severity >= e.cfg.Reporting.AlertMinSeverity
+	changed := !quiet && (res.New || res.Escalated || actioned)
+	notify := changed && inc.Severity >= e.cfg.Reporting.AlertMinSeverity
 	snapshot := cloneIncident(inc)
 	e.mu.Unlock()
 	e.publish(UpdateIncident, snapshot)
 
-	if notify {
+	switch {
+	case notify:
 		e.rep.Send(report.Incident(e.cfg.Host, &snapshot, acts))
+	case changed:
+		// Below the alert threshold: only notifiers with their own threshold
+		// (sightings) see it.
+		e.rep.SendFiltered(report.Incident(e.cfg.Host, &snapshot, acts))
 	}
 	if e.analyst != nil && !quiet && (res.New || res.Escalated) && inc.Severity >= e.cfg.Analyst.MinSeverity {
 		e.analyst.enqueue(snapshot.ID, snapshot.Key)

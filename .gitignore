@@ -20,3 +20,6 @@ node_modules/
 
 # package build output (scripts/pkg-units.sh)
 /build/
+
+# demo build output (make demo-v0.3)
+/deploy/demo/*/.build/

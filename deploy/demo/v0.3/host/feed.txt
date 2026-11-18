@@ -1,0 +1,2 @@
+# demo feed: a /26 of the demo network
+172.30.0.64/26
