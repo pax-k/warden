@@ -51,9 +51,9 @@ LLM-drafted rules behind a review queue were pulled forward; see ADR 0005.)
 
 ## Later
 
-### v0.2 More signal
+### v0.2 More signal — released as v0.2.0
 
-Done on `main` (not yet released):
+Shipped in v0.2.0 (2026-11-18, see [CHANGELOG](../CHANGELOG.md)):
 
 - ✅ **P0a** Sequence rules in `detector.threshold` (`then: {match}`: N
   first-stage events, then a second-stage event, within the window, per key);
@@ -83,30 +83,22 @@ Done on `main` (not yet released):
   store drop alerts), health endpoint and dashboard; see
   [failure modes](failure-modes.md). (#33)
 
-Still open:
+- ✅ **I1** Sigma correlation vocabulary: `event_count`, `value_count`,
+  `temporal`, `temporal_ordered`, match-only rules referenced by id, list
+  `group_by`, `when:` (expr-lang), labels `confidence` / `spoofable` /
+  `attack` in incidents, evidence and policy matches; [rules reference](rules.md).
+  (#38)
+- ✅ **I2** Pack tests (`tests:`; `warden rules test --pack FILE --fixtures`,
+  `--generate`; `warden rules coverage`); a reload refuses a pack failing its
+  own tests; every shipped rule has a test; `make corpus` (Nuclei traffic).
+  (#39)
+- ✅ **I3** `enricher.iplist` (Spamhaus DROP, Feodo, blocklist.de; off by
+  default; `warden intel update` timer), `enricher.warninglist` (bundled MISP
+  warninglists, CC0), intel in evidence, benign targets of low-confidence
+  rules need approval, `rules/intel.yaml`. (#40)
 
-- `source.falco`, more parsers (postfix, JSON app logs).
-- **I1** Generalize threshold rules to Sigma correlation vocabulary. Today's
-  `count`, `distinct` and `then` become `event_count`, `value_count` and
-  `temporal_ordered` (the old fields stay as aliases). Add unordered
-  `temporal`, multi-field `group_by`, match-only rules referenced by id, an
-  optional `when:` condition in expr-lang, and labels `confidence`,
-  `spoofable` and `attack` (ATT&CK IDs) carried into incidents and evidence and
-  matchable by policy.
-- **I2** Pack test fixtures, complementing the backtest against stored events:
-  `tests/` with a log file, parser tag and expected incidents and counts;
-  `warden rules test --pack FILE --fixtures` (`--generate` writes the
-  expectations), `warden rules coverage`. CI runs every built-in pack; a reload
-  refuses a pack that fails its own fixtures. Corpora from `testdata/` plus
-  Nuclei / CRS-generated traffic (`make corpus`).
-- **I3** Intel enrichers on the existing `Enricher` / `Runner` kinds:
-  `enricher.iplist` (Spamhaus DROP, abuse.ch Feodo, blocklist.de; all off by
-  default; keyed sources need the operator's key) and `enricher.warninglist`
-  (bundled MISP warninglists, CC0). Lists are downloaded by a
-  `warden intel update` timer, the way `warden geoip update` works, and reloaded
-  on change. Intel facts go into evidence (P0b). Feed-flagged benign keys
-  (CDNs, crawlers, research scanners) are never `auto`-banned by
-  low-confidence rules.
+Moved to later milestones: `source.falco` and more parsers (postfix, JSON app
+logs); CRS regression traffic for `make corpus`; keyed intel sources.
 
 ### v0.3 Threat intel
 
