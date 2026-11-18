@@ -2,7 +2,7 @@
 rules:
   - id: ssh-bruteforce
     description: Repeated failed SSH authentication from one address
-    match: { kind: auth.fail }
+    match: { kind: auth.fail, service: ssh }
     group_by: src_ip
     count: 5
     window: 10m
@@ -11,7 +11,7 @@ rules:
 
   - id: ssh-invalid-user-spray
     description: One address trying many different non-existent users
-    match: { kind: auth.invalid_user }
+    match: { kind: auth.invalid_user, service: ssh }
     group_by: src_ip
     distinct: user
     count: 4
@@ -21,9 +21,21 @@ rules:
 
   - id: ssh-preauth-churn
     description: Many connections dropped before authentication (scanners, banner grabbers)
-    match: { kind: auth.preauth_disconnect }
+    match: { kind: auth.preauth_disconnect, service: ssh }
     group_by: src_ip
     count: 15
     window: 10m
     severity: medium
     propose: { kind: block_ip }
+
+  - id: ssh-login-after-failures
+    description: >-
+      Successful SSH login from an address that just failed repeatedly: the
+      password may have been guessed. Notify only; check the account.
+    match: { kind: auth.fail, service: ssh }
+    then:
+      match: { kind: auth.ok, service: ssh }
+    group_by: src_ip
+    count: 5
+    window: 30m
+    severity: critical
