@@ -23,6 +23,7 @@ threshold:
     window: 10m
     severity: high
     propose: { kind: block_ip }
+    labels: { confidence: 3, spoofable: 0, attack: [T1190], attack_version: v19 }
 
   # Probing the endpoint repeatedly without a payload: lower severity.
   - id: example-cms-render-probing
@@ -32,8 +33,47 @@ threshold:
     window: 10m
     severity: medium
     propose: { kind: block_ip }
+    labels: { confidence: 2, spoofable: 0, attack: [T1595.002], attack_version: v19 }
 
 # Extra path-probe patterns, scored like the built-in ones (weight 3 = one hit).
 pathprobe:
   - { contains: "/cms/render?tpl=", weight: 2 }
   - { contains: "{{constructor", weight: 3 }
+
+# Samples the pack must handle as expected. They run offline with
+#   warden rules test --pack example-cms-cve.yaml --fixtures
+# and on every load: a pack that fails its own tests is not loaded. Write the
+# samples, then `--generate` fills in each expect: block from what the rules
+# do; review it before committing. Larger samples can live in a file next to
+# the pack: `log_file: example-cms-cve.log`.
+tests:
+  - name: exploit attempt
+    log_type: nginx
+    log: |
+      198.51.100.44 - - [18/Nov/2026:10:05:04 +0000] "GET /cms/render?tpl={{constructor.constructor('return%20process')()}} HTTP/1.1" 500 10 "-" "python-requests/2.32"
+    expect:
+      rules: { example-cms-cve-path-probe: 1, example-cms-render-payload: 1 }
+      incidents: 1
+      keys: ["src_ip:198.51.100.44"]
+
+  - name: probing the endpoint
+    log_type: nginx
+    log: |
+      198.51.100.45 - - [18/Nov/2026:10:06:00 +0000] "GET /cms/render HTTP/1.1" 404 10 "-" "Mozilla/5.0"
+      198.51.100.45 - - [18/Nov/2026:10:06:01 +0000] "GET /blog/cms/render HTTP/1.1" 404 10 "-" "Mozilla/5.0"
+      198.51.100.45 - - [18/Nov/2026:10:06:02 +0000] "GET /app/cms/render HTTP/1.1" 404 10 "-" "Mozilla/5.0"
+      198.51.100.45 - - [18/Nov/2026:10:06:03 +0000] "GET /cms/render/ HTTP/1.1" 403 10 "-" "Mozilla/5.0"
+      198.51.100.45 - - [18/Nov/2026:10:06:04 +0000] "GET /v2/cms/render HTTP/1.1" 404 10 "-" "Mozilla/5.0"
+    expect:
+      rules: { example-cms-render-probing: 1 }
+      incidents: 1
+      keys: ["src_ip:198.51.100.45"]
+
+  - name: editors using the CMS
+    log_type: nginx
+    log: |
+      192.0.2.20 - - [18/Nov/2026:10:07:00 +0000] "GET /cms/render?page=home HTTP/1.1" 200 5120 "-" "Mozilla/5.0 (Macintosh) Safari/605.1.15"
+      192.0.2.20 - - [18/Nov/2026:10:07:30 +0000] "POST /cms/save HTTP/1.1" 200 20 "-" "Mozilla/5.0 (Macintosh) Safari/605.1.15"
+    expect:
+      rules: {}
+      incidents: 0

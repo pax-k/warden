@@ -33,3 +33,171 @@ rules:
     severity: high
     propose: { kind: block_ip }
     labels: { confidence: 3, spoofable: 0, attack: [T1595.002], attack_version: v19 }
+
+# Samples these rules must handle as expected (see rules/ssh.yaml).
+tests:
+  - name: sqlmap
+    log_type: nginx
+    log: |
+      198.51.100.5 - - [18/Nov/2026:10:05:04 +0000] "GET /item?id=1%27 HTTP/1.1" 500 10 "-" "sqlmap/1.7.11#stable (https://sqlmap.org)"
+      198.51.100.5 - - [18/Nov/2026:10:05:05 +0000] "GET /item?id=1%20AND%201=1 HTTP/1.1" 200 10 "-" "sqlmap/1.7.11#stable (https://sqlmap.org)"
+    expect:
+      rules: { http-scanner-ua: 1 }
+      incidents: 1
+      keys: ["src_ip:198.51.100.5"]
+
+  - name: content discovery
+    log_type: nginx
+    log: |
+      198.51.100.80 - - [18/Nov/2026:10:06:01 +0000] "GET /backup1.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:02 +0000] "GET /backup2.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:03 +0000] "GET /backup3.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:04 +0000] "GET /backup4.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:05 +0000] "GET /backup5.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:06 +0000] "GET /backup6.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:07 +0000] "GET /backup7.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:08 +0000] "GET /backup8.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:09 +0000] "GET /backup9.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:10 +0000] "GET /backup10.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:11 +0000] "GET /backup11.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:12 +0000] "GET /backup12.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:13 +0000] "GET /backup13.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:14 +0000] "GET /backup14.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:15 +0000] "GET /backup15.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:16 +0000] "GET /backup16.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:17 +0000] "GET /backup17.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:18 +0000] "GET /backup18.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:19 +0000] "GET /backup19.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:20 +0000] "GET /backup20.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:21 +0000] "GET /backup21.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:22 +0000] "GET /backup22.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:23 +0000] "GET /backup23.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:24 +0000] "GET /backup24.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:25 +0000] "GET /backup25.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:26 +0000] "GET /backup26.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:27 +0000] "GET /backup27.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:28 +0000] "GET /backup28.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:29 +0000] "GET /backup29.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.80 - - [18/Nov/2026:10:06:30 +0000] "GET /backup30.zip HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+    expect:
+      rules: { http-404-flood: 1 }
+      incidents: 1
+      keys: ["src_ip:198.51.100.80"]
+
+  - name: forbidden and unauthorized hammering
+    log_type: nginx
+    log: |
+      198.51.100.90 - - [18/Nov/2026:10:08:00 +0000] "POST /api/admin/0 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:00 +0000] "POST /api/admin/1 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:01 +0000] "POST /api/admin/2 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:01 +0000] "POST /api/admin/3 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:02 +0000] "POST /api/admin/4 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:02 +0000] "POST /api/admin/5 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:03 +0000] "POST /api/admin/6 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:03 +0000] "POST /api/admin/7 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:04 +0000] "POST /api/admin/8 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:04 +0000] "POST /api/admin/9 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:05 +0000] "POST /api/admin/10 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:05 +0000] "POST /api/admin/11 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:06 +0000] "POST /api/admin/12 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:06 +0000] "POST /api/admin/13 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:07 +0000] "POST /api/admin/14 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:07 +0000] "POST /api/admin/15 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:08 +0000] "POST /api/admin/16 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:08 +0000] "POST /api/admin/17 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:09 +0000] "POST /api/admin/18 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:09 +0000] "POST /api/admin/19 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:10 +0000] "POST /api/admin/20 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:10 +0000] "POST /api/admin/21 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:11 +0000] "POST /api/admin/22 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:11 +0000] "POST /api/admin/23 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:12 +0000] "POST /api/admin/24 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:12 +0000] "POST /api/admin/25 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:13 +0000] "POST /api/admin/26 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:13 +0000] "POST /api/admin/27 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:14 +0000] "POST /api/admin/28 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:14 +0000] "POST /api/admin/29 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:15 +0000] "POST /api/admin/30 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:15 +0000] "POST /api/admin/31 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:16 +0000] "POST /api/admin/32 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:16 +0000] "POST /api/admin/33 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:17 +0000] "POST /api/admin/34 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:17 +0000] "POST /api/admin/35 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:18 +0000] "POST /api/admin/36 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:18 +0000] "POST /api/admin/37 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:19 +0000] "POST /api/admin/38 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:19 +0000] "POST /api/admin/39 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:20 +0000] "POST /api/admin/40 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:20 +0000] "POST /api/admin/41 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:21 +0000] "POST /api/admin/42 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:21 +0000] "POST /api/admin/43 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:22 +0000] "POST /api/admin/44 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:22 +0000] "POST /api/admin/45 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:23 +0000] "POST /api/admin/46 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:23 +0000] "POST /api/admin/47 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:24 +0000] "POST /api/admin/48 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:24 +0000] "POST /api/admin/49 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:25 +0000] "POST /api/admin/50 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:25 +0000] "POST /api/admin/51 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:26 +0000] "POST /api/admin/52 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:26 +0000] "POST /api/admin/53 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:27 +0000] "POST /api/admin/54 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:27 +0000] "POST /api/admin/55 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:28 +0000] "POST /api/admin/56 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:28 +0000] "POST /api/admin/57 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:29 +0000] "POST /api/admin/58 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:29 +0000] "POST /api/admin/59 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:30 +0000] "POST /api/admin/60 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:30 +0000] "POST /api/admin/61 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:31 +0000] "POST /api/admin/62 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:31 +0000] "POST /api/admin/63 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:32 +0000] "POST /api/admin/64 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:32 +0000] "POST /api/admin/65 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:33 +0000] "POST /api/admin/66 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:33 +0000] "POST /api/admin/67 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:34 +0000] "POST /api/admin/68 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:34 +0000] "POST /api/admin/69 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:35 +0000] "POST /api/admin/70 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:35 +0000] "POST /api/admin/71 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:36 +0000] "POST /api/admin/72 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:36 +0000] "POST /api/admin/73 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:37 +0000] "POST /api/admin/74 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:37 +0000] "POST /api/admin/75 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:38 +0000] "POST /api/admin/76 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:38 +0000] "POST /api/admin/77 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:39 +0000] "POST /api/admin/78 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:39 +0000] "POST /api/admin/79 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:40 +0000] "POST /api/admin/80 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:40 +0000] "POST /api/admin/81 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:41 +0000] "POST /api/admin/82 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:41 +0000] "POST /api/admin/83 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:42 +0000] "POST /api/admin/84 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:42 +0000] "POST /api/admin/85 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:43 +0000] "POST /api/admin/86 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:43 +0000] "POST /api/admin/87 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:44 +0000] "POST /api/admin/88 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:44 +0000] "POST /api/admin/89 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:45 +0000] "POST /api/admin/90 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:45 +0000] "POST /api/admin/91 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:46 +0000] "POST /api/admin/92 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:46 +0000] "POST /api/admin/93 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:47 +0000] "POST /api/admin/94 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:47 +0000] "POST /api/admin/95 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:48 +0000] "POST /api/admin/96 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:48 +0000] "POST /api/admin/97 HTTP/1.1" 401 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:49 +0000] "POST /api/admin/98 HTTP/1.1" 405 0 "-" "python-requests/2.32"
+      198.51.100.90 - - [18/Nov/2026:10:08:49 +0000] "POST /api/admin/99 HTTP/1.1" 403 0 "-" "python-requests/2.32"
+    expect:
+      rules: { http-4xx-flood: 1 }
+      incidents: 1
+
+  - name: browsing with a few errors
+    log_type: nginx
+    log: |
+      192.0.2.10 - - [18/Nov/2026:10:05:00 +0000] "GET / HTTP/1.1" 200 612 "-" "Mozilla/5.0 (X11; Linux x86_64) Firefox/131.0"
+      192.0.2.10 - - [18/Nov/2026:10:05:01 +0000] "GET /favicon.ico HTTP/1.1" 404 153 "-" "Mozilla/5.0 (X11; Linux x86_64) Firefox/131.0"
+      192.0.2.10 - - [18/Nov/2026:10:05:02 +0000] "GET /about HTTP/1.1" 200 1200 "-" "Mozilla/5.0 (X11; Linux x86_64) Firefox/131.0"
+      192.0.2.12 - - [18/Nov/2026:10:05:03 +0000] "GET /health HTTP/1.1" 200 2 "-" "curl/8.4.0"
+    expect:
+      rules: {}
+      incidents: 0
