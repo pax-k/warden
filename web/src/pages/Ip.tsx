@@ -3,13 +3,16 @@ import { Link } from "@tanstack/react-router";
 import { ShieldCheck } from "lucide-react";
 import { api } from "../api/client";
 import { useGeo, useHistogram, useIp, useNow, useUnban } from "../api/queries";
+import type { Event } from "../api/types";
 import { ActionCard } from "../components/ActionCard";
 import { useAsk } from "../components/chat-context";
 import { EventChart } from "../components/EventChart";
 import {
+  Badge,
   Button,
   Empty,
   ErrorNote,
+  Hint,
   PageHeader,
   Panel,
   SeverityBadge,
@@ -20,6 +23,85 @@ import {
 } from "../components/kit";
 import { compactNumber, countdown, relativeTime } from "../lib/format";
 import { EventLines } from "./Incidents";
+
+/** What the enrichers (geoip, cdncheck, iplist, warninglist) recorded on an address's events. */
+interface Enrichment {
+  hosting?: string;
+  edge?: { kind: string; provider: string };
+  lists: string[];
+  listConfidence: number;
+  benign: string[];
+}
+
+function enrichment(events: Event[]): Enrichment {
+  const out: Enrichment = { lists: [], listConfidence: 0, benign: [] };
+  const lists = new Set<string>();
+  const benign = new Set<string>();
+  for (const e of events) {
+    const f = e.fields ?? {};
+    if (f["geo.hosting"] === "true" && !out.hosting) out.hosting = f["geo.provider"] || "hosting network";
+    if (f["cdn.kind"] && !out.edge) out.edge = { kind: f["cdn.kind"], provider: f["cdn.provider"] ?? "" };
+    for (const l of (f["intel.lists"] ?? "").split(",")) if (l) lists.add(l);
+    for (const l of (f["intel.benign"] ?? "").split(",")) if (l) benign.add(l);
+    const c = Number(f["intel.confidence"]);
+    if (c > out.listConfidence) out.listConfidence = c;
+  }
+  out.lists = [...lists].sort();
+  out.benign = [...benign].sort();
+  return out;
+}
+
+function EnrichmentBadges({ en }: { en: Enrichment }) {
+  const isEdge = en.edge && en.edge.kind !== "cloud";
+  return (
+    <>
+      {en.hosting && (
+        <Hint text="Source is on a known cloud or hosting network (geo.hosting): usually a server, not a person.">
+          <span>
+            <Badge className="text-muted-foreground">hosting: {en.hosting}</Badge>
+          </span>
+        </Hint>
+      )}
+      {en.edge && (
+        <Hint
+          text={
+            isEdge
+              ? "A CDN or WAF edge (cdn.kind): it forwards many sites' users, so warden never bans it."
+              : "A cloud provider range (cdn.kind): shown as evidence, changes nothing in policy."
+          }
+        >
+          <span>
+            <Badge className={isEdge ? "border-warn/40 bg-warn/10 text-warn" : "text-muted-foreground"}>
+              {en.edge.kind}
+              {en.edge.provider && `: ${en.edge.provider}`}
+              {isEdge && " edge"}
+            </Badge>
+          </span>
+        </Hint>
+      )}
+      {en.lists.map((l) => (
+        <Hint
+          key={l}
+          text={`On the ${l} reputation list (intel.lists${en.listConfidence ? `, confidence ${en.listConfidence}/3` : ""}).`}
+        >
+          <span>
+            <Badge className="border-destructive/40 bg-destructive/10 text-destructive">listed: {l}</Badge>
+          </span>
+        </Hint>
+      ))}
+      {en.benign.map((l) => (
+        <Hint
+          key={l}
+          text={`On the ${l} warninglist (intel.benign): a CDN, crawler or research scanner. Policy asks before blocking it automatically.`}
+        >
+          <span>
+            <Badge className="border-ok/40 bg-ok/10 text-ok">warninglist: {l}</Badge>
+          </span>
+        </Hint>
+      ))}
+    </>
+  );
+}
 
 export function Ip({ addr }: { addr: string }) {
   const q = useIp(addr);
@@ -35,6 +117,7 @@ export function Ip({ addr }: { addr: string }) {
   const geo = geoQ?.results[addr];
   const place = geo ? [geo.city, geo.country_name ?? geo.country].filter(Boolean).join(", ") : "";
   const network = geo?.asn ? `AS${geo.asn}${geo.org ? ` ${geo.org}` : ""}` : "";
+  const en = enrichment(events.data?.events ?? []);
   const d = q.data;
   if (q.error) return <ErrorNote error={q.error} />;
   if (!d) return <Spinner />;
@@ -43,7 +126,7 @@ export function Ip({ addr }: { addr: string }) {
     <div className="mx-auto flex max-w-[1300px] flex-col gap-3">
       <PageHeader
         title={
-          <span className="flex items-baseline gap-2">
+          <span className="flex flex-wrap items-baseline gap-2">
             <span className="mono">{d.addr}</span>
             {place && <span className="text-[13px] font-normal text-muted-foreground">{place}</span>}
             {network && (
@@ -51,6 +134,9 @@ export function Ip({ addr }: { addr: string }) {
                 {network}
               </span>
             )}
+            <span className="inline-flex flex-wrap items-center gap-1 self-center text-[13px] font-normal">
+              <EnrichmentBadges en={en} />
+            </span>
           </span>
         }
         sub={
