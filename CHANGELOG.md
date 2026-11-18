@@ -18,6 +18,22 @@
   bouncers use. Applied bans and promoted feed sets only; lists marked
   `no_redistribute` (AbuseIPDB) are never served.
 
+### Dashboard
+- Incident pages show the code-computed evidence (the same facts the analyst
+  reads, with the hash it was assessed on) and rule labels: confidence,
+  spoofability, ATT&CK techniques (linked) and CVEs.
+- The IP page shows hosting, CDN/WAF edge, reputation-list and warninglist
+  badges, with what each means for policy.
+- The System page shows every policy matcher (labels and `edge`),
+  enrichers, enforcer, rule-pack, audit and reporting settings; Posture shows
+  the analyst's audit summary; Rules shows pack expiry, references and file
+  hash; the `queued` action status is known everywhere.
+
+### Docs
+- [docs/policy.md](docs/policy.md): how a proposal becomes a ban, a question
+  or a dry run, in order, with every matcher. README rewritten as an
+  onboarding guide.
+
 ### Threat intel
 - Keyed reputation lists `threatfox` (abuse.ch ThreatFox API, IP IOCs of the
   last day) and `abuseipdb` (AbuseIPDB blacklist, confidence >= 90), off by

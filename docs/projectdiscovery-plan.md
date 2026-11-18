@@ -1,6 +1,6 @@
 # Plan: ProjectDiscovery tools (cdncheck, Nuclei, vulnx)
 
-Status: planned (2026-11-18). Phases are marked I11…I15 (issues #64–#68) and continue the
+Status: I11–I13 merged for v0.3 (#74, #76, #77, #79; I13 without `intel.vulnx` and Ubuntu data); I14 and I15 planned. Phases are marked I11…I15 (issues #64–#68) and continue the
 [integrations plan](integrations-plan.md) (I1…I10). They build on its I2, I3 and I7, on
 the [rule packs plan](rule-packs-plan.md) (R3, R9) and on
 [ADR 0006](adr/0006-one-shot-jobs.md). Licences and data formats were checked
@@ -114,7 +114,7 @@ warden scan exposure (nuclei job) ─► findings over ctl socket ────�
 
 ## Phases
 
-### I11: `enricher.cdncheck` (v0.3 Threat intel)
+### I11: `enricher.cdncheck` (v0.3 Threat intel; merged, #74)
 
 - **Data.**
   - `warden intel update` (I3) gains a `cdncheck` source: it fetches
@@ -150,7 +150,7 @@ warden scan exposure (nuclei job) ─► findings over ctl socket ────�
   brute force comes "from" Cloudflare and the ban is denied with that reason;
   an update with a changed schema keeps the last good file.
 
-### I12: Nuclei CVE path pack (v0.3 Threat intel)
+### I12: Nuclei CVE path pack (v0.3 Threat intel; merged, #76)
 
 - **Generator.** `warden packs gen nuclei --templates DIR --out FILE` is an
   **offline** command, used by maintainers at release time and by operators
@@ -193,7 +193,7 @@ warden scan exposure (nuclei job) ─► findings over ctl socket ────�
   throwaway nginx. The same pinned templates release is used, so the fixtures and
   the generated pack match.
 
-### I13: CVE exploitability data (v0.3 Threat intel)
+### I13: CVE exploitability data (v0.3 Threat intel; merged, #77, #79)
 
 - **Data, no key.** `warden intel update` fetches the CISA KEV catalogue (JSON)
   and FIRST's daily EPSS scores (CSV). It checks them (parse, size, row

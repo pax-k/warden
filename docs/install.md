@@ -3,6 +3,13 @@
 Tested on Debian 12 and Rocky Linux 9 (amd64 and arm64) with systemd and
 nftables; Ubuntu 22.04+, AlmaLinux 9 and CentOS Stream 9 use the same packages.
 
+> **Which release has what.** `install.sh`, the `.deb` / `.rpm` packages,
+> `warden init` and `warden doctor` are on `main` and ship with **v0.3.0**.
+> The latest release, v0.2.0, has tarballs only: install it with the
+> [manual steps](#manual-install), starting from
+> [deploy/warden.example.yaml](../deploy/warden.example.yaml) instead of
+> `warden init`, or build `main` yourself (`make cross`).
+
 ## Quick install
 
 ```bash
@@ -172,14 +179,25 @@ Add yourself to the `warden` group to use `warden ctl`:
 
 ```bash
 warden ctl status
+warden ctl health                        # each component: ok, warn, fail or off
 warden ctl incidents
-warden ctl actions --status pending
+warden ctl incident <id>
+warden ctl actions --status pending      # or dryrun, applied, denied, queued, failed
 warden ctl approve <action-id>
+warden ctl reject <action-id>
 warden ctl bans
 warden ctl unban 198.51.100.23
-warden ctl audit
+warden ctl audit                         # run an audit now
+warden ctl findings                      # the latest audit findings
+warden ctl rules reload|reloads          # reload packs now; recent loads and errors
+warden ctl feeds                         # feed sets: monitor counts or the set in place
+warden ctl keys                          # integration keys
 sudo nft list table inet warden          # the actual kernel state
 ```
+
+How policy turns proposals into bans, asks and dry runs, and every matcher a
+policy rule can use: [policy.md](policy.md). What happens when a part fails:
+[failure-modes.md](failure-modes.md).
 
 ## Dashboard (optional)
 
@@ -430,7 +448,8 @@ The dashboard's System page does the same.
 | `decisions:read` | proxy bouncers read the bans in force | `GET /v1/decisions/stream`, `GET /v1/decisions?ip=` |
 
 Send the key as `X-Api-Key: wk_…` or `Authorization: Bearer wk_…`. Each key
-is rate limited, every use is recorded and logged, and **no key can approve,
+is rate limited (a burst of 30 requests, then 5 a second; `429` beyond that),
+bodies are capped at 64 KiB, every use is recorded and logged, and **no key can approve,
 unban, allowlist, change config or touch rules**.
 
 **Blocking in your proxy.** The decisions stream speaks the part of
@@ -534,7 +553,10 @@ warden rules test --repeat 5 'Nov 18 10:00:01 web1 sshd[1]: Failed password for 
 | GeoIP database files | nothing: reloaded automatically within 5 minutes |
 | rule packs in `rules.dirs` | nothing: reloaded on file change (or `warden ctl rules reload`) |
 | anything else (sources, enrichers, `rule_files`, analyst, notifiers) | `systemctl restart warden` |
-| actuators | `systemctl restart warden-enforcer` |
+| `integrations` (listener, TLS), `trusted_proxies` | `systemctl restart warden` |
+| feed promotion | nothing: `warden ctl feeds promote\|demote NAME` |
+| integration keys | nothing: `warden ctl keys create\|revoke` |
+| actuators, `enforcer.feeds` caps | `systemctl restart warden-enforcer` |
 
 **Find out which address your own machines appear as** before adding them to `never_touch`: check the web server or `journalctl -u ssh` for your own requests. Behind NAT, VPNs or VM networking it is often not the address you expect.
 

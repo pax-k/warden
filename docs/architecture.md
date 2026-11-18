@@ -100,7 +100,7 @@ source ─► raw ch (bounded; drop+count) ─► parser ─► Event ─► sto
 **Slow path** (per incident): severity ≥ threshold, not yet assessed, budget
 OK → analyst queue (dedup by key, bounded concurrency, daily budget) →
 `Analyst.Assess` with a read-only toolbox → structured verdict + proposals →
-policy (analyst proposals are always `ask` in v0.1) → report.
+policy (analyst and chat proposals are always `ask`; [policy.md](policy.md)) → report.
 
 **Audit path**: scheduler → auditors → findings → diff vs previous run →
 optional LLM summary → report.
@@ -122,7 +122,7 @@ old events; SIGHUP reloads rules/policy; SIGTERM cancels, drains and flushes.
   or disables a rule.
 - Every analyst proposal goes through the same policy engine as rule proposals.
 
-## Planned: intel, file scanning and outside tools
+## Intel, feed sets and planned file scanning
 
 See the [integrations plan](integrations-plan.md),
 [ADR 0006](adr/0006-one-shot-jobs.md) (proposed) and
@@ -135,16 +135,24 @@ warden scan (one-shot job, no network) ─► ctl socket ─► file.yara ──
 incidents + operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
 ```
 
-- **Intel enrichers** are new `Enricher` modules next to `enricher.geoip`. The
-  `Enricher` kind already sits between parse and detect: fast, no I/O, and a
-  `Runner` handles reloads. Lists are downloaded by a timer (`warden intel update`,
-  like `warden geoip update`). Intel is evidence for rules and the analyst.
+- **Intel enrichers** (shipped: `enricher.iplist`, `enricher.warninglist`,
+  `enricher.cdncheck`, `enricher.cve`) are `Enricher` modules next to
+  `enricher.geoip`. The `Enricher` kind sits between parse and detect: fast,
+  no I/O, and a `Runner` handles reloads. Data is downloaded by a timer
+  (`warden intel update`, like `warden geoip update`): each enricher declares
+  its datasets as `intel.Source`s, so a new feed is a new module. Intel is
+  evidence for rules and the analyst. It never makes a ban automatic by
+  itself: warninglists turn automatic bans into questions, cdncheck refuses
+  bans of CDN/WAF edges, and policy rules may match `kev` ([policy.md](policy.md)).
 - **One-shot jobs** are a third kind of process next to the daemon and the enforcer:
   no network, least privilege, results only over the ctl socket, never act.
-- **Feed sets** (`block_set`) start in monitor, check never-touch by prefix overlap
-  in both processes, and expire with their feed.
+- **Feed sets** (`block_set`, shipped) start in monitor, check never-touch by
+  prefix overlap in both processes, are swapped atomically into nftables
+  interval sets, and expire with their feed.
+- **One-shot jobs** and the planned flows marked above (osquery, YARA,
+  sightings, TAXII / OpenCTI / MISP) are not built yet.
 
-## Planned: deployment model and SIEM / SOAR / EDR
+## Deployment model and SIEM / SOAR / EDR
 
 See [ADR 0008](adr/0008-deployment-model-and-integrations.md) (accepted).
 warden stays out of the traffic path. It changes state in datapaths that already
@@ -158,6 +166,11 @@ daemon ─ store cursor ─► Exporters (OTLP, HTTP: HEC / Elastic / Sentinel, 
 SOAR ─ proposals:write ─► policy.Decide (by: soar:<key>, ask unless matched)
 EDR  ─ findings:write ─► untrusted events ─► correlation
 ```
+
+Shipped (X3): the integrations listener (`internal/integrations`,
+`integrations.listen`, loopback or TLS) with scoped, hashed, rate-limited keys
+and the two write routes, and the decisions stream for proxy bouncers (X1,
+`GET /v1/decisions/stream`, CrowdSec LAPI v1 subset). Planned: exporters (X2).
 
 ## Dashboard and chat agent
 
