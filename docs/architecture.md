@@ -1,0 +1,116 @@
+# Architecture
+
+## Design principles
+
+1. **Stable core, pluggable edges.** The pipeline, data model, policy engine and
+   store are core. Anything that touches the outside world is a module: sources,
+   parsers, detectors, actuators, analysts (LLM providers), notifiers, auditors.
+2. **Fast path and slow path are separate.** Rules block in milliseconds. The
+   LLM only sees correlated incidents and never sits in the blocking path.
+3. **Proposals, not commands.** Detectors and the analyst *propose* actions,
+   the policy engine *decides*, and only the privileged enforcer *executes*.
+4. **Everything can be rolled back and replayed.** Every action is stored with
+   its undo information. Any log file can be replayed through the pipeline in
+   dry-run mode; that is also the main test harness.
+5. **Privilege separation from day 1.** Same binary, two processes.
+6. **Backpressure never blocks a source.** When queues are full, drop and
+   count. A log flood must not stall the defender.
+
+## Domain model
+
+```
+RawRecord ──parse──► Event ──detect──► Signal ──correlate──► Incident
+                                          │                     │
+                                          │ (rule proposes)     │ (analyst assesses)
+                                          ▼                     ▼
+                                       Proposal ◄────────── Assessment
+                                          │
+                                     policy.Decide
+                                          ▼
+                              Decision {auto | ask | deny | dryrun}
+                                          ▼
+                                   Action ──► Receipt (undo info, expiry)
+                                          ▼
+                                       Report ──► Notifiers
+Auditor ──► Finding ──► Report
+```
+
+Types live in `pkg/model`. `Event.Raw` is **untrusted**: it is stored and
+quoted, never interpreted.
+
+## Processes
+
+```
+┌──────────────────── warden daemon (unprivileged, has network) ─────────────────────┐
+│ Sources ─► raw ch ─► Parsers ─► Detectors ─► Correlator ─► Incidents                │
+│   (drop+count when full)  │                      │              │                   │
+│                           └─► Store (SQLite)     │ rule          ▼                  │
+│                                                  │ proposals   Analyst queue (LLM)  │
+│                                                  ▼              │                   │
+│                                             POLICY ENGINE ◄─────┘                   │
+│ Scheduler ─► Auditors ─► Findings ─────────► Reporter ─► Notifiers                  │
+└──────────────────────────────────────────────────┬─────────────────────────────────┘
+                                                   │ unix socket, JSON-lines RPC
+┌──────────────────── warden enforcer (root, no network) ───────▼────────────────────┐
+│ Apply / Revert / List / Reconcile  ─► re-checks never_touch ─► Actuators (nftables) │
+└────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+Why two processes: the code that reads attacker-controlled data and talks to
+an LLM over the network should not be root. The enforcer is small enough to
+audit by eye. Even if the daemon is compromised or prompt-injected, the worst it
+can do is request TTL-limited bans, which the enforcer re-validates against its
+own never-touch list.
+
+## Module system
+
+Modules register at compile time (like `database/sql` drivers):
+
+```go
+func init() { module.Register("parser.sshd", func() module.Module { return new(Parser) }) }
+```
+
+`cmd/warden/modules.go` blank-imports the built-in modules. Linux-only modules
+use `//go:build linux`. Each module implements `module.Module`
+(`ID`, `Provision`) plus one kind interface: `Source`, `Parser`, `Detector`,
+`Analyst`, `Actuator`, `Auditor`, `Notifier`. See `pkg/module`.
+
+Out-of-process plugins (hashicorp/go-plugin or exec+JSON) can be added later
+behind adapters implementing the same interfaces.
+
+## Execution flows
+
+**Startup**: load config → provision modules (fail on unknown IDs) → open
+store and migrate → connect to enforcer and `Reconcile(activeReceipts)`
+(nftables sets do not survive reboot; the DB is the source of truth) → start
+goroutines → ready.
+
+**Hot path** (per line, target < 1 ms):
+```
+source ─► raw ch (bounded; drop+count) ─► parser ─► Event ─► store (batched)
+       ─► detectors ─► Signal ─► correlator ─► Incident
+       ─► each Proposal ─► policy.Decide
+            auto   ─► enforcer.Apply ─► Receipt ─► store
+            ask    ─► pending approval (warden ctl approve <id>)
+            deny   ─► logged
+            dryrun ─► logged "would have …"
+```
+
+**Slow path** (per incident): severity ≥ threshold, not yet assessed, budget
+OK → analyst queue (dedup by key, bounded concurrency, daily budget) →
+`Analyst.Assess` with a read-only toolbox → structured verdict + proposals →
+policy (analyst proposals are always `ask` in v0.1) → report.
+
+**Audit path**: scheduler → auditors → findings → diff vs previous run →
+optional LLM summary → report.
+
+**Housekeeping**: an expiry sweeper marks expired receipts; retention prunes
+old events; SIGHUP reloads rules/policy; SIGTERM cancels, drains and flushes.
+
+## Prompt-injection posture
+
+- Raw log text is placed inside a clearly delimited, escaped data block.
+- The model must answer with schema-validated JSON; anything else is dropped.
+- The analyst toolbox is read-only. There is no tool that allowlists, unbans
+  or disables a rule.
+- Every analyst proposal goes through the same policy engine as rule proposals.
