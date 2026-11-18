@@ -6,7 +6,7 @@ Status: proposed. Scheduled in v0.6 Coverage and posture, see
 Issues #148–#154. Phases are marked H1…H7. They build on R6 `warden init` profiles (#19),
 G1 generic parsers (#128), G5 store roles (#132, merged in #143), G6 the
 pack-section registry (#134), A1 the agent core (#105) and ADR 0006's one-shot
-job runner (v0.5). ADR 0006 and ADR 0010 (A1) are still proposed. They share
+job runner (v0.5). ADR 0006 and ADR 0010 (A1) were accepted on 2026-11-19. They share
 an inventory with runtime-exploits E1a (#118).
 
 ## Question
@@ -325,8 +325,8 @@ and `auditor.lynis` reads it.
 | **H2** | #149 | `warden services` report, dashboard page, doctor line | H1, H3 | v0.6 Coverage and posture |
 | **H4** | #151 | generic auth-failure pattern set in monitor | G1 | v0.6 Coverage and posture |
 | **H5** | #152 | template mining | H3 | v0.6 Coverage and posture |
-| **H6** | #153 | drafted parsers | H5, G6, A1 (ADR 0010 proposed) | v0.6 Coverage and posture |
-| **H7** | #154 | root inventory and Lynis job | ADR 0006 job runner (ADR proposed) | v0.6 Coverage and posture |
+| **H6** | #153 | drafted parsers | H5, G6, A1 (ADR 0010 accepted) | v0.6 Coverage and posture |
+| **H7** | #154 | root inventory and Lynis job | ADR 0006 job runner (ADR accepted) | v0.6 Coverage and posture |
 
 The GitHub issues carry these milestones; move them if the operator
 schedules differently.

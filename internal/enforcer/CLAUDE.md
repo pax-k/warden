@@ -26,7 +26,7 @@ be able to read all of it in one sitting. Keep it that way.
   validating each one again and dropping any that fail, so a bad receipt
   can't slip past the checks.
 - New privileged or heavy work does not belong here. It runs as a one-shot
-  job ([ADR 0006](../../docs/adr/0006-one-shot-jobs.md), proposed).
+  job ([ADR 0006](../../docs/adr/0006-one-shot-jobs.md)).
 - The safety limits here are listed under "Keep hardcoded" in
   [docs/extensibility-map.md](../../docs/extensibility-map.md). They stay
   hardcoded.

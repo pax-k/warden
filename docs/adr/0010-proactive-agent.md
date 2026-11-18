@@ -1,6 +1,6 @@
 # ADR 0010: A proactive agent with the analyst's authority
 
-**Status:** proposed (2026-11-18). Extends ADR 0004 and ADR 0005; changes
+**Status:** accepted (2026-11-19, by the operator, for the MVP run). Proposed 2026-11-18. Extends ADR 0004 and ADR 0005; changes
 neither's limits on enforcement.
 
 **Context.** The analyst (ADR 0004) and the chat agent (ADR 0005) only run

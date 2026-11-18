@@ -109,10 +109,10 @@ later. J2 measures Jev against them in v0.5.
 
 ### v0.5 waves
 
-1. G4, G6, P1, E1a, R7, E2, E5, J1.
-2. A1 (G4, ADR 0010), I7 (G6, ADR 0006), P2a (J1, P1), harden plan.
-3. A2 (A1), J3 (P2a, A1), I8 (I7), hub.
-4. A4 and A3a (A2).
+1. G4, G6, P1, E1a, R7, E2, E5.
+2. J1 (G4's token ledger, P0c, P0d), A1 (G4, ADR 0010), I7 (G6, ADR 0006), harden plan.
+3. P2a (J1, P1), A2 (A1), I8 (I7), hub.
+4. J3 (P2a, A1), A4 and A3a (A2). (J1 moved from wave 1 to 2 on 2026-11-19: it needs G4's token ledger.)
 5. The MVP demo, the regression check on the v0.4 lab hosts, then the release.
 
 Longest chains: P0c → P0d (v0.4) → J1 → P2a → J3, and G4 → A1 → A2 → A4.

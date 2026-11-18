@@ -17,14 +17,35 @@ path with notes. Flags (optional):
 - `--dry`: stages 0–5 only. Print the research, the three strategies and the
   recommendation here. Write nothing and touch no GitHub state.
 - `--tier small|extend|new`: skip the sizing guess in stage 1.
+- `--auto`: run unattended for an item that a milestone brief's dated
+  `**Autonomy (<date>):**` line names for `/shape --auto` (see "Autonomous
+  mode"). Without such a line, say so and run with the normal stops.
 
 Templates for the plan doc, strategy cards and issue bodies are in
 [templates.md](templates.md).
+
+## Autonomous mode (`--auto`)
+
+- **Stage 3:** never ask. Write each missing fact down as an assumption, with
+  the reason, in the plan's open questions.
+- **Stage 6:** take the recommended strategy. Placement is the milestone the
+  item's issue is already in. If the strategy needs an ADR, draft it. Mark it
+  `accepted (<date>, under the <milestone> brief's Autonomy grant; not read
+  by a human)` only if that line grants auto-accepting ADRs for this item.
+  Otherwise leave it `proposed` and stop.
+- **Stage 9:** create the issues, commit, push and open the PR without
+  asking. Merge it only as the brief's Merging line allows, after local CI
+  passes. Then hand off to `/phase --auto` for the new phases.
+- Every Stop condition still applies. A Stop writes its reason to the run log
+  (`$MAIN/.claude/runs/<date>.md`) and ends the run.
+- Never, even here: change an ADR that was already accepted, schedule work
+  into a milestone other than the item's own, or touch code.
 
 ## Rules for this skill
 
 - **Two stops belong to the user:** confirming the strategy and placement
   (stage 6), and pushing, opening the PR and creating issues (stage 9).
+  The one exception is `--auto` under a brief's Autonomy line.
   Accepting ADRs, scheduling phases into a milestone already in flight,
   and merging stay theirs too.
 - **Docs only.** No code, no generated files, no commits to `main`. Write in

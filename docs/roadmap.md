@@ -293,7 +293,7 @@ Milestone brief: [v0.4-production.md](milestones/v0.4-production.md).
   ([brief](milestones/v0.4-production.md)).
 - Operator decisions on 2026-11-19: warden protects customer VMs, there are
   no webhook alerts, and the Anthropic analyst is on by default
-  ([ADR 0011](adr/0011-outbound-data.md), proposed; R6 writes it).
+  ([ADR 0011](adr/0011-outbound-data.md), accepted 2026-11-19; R6 writes it).
 
 ### v0.5 MVP
 
@@ -365,7 +365,7 @@ Milestone brief (draft, not yet approved): [v0.5-mvp.md](milestones/v0.5-mvp.md)
   `internal/chat` tool loop, run log, inbox page and store, the analyst moved
   over as the Investigate job, a daily Briefing job, the `proactive` level,
   `warden ctl agent`. [Agent plan](agent-plan.md),
-  [ADR 0010](adr/0010-proactive-agent.md) (proposed).
+  [ADR 0010](adr/0010-proactive-agent.md) (accepted 2026-11-19).
 - **A2** (#106) Agent tools computed in code (`timeline`,
   `related_keys`, `rule_stats`, `retro_hunt`, `simulate_rule`), bounded
   follow-ups, read-only audit runs, notes, `raise`, watches with TTL; the
