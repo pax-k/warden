@@ -67,7 +67,7 @@ func rootCmd() *cobra.Command {
 	root.PersistentFlags().StringVarP(&cfgPath, "config", "c", "/etc/warden/warden.yaml", "config file")
 	load := func() (*config.Config, error) { return config.Load(cfgPath) }
 
-	root.AddCommand(daemonCmd(load), enforcerCmd(load), replayCmd(&cfgPath), rulesCmd(load), geoipCmd(load), auditCmd(load), checkCmd(load), modulesCmd(), ctlCmd(load))
+	root.AddCommand(daemonCmd(load), enforcerCmd(load), replayCmd(&cfgPath), rulesCmd(load), geoipCmd(load), intelCmd(load), auditCmd(load), checkCmd(load), modulesCmd(), ctlCmd(load))
 	return root
 }
 
@@ -557,9 +557,13 @@ func checkCmd(load func() (*config.Config, error)) *cobra.Command {
 func modulesCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "modules",
-		Short: "List modules compiled into this binary",
+		Short: "List modules compiled into this binary, with the licence of any data they use",
 		Run: func(cmd *cobra.Command, _ []string) {
 			for _, id := range module.IDs() {
+				if note := moduleDataNotes[id]; note != "" {
+					fmt.Fprintf(cmd.OutOrStdout(), "%-22s data: %s\n", id, note)
+					continue
+				}
 				fmt.Fprintln(cmd.OutOrStdout(), id)
 			}
 		},

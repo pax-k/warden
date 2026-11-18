@@ -1,0 +1,12 @@
+[Unit]
+Description=warden: hourly IP reputation list update
+
+[Timer]
+# `warden intel update` only downloads lists whose refresh interval has passed
+# (Spamhaus DROP every 12h, Feodo and blocklist.de every 6h by default).
+OnCalendar=hourly
+RandomizedDelaySec=20m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

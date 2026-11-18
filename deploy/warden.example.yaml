@@ -49,6 +49,21 @@ enrichers:
   - module: enricher.geoip
     # config: { dir: /var/lib/warden/geoip }
 
+  # IP reputation lists (off by default). A listed address is evidence for
+  # rules (rules/intel.yaml) and the analyst, not a verdict. Enable lists, then
+  # run `warden intel update` (and hourly: deploy/systemd/warden-intel.timer).
+  # `warden intel lists` shows each list's licence.
+  # - module: enricher.iplist
+  #   config:
+  #     lists: [spamhaus-drop, spamhaus-drop-v6, feodo]   # also: blocklist-de (noisier)
+  #     # your own: - { name: my-list, url: https://example.org/bad.txt, confidence: 2, licence_note: "..." }
+
+  # Benign networks (CDNs, search crawlers, research scanners) from the MISP
+  # warninglists (CC0), bundled. Sets intel.benign; policy then asks before an
+  # automatic block of such an address unless the rule's confidence is 3.
+  - module: enricher.warninglist
+    # config: { exclude: [openai-gptbot] }
+
 detectors:
   - module: detector.threshold
     config:

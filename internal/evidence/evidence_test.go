@@ -146,3 +146,27 @@ func TestBucketAndNonIPKeys(t *testing.T) {
 		t.Error("path classes")
 	}
 }
+
+func TestIntelAndLabels(t *testing.T) {
+	ctx := context.Background()
+	st := open(t)
+	ip := "1.19.0.7"
+	st.AppendEvent(ev(ip, model.KindHTTPRequest, "", time.Minute, map[string]string{"status": "200", "intel.lists": "blocklist-de", "intel.confidence": "2"}))
+	st.AppendEvent(ev(ip, model.KindHTTPRequest, "", 2*time.Minute, map[string]string{"status": "200", "intel.lists": "blocklist-de,spamhaus-drop", "intel.confidence": "3", "intel.benign": "googlebot"}))
+	st.Flush()
+	inc := incident("src_ip:"+ip+"|user:x", "intel-drop-listed")
+	inc.Labels = &model.Labels{Confidence: 3, Attack: []string{"T1595", "T1190"}}
+	e, err := Build(ctx, st, inc, t0.Add(31*time.Minute), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Intel == nil || strings.Join(e.Intel.Lists, ",") != "blocklist-de,spamhaus-drop" || e.Intel.Confidence != 3 || strings.Join(e.Intel.Benign, ",") != "googlebot" {
+		t.Fatalf("intel: %+v", e.Intel)
+	}
+	if e.Source == nil {
+		t.Fatal("a multi-field key with src_ip should still get source facts")
+	}
+	if e.Incident.Confidence != 3 || strings.Join(e.Incident.Attack, ",") != "T1190,T1595" {
+		t.Fatalf("labels: %+v", e.Incident)
+	}
+}

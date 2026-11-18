@@ -1,0 +1,484 @@
+// Package intel downloads, validates and loads IP reputation lists (Spamhaus
+// DROP, abuse.ch Feodo, blocklist.de, or the operator's own) into immutable
+// prefix sets. enricher.iplist reads them; `warden intel update` keeps them
+// current.
+//
+// A list is evidence, not a verdict: rules and the analyst weigh a hit, and
+// nothing is blocked only because an address is listed.
+package intel
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"go4.org/netipx"
+)
+
+// List describes one source.
+type List struct {
+	Name       string        `yaml:"name" json:"name"`
+	URL        string        `yaml:"url" json:"url"`
+	Format     string        `yaml:"format" json:"format"`         // plain | spamhaus-json | auto (default)
+	Refresh    time.Duration `yaml:"refresh" json:"refresh"`       // how often `intel update` downloads it
+	Confidence int           `yaml:"confidence" json:"confidence"` // 0-3: how sure a listed address is hostile
+	Licence    string        `yaml:"licence_note" json:"licence_note"`
+	MaxBytes   int64         `yaml:"max_bytes" json:"max_bytes"` // download size cap
+	MaxAge     time.Duration `yaml:"max_age" json:"max_age"`     // older copies are not used
+}
+
+// Builtin lists need no account or key. All are off until enabled in the
+// enricher.iplist config.
+var Builtin = []List{
+	{
+		Name: "spamhaus-drop", URL: "https://www.spamhaus.org/drop/drop_v4.json", Format: "spamhaus-json",
+		Refresh: 12 * time.Hour, Confidence: 3,
+		Licence: "Spamhaus DROP (Don't Route Or Peer): netblocks hijacked or leased by criminals. Free to use; see https://www.spamhaus.org/drop/ and its terms. Fetch at most once an hour.",
+	},
+	{
+		Name: "spamhaus-drop-v6", URL: "https://www.spamhaus.org/drop/drop_v6.json", Format: "spamhaus-json",
+		Refresh: 12 * time.Hour, Confidence: 3,
+		Licence: "Spamhaus DROP for IPv6; same terms as spamhaus-drop.",
+	},
+	{
+		Name: "feodo", URL: "https://feodotracker.abuse.ch/downloads/ipblocklist.txt", Format: "plain",
+		Refresh: 6 * time.Hour, Confidence: 3,
+		Licence: "abuse.ch Feodo Tracker botnet C2 servers, CC0 (https://feodotracker.abuse.ch/blocklist/).",
+	},
+	{
+		Name: "blocklist-de", URL: "https://lists.blocklist.de/lists/all.txt", Format: "plain",
+		Refresh: 6 * time.Hour, Confidence: 2,
+		Licence: "blocklist.de: addresses reported by fail2ban users for attacks in the last 48 hours. Free to use (https://www.blocklist.de). Noisier: confidence 2.",
+	},
+}
+
+// Defaults fills unset fields from the built-in list of the same name and
+// general defaults.
+func (l List) Defaults() List {
+	for _, b := range Builtin {
+		if b.Name == l.Name {
+			if l.URL == "" {
+				l.URL = b.URL
+			}
+			if l.Format == "" {
+				l.Format = b.Format
+			}
+			if l.Refresh == 0 {
+				l.Refresh = b.Refresh
+			}
+			if l.Confidence == 0 {
+				l.Confidence = b.Confidence
+			}
+			if l.Licence == "" {
+				l.Licence = b.Licence
+			}
+		}
+	}
+	if l.Format == "" {
+		l.Format = "auto"
+	}
+	if l.Refresh == 0 {
+		l.Refresh = 24 * time.Hour
+	}
+	if l.MaxBytes == 0 {
+		l.MaxBytes = 32 << 20
+	}
+	if l.MaxAge == 0 {
+		l.MaxAge = 7 * 24 * time.Hour
+	}
+	return l
+}
+
+var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,40}$`)
+
+// Validate checks a list after Defaults.
+func (l List) Validate() error {
+	switch {
+	case !nameRE.MatchString(l.Name):
+		return fmt.Errorf("intel list %q: name must be lowercase letters, digits and dashes", l.Name)
+	case l.URL == "":
+		return fmt.Errorf("intel list %s: url is required (not a built-in list)", l.Name)
+	case !strings.HasPrefix(l.URL, "https://") && !strings.HasPrefix(l.URL, "http://") && !strings.HasPrefix(l.URL, "file://"):
+		return fmt.Errorf("intel list %s: url must be http(s):// or file://", l.Name)
+	case l.Confidence < 0 || l.Confidence > 3:
+		return fmt.Errorf("intel list %s: confidence is 0-3", l.Name)
+	case l.Format != "auto" && l.Format != "plain" && l.Format != "spamhaus-json":
+		return fmt.Errorf("intel list %s: format must be plain, spamhaus-json or auto", l.Name)
+	}
+	return nil
+}
+
+// Parse reads a list in the given format into sorted, de-duplicated
+// prefixes. Plain lists hold one address or CIDR per line; '#' and ';' start
+// comments, and anything after the first field is ignored. Spamhaus JSON is
+// one object per line with a "cidr" field.
+func Parse(r io.Reader, format string) ([]netip.Prefix, error) {
+	br := bufio.NewReader(r)
+	if format == "" || format == "auto" {
+		format = "plain"
+		if b, err := br.Peek(64); err == nil || len(b) > 0 {
+			if t := bytes.TrimSpace(b); len(t) > 0 && t[0] == '{' {
+				format = "spamhaus-json"
+			}
+		}
+	}
+	var b netipx.IPSetBuilder
+	sc := bufio.NewScanner(br)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	n, bad := 0, 0
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || line[0] == '#' || line[0] == ';' {
+			continue
+		}
+		var tok string
+		if format == "spamhaus-json" {
+			var rec struct {
+				CIDR string `json:"cidr"`
+			}
+			if err := json.Unmarshal([]byte(line), &rec); err != nil {
+				bad++
+				continue
+			}
+			if rec.CIDR == "" {
+				continue // the metadata record
+			}
+			tok = rec.CIDR
+		} else {
+			f := strings.FieldsFunc(line, func(r rune) bool { return r == ' ' || r == '\t' || r == ';' || r == '#' || r == ',' })
+			if len(f) == 0 {
+				continue
+			}
+			tok = f[0]
+		}
+		p, err := parsePrefix(tok)
+		if err != nil {
+			bad++
+			continue
+		}
+		b.AddPrefix(p)
+		n++
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	if bad > 0 && bad > n/10 {
+		return nil, fmt.Errorf("%d of %d entries do not parse; wrong format?", bad, bad+n)
+	}
+	set, err := b.IPSet()
+	if err != nil {
+		return nil, err
+	}
+	return set.Prefixes(), nil
+}
+
+func parsePrefix(s string) (netip.Prefix, error) {
+	if strings.Contains(s, "/") {
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			return p, err
+		}
+		if p.Addr().Is4In6() {
+			p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
+		}
+		return p.Masked(), nil
+	}
+	a, err := netip.ParseAddr(s)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	a = a.Unmap()
+	return netip.PrefixFrom(a, a.BitLen()), nil
+}
+
+// Meta is stored next to each downloaded list.
+type Meta struct {
+	Name     string    `json:"name"`
+	URL      string    `json:"url"`
+	Updated  time.Time `json:"updated"`
+	Prefixes int       `json:"prefixes"`
+}
+
+// Paths returns where a list and its metadata live in dir.
+func Paths(dir, name string) (list, meta string) {
+	return filepath.Join(dir, name+".txt"), filepath.Join(dir, name+".meta.json")
+}
+
+// ReadMeta reads a list's metadata; ok is false when it has never been
+// downloaded.
+func ReadMeta(dir, name string) (Meta, bool) {
+	_, mp := Paths(dir, name)
+	b, err := os.ReadFile(mp)
+	if err != nil {
+		return Meta{}, false
+	}
+	var m Meta
+	if json.Unmarshal(b, &m) != nil {
+		return Meta{}, false
+	}
+	return m, true
+}
+
+// UpdateResult is what Update did for one list.
+type UpdateResult struct {
+	Name     string
+	Skipped  string // why nothing was downloaded
+	Prefixes int
+	Err      error
+}
+
+// Update downloads every list that is due (or all with force), checks it and
+// replaces the local copy atomically. A failed or suspicious download leaves
+// the previous copy in place.
+func Update(ctx context.Context, client *http.Client, dir string, lists []List, now time.Time, force bool) []UpdateResult {
+	if client == nil {
+		client = &http.Client{Timeout: 5 * time.Minute}
+	}
+	var out []UpdateResult
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return []UpdateResult{{Name: "*", Err: err}}
+	}
+	for _, l := range lists {
+		l = l.Defaults()
+		res := UpdateResult{Name: l.Name}
+		prev, had := ReadMeta(dir, l.Name)
+		if had && !force && now.Sub(prev.Updated) < l.Refresh {
+			res.Skipped = "fresh until " + prev.Updated.Add(l.Refresh).Format(time.RFC3339)
+			out = append(out, res)
+			continue
+		}
+		res.Prefixes, res.Err = updateOne(ctx, client, dir, l, prev, had, now)
+		out = append(out, res)
+	}
+	return out
+}
+
+func updateOne(ctx context.Context, client *http.Client, dir string, l List, prev Meta, had bool, now time.Time) (int, error) {
+	if err := l.Validate(); err != nil {
+		return 0, err
+	}
+	body, err := fetch(ctx, client, l)
+	if err != nil {
+		return 0, err
+	}
+	prefixes, err := Parse(bytes.NewReader(body), l.Format)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", l.Name, err)
+	}
+	if len(prefixes) == 0 && had && prev.Prefixes > 0 {
+		return 0, fmt.Errorf("%s: download is empty but the last copy had %d entries; keeping it", l.Name, prev.Prefixes)
+	}
+	var buf bytes.Buffer
+	fmt.Fprintf(&buf, "# %s from %s, %s\n", l.Name, l.URL, now.UTC().Format(time.RFC3339))
+	for _, p := range prefixes {
+		buf.WriteString(p.String())
+		buf.WriteByte('\n')
+	}
+	lp, mp := Paths(dir, l.Name)
+	if err := writeAtomic(lp, buf.Bytes()); err != nil {
+		return 0, err
+	}
+	mb, _ := json.Marshal(Meta{Name: l.Name, URL: l.URL, Updated: now.UTC(), Prefixes: len(prefixes)})
+	return len(prefixes), writeAtomic(mp, mb)
+}
+
+func fetch(ctx context.Context, client *http.Client, l List) ([]byte, error) {
+	var r io.ReadCloser
+	if path, ok := strings.CutPrefix(l.URL, "file://"); ok {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		r = f
+	} else {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, l.URL, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("User-Agent", "warden-intel/1 (+https://github.com/pax-k/warden)")
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", l.Name, err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			return nil, fmt.Errorf("%s: %s returned %s", l.Name, l.URL, resp.Status)
+		}
+		r = resp.Body
+	}
+	defer r.Close()
+	b, err := io.ReadAll(io.LimitReader(r, l.MaxBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", l.Name, err)
+	}
+	if int64(len(b)) > l.MaxBytes {
+		return nil, fmt.Errorf("%s: larger than max_bytes (%d); not used", l.Name, l.MaxBytes)
+	}
+	return b, nil
+}
+
+func writeAtomic(name string, b []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(name), "."+filepath.Base(name)+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), name)
+}
+
+// Set is an immutable group of loaded lists.
+type Set struct {
+	lists []loaded
+}
+
+type loaded struct {
+	List
+	set     *netipx.IPSet
+	meta    Meta
+	modTime time.Time
+}
+
+// Hit is a lookup result.
+type Hit struct {
+	Lists      []string // sorted names
+	Confidence int      // highest of the lists hit
+}
+
+// Lookup reports which lists contain addr.
+func (s *Set) Lookup(addr netip.Addr) (Hit, bool) {
+	var h Hit
+	if s == nil {
+		return h, false
+	}
+	addr = addr.Unmap()
+	for _, l := range s.lists {
+		if l.set.Contains(addr) {
+			h.Lists = append(h.Lists, l.Name)
+			h.Confidence = max(h.Confidence, l.Confidence)
+		}
+	}
+	return h, len(h.Lists) > 0
+}
+
+// ListStatus describes one loaded (or missing) list.
+type ListStatus struct {
+	Name     string
+	Prefixes int
+	Updated  time.Time
+	Problem  string // empty when in use
+}
+
+// Status lists every configured list and whether it is in use.
+func (s *Set) Status() []ListStatus {
+	if s == nil {
+		return nil
+	}
+	out := make([]ListStatus, 0, len(s.lists))
+	for _, l := range s.lists {
+		out = append(out, ListStatus{Name: l.Name, Prefixes: l.meta.Prefixes, Updated: l.meta.Updated})
+	}
+	return out
+}
+
+// Load reads the configured lists from dir into a new Set. Lists that are
+// missing, unreadable or older than their max_age are left out and reported;
+// prev, when given, supplies the last good copy of a list that fails to load.
+func Load(dir string, lists []List, now time.Time, prev *Set) (*Set, []ListStatus, error) {
+	s := &Set{}
+	var status []ListStatus
+	var errs []error
+	for _, l := range lists {
+		l = l.Defaults()
+		lp, _ := Paths(dir, l.Name)
+		st := ListStatus{Name: l.Name}
+		meta, ok := ReadMeta(dir, l.Name)
+		fi, err := os.Stat(lp)
+		switch {
+		case !ok || err != nil:
+			st.Problem = "not downloaded yet; run `warden intel update`"
+		case now.Sub(meta.Updated) > l.MaxAge:
+			st.Problem = fmt.Sprintf("last updated %s, older than max_age %s; not used", meta.Updated.Format(time.RFC3339), l.MaxAge)
+		}
+		if st.Problem != "" {
+			status = append(status, st)
+			continue
+		}
+		if old := prev.find(l.Name); old != nil && old.modTime.Equal(fi.ModTime()) && old.meta.Updated.Equal(meta.Updated) && old.meta.Prefixes == meta.Prefixes {
+			old.List = l // config (confidence) may have changed
+			s.lists = append(s.lists, *old)
+			st.Prefixes, st.Updated = meta.Prefixes, meta.Updated
+			status = append(status, st)
+			continue
+		}
+		set, err := loadFile(lp)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", l.Name, err))
+			if old := prev.find(l.Name); old != nil {
+				s.lists = append(s.lists, *old)
+				st.Problem = "reload failed, keeping the last good copy: " + err.Error()
+			} else {
+				st.Problem = "does not load: " + err.Error()
+			}
+			status = append(status, st)
+			continue
+		}
+		s.lists = append(s.lists, loaded{List: l, set: set, meta: meta, modTime: fi.ModTime()})
+		st.Prefixes, st.Updated = meta.Prefixes, meta.Updated
+		status = append(status, st)
+	}
+	sort.Slice(s.lists, func(i, j int) bool { return s.lists[i].Name < s.lists[j].Name })
+	return s, status, errors.Join(errs...)
+}
+
+func (s *Set) find(name string) *loaded {
+	if s == nil {
+		return nil
+	}
+	for i := range s.lists {
+		if s.lists[i].Name == name {
+			l := s.lists[i]
+			return &l
+		}
+	}
+	return nil
+}
+
+func loadFile(name string) (*netipx.IPSet, error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	prefixes, err := Parse(f, "plain")
+	if err != nil {
+		return nil, err
+	}
+	var b netipx.IPSetBuilder
+	for _, p := range prefixes {
+		b.AddPrefix(p)
+	}
+	return b.IPSet()
+}

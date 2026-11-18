@@ -1,6 +1,7 @@
 // Package evidence turns an incident into facts computed by warden itself
 // from stored events: counts, distinct users, success after failures, first
-// and last seen, path and User-Agent classes, network owner, ban state.
+// and last seen, path and User-Agent classes, network owner, reputation and
+// warninglist hits, ban state.
 //
 // Rule: never ask a model for anything code can compute (lists, dates,
 // counts). Models judge these facts; raw, attacker-controlled log lines are
@@ -19,6 +20,7 @@ import (
 	"net/netip"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -42,6 +44,7 @@ type Evidence struct {
 	Incident IncidentFacts `json:"incident"`
 	Source   *SourceFacts  `json:"source,omitempty"` // for src_ip incidents
 	Network  *NetworkFacts `json:"network,omitempty"`
+	Intel    *IntelFacts   `json:"intel,omitempty"`
 	History  HistoryFacts  `json:"history"`
 	Window   [2]string     `json:"window"` // events considered: from, to (RFC3339, minutes)
 	Hash     string        `json:"-"`
@@ -84,6 +87,13 @@ type NetworkFacts struct {
 	Org      string `json:"org,omitempty"`
 	Hosting  bool   `json:"hosting"`
 	Provider string `json:"provider,omitempty"`
+}
+
+// IntelFacts come from the reputation and warninglist enrichers' fields.
+type IntelFacts struct {
+	Lists      []string `json:"lists,omitempty"`      // reputation lists the address is on
+	Confidence int      `json:"confidence,omitempty"` // highest confidence of those lists (0-3)
+	Benign     []string `json:"benign,omitempty"`     // warninglists: CDN, crawler or research scanner
 }
 
 // HistoryFacts are about earlier handling of this key.
@@ -211,6 +221,8 @@ func Build(ctx context.Context, st Store, inc *model.Incident, now time.Time, pr
 		status                       = map[string]int{}
 		first, last, failSeen, okAft time.Time
 		net                          NetworkFacts
+		lists, benign                = map[string]bool{}, map[string]bool{}
+		intelConf                    int
 		truncated                    bool
 	)
 	// Order matters for "success after failures": collect, then sort by time.
@@ -259,6 +271,19 @@ func Build(ctx context.Context, st Store, inc *model.Incident, now time.Time, pr
 		if e.Fields["geo.hosting"] == "true" {
 			net.Hosting, net.Provider = true, e.Fields["geo.provider"]
 		}
+		for l := range strings.SplitSeq(e.Fields["intel.lists"], ",") {
+			if l != "" {
+				lists[l] = true
+			}
+		}
+		for l := range strings.SplitSeq(e.Fields["intel.benign"], ",") {
+			if l != "" {
+				benign[l] = true
+			}
+		}
+		if c, err := strconv.Atoi(e.Fields["intel.confidence"]); err == nil {
+			intelConf = max(intelConf, c)
+		}
 		return true
 	})
 	if err != nil {
@@ -306,6 +331,15 @@ func Build(ctx context.Context, st Store, inc *model.Incident, now time.Time, pr
 	ev.Source = src
 	if net != (NetworkFacts{}) {
 		ev.Network = &net
+	}
+	if len(lists) > 0 || len(benign) > 0 {
+		ev.Intel = &IntelFacts{Lists: sorted(lists), Confidence: intelConf, Benign: sorted(benign)}
+		if len(ev.Intel.Lists) == 0 {
+			ev.Intel.Lists = nil
+		}
+		if len(ev.Intel.Benign) == 0 {
+			ev.Intel.Benign = nil
+		}
 	}
 	return finish(ev)
 }

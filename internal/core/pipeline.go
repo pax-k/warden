@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"errors"
+	"net/netip"
+	"strings"
 
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/pkg/model"
@@ -136,4 +138,24 @@ func (p *Pipeline) Rules() []module.RuleInfo {
 		}
 	}
 	return out
+}
+
+// BenignLookup is implemented by enrichers that know benign networks
+// (enricher.warninglist).
+type BenignLookup interface {
+	Benign(addr netip.Addr) []string
+}
+
+// Benign returns the warninglists addr is on, from every enricher that knows.
+func (p *Pipeline) Benign(addr netip.Addr) string {
+	if p == nil {
+		return ""
+	}
+	var names []string
+	for _, en := range p.enrichers {
+		if b, ok := en.e.(BenignLookup); ok {
+			names = append(names, b.Benign(addr)...)
+		}
+	}
+	return strings.Join(names, ",")
 }

@@ -27,7 +27,8 @@ so rules translate to and from Sigma with little change.
 Fields available to `match`, `when` and `group_by`: `kind`, `src_ip`, `user`,
 `source`, and whatever the parser sets (`service`, `status`, `path`, `method`,
 `ua`, `ua_class`, with GeoIP on `geo.country`, `geo.asn`, `geo.org`,
-`geo.hosting`). In `when`, a field with a dot or dash in its name is read as
+`geo.hosting`, and with the intel enrichers `intel.lists`, `intel.confidence`,
+`intel.benign`). In `when`, a field with a dot or dash in its name is read as
 `fields["geo.country"]`; the others are also available by name (`status`).
 
 ## Types
@@ -145,6 +146,8 @@ tests:
   it fire (`--strict` exits non-zero when one has none). `go test` runs the
   tests of every built-in pack, default rule file and example pack, and
   requires every rule to have one.
+- `fields:` on a test sets fields on every parsed event, standing in for
+  enrichers (`fields: { intel.lists: spamhaus-drop }`), which tests do not run.
 - Samples are capped at 50,000 lines or 4 MiB per test.
 
 `make corpus` regenerates `testdata/corpus/`: real scanner traffic (Nuclei

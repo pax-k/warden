@@ -148,3 +148,40 @@ func TestLabelMatch(t *testing.T) {
 		}
 	}
 }
+
+func TestBenignTargetNeedsConfidentRule(t *testing.T) {
+	c := cfg(t, ModeEnforce)
+	p := func(conf int, by string) model.Proposal {
+		var l *model.Labels
+		if conf >= 0 {
+			l = &model.Labels{Confidence: conf}
+		}
+		return model.Proposal{Kind: model.ActBlockIP, Target: "104.16.1.1", By: by, TTL: time.Hour, Labels: l}
+	}
+	benign := State{Benign: "cloudflare"}
+	for _, tt := range []struct {
+		name string
+		p    model.Proposal
+		st   State
+		want model.Verdict
+	}{
+		{"confidence 2 on a CDN address asks", p(2, "rule:http-path-probe"), benign, model.VerdictAsk},
+		{"unlabelled rule asks", p(-1, "rule:custom"), benign, model.VerdictAsk},
+		{"confident rule still acts", p(3, "rule:ssh-bruteforce"), benign, model.VerdictAuto},
+		{"not benign: unchanged", p(2, "rule:http-path-probe"), State{}, model.VerdictAuto},
+	} {
+		d := c.Decide(tt.p, tt.st)
+		if d.Verdict != tt.want {
+			t.Errorf("%s: got %s (%s), want %s", tt.name, d.Verdict, d.Reason, tt.want)
+		}
+		if tt.want == model.VerdictAsk && !strings.Contains(d.Reason, BenignReason) {
+			t.Errorf("%s: reason %q lacks the marker", tt.name, d.Reason)
+		}
+	}
+	// never_touch still wins.
+	pt := p(3, "rule:x")
+	pt.Target = "10.1.2.3"
+	if d := c.Decide(pt, benign); d.Verdict != model.VerdictDeny {
+		t.Fatalf("never_touch: %s", d.Verdict)
+	}
+}
