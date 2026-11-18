@@ -1,5 +1,5 @@
 import { useConfig, useHealth, useStatus } from "../api/queries";
-import type { ModuleView } from "../api/types";
+import type { ModuleView, PolicyRule } from "../api/types";
 import { cn, ErrorNote, Field, PageHeader, Panel, Spinner, TimeAgo } from "../components/kit";
 import { compactNumber, formatDuration } from "../lib/format";
 
@@ -105,8 +105,13 @@ export function System() {
                   // biome-ignore lint/suspicious/noArrayIndexKey: policy rules are ordered and have no id
                   <li key={i} className="mono text-[12px]">
                     {r.kind || "*"} by {r.by || "*"}
-                    {r.max_ttl ? ` ≤ ${formatDuration(r.max_ttl)}` : ""} →{" "}
-                    <span className="text-foreground">{r.decide}</span>
+                    {r.max_ttl ? ` ≤ ${formatDuration(r.max_ttl)}` : ""}
+                    {ruleConditions(r).map((c) => (
+                      <span key={c} className="text-muted-foreground">
+                        , {c}
+                      </span>
+                    ))}{" "}
+                    → <span className="text-foreground">{r.decide}</span>
                   </li>
                 ))}
                 {c.policy.rules.length === 0 && <li className="text-faint">none</li>}
@@ -151,6 +156,16 @@ export function System() {
       </div>
     </div>
   );
+}
+
+/** The label and edge matchers of a policy rule, as written in the config. */
+function ruleConditions(r: PolicyRule): string[] {
+  const out: string[] = [];
+  if (r.confidence) out.push(`confidence ${r.confidence}`);
+  if (r.spoofable) out.push(`spoofable ${r.spoofable}`);
+  if (r.attack) out.push(`attack ${r.attack}`);
+  if (r.edge) out.push(`edge ${r.edge}`);
+  return out;
 }
 
 function Mods({ label, items }: { label: string; items: ModuleView[] }) {

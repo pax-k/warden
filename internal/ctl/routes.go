@@ -12,6 +12,7 @@ import (
 
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/core"
+	"github.com/pax-k/warden/internal/policy"
 	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
@@ -350,21 +351,34 @@ func moduleViews(specs []config.ModuleSpec) []moduleView {
 	return out
 }
 
+// policyRuleView is a policy rule with every matcher it has. Leaving one
+// out would show the rule as matching more than it does.
+type policyRuleView struct {
+	Kind       string        `json:"kind,omitempty"`
+	By         string        `json:"by,omitempty"`
+	MaxTTL     time.Duration `json:"max_ttl,omitempty"`
+	Confidence string        `json:"confidence,omitempty"`
+	Spoofable  string        `json:"spoofable,omitempty"`
+	Attack     string        `json:"attack,omitempty"`
+	Edge       string        `json:"edge,omitempty"`
+	Decide     model.Verdict `json:"decide"`
+}
+
+func policyRuleViews(rules []policy.Rule) []policyRuleView {
+	out := make([]policyRuleView, 0, len(rules))
+	for _, r := range rules {
+		m := r.Match
+		out = append(out, policyRuleView{Kind: m.Kind, By: m.By, MaxTTL: m.MaxTTL, Confidence: m.Confidence,
+			Spoofable: m.Spoofable, Attack: m.Attack, Edge: m.Edge, Decide: r.Decide})
+	}
+	return out
+}
+
 // configView is the loaded configuration without module config bodies (which
 // may reference secrets).
 func configView(e *core.Engine) map[string]any {
 	c := e.Config()
 	pol := e.Policy()
-	type ruleView struct {
-		Kind   string        `json:"kind,omitempty"`
-		By     string        `json:"by,omitempty"`
-		MaxTTL time.Duration `json:"max_ttl,omitempty"`
-		Decide model.Verdict `json:"decide"`
-	}
-	rules := make([]ruleView, 0, len(pol.Rules))
-	for _, r := range pol.Rules {
-		rules = append(rules, ruleView{r.Match.Kind, r.Match.By, r.Match.MaxTTL, r.Decide})
-	}
 	return map[string]any{
 		"host":               c.Host,
 		"data_dir":           c.DataDir,
@@ -373,7 +387,7 @@ func configView(e *core.Engine) map[string]any {
 		"policy": map[string]any{
 			"mode": pol.Mode, "never_touch": emptyIfNil(pol.NeverTouch), "default": pol.Default,
 			"rate_limit": map[string]any{"max_actions": pol.RateLimit.MaxActions, "per": pol.RateLimit.Per},
-			"max_ttl":    pol.MaxTTL, "escalation": pol.Escalation, "rules": rules,
+			"max_ttl":    pol.MaxTTL, "escalation": pol.Escalation, "rules": policyRuleViews(pol.Rules),
 		},
 		"sources":   moduleViews(c.Sources),
 		"parsers":   moduleViews(c.Parsers),

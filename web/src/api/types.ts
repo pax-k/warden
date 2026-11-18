@@ -127,10 +127,19 @@ export interface ModuleView {
   tag?: string;
 }
 
+/** A policy rule with every matcher (internal/ctl policyRuleView). Empty matches anything. */
 export interface PolicyRule {
   kind?: string;
   by?: string;
   max_ttl?: number;
+  /** Comparison on the proposing rule's labels.confidence, e.g. ">=2". */
+  confidence?: string;
+  /** Comparison on labels.spoofable, e.g. "<2". */
+  spoofable?: string;
+  /** Glob over ATT&CK technique ids, e.g. "T1110*". */
+  attack?: string;
+  /** Glob over the target's CDN/WAF edge, "kind:provider". */
+  edge?: string;
   decide: string;
 }
 
