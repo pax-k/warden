@@ -89,10 +89,23 @@ export interface RuleDraft {
   rationale?: string;
   by: string;
   status: 'draft' | 'approved' | 'rejected' | 'retired';
+  /**
+   * Mode is how an approved draft runs: "monitor" (decides, never
+   * executes) until the operator promotes it to "enforce".
+   */
+  mode: 'monitor' | 'enforce';
   result: SimResult;
   created: string /* RFC3339 */;
   decided?: string /* RFC3339 */;
 }
+/**
+ * Draft modes.
+ */
+export const ModeMonitor = "monitor";
+/**
+ * Draft modes.
+ */
+export const ModeEnforce = "enforce";
 
 //////////
 // source: store_keys.go

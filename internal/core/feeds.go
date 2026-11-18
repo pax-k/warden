@@ -99,7 +99,14 @@ func feedModeKey(l intel.List) string {
 	return "feed_mode:" + l.Name + "@" + hex.EncodeToString(sum[:6])
 }
 
+// plainHTTP reports whether a feed is fetched without TLS. Anyone on the path
+// can rewrite such a feed, so it may enrich and monitor but never enforce.
+func plainHTTP(l intel.List) bool { return intel.PlainHTTP(l.URL) }
+
 func (e *Engine) feedMode(ctx context.Context, l intel.List) string {
+	if plainHTTP(l) {
+		return FeedMonitor
+	}
 	if m, ok, err := e.store.GetState(ctx, feedModeKey(l)); err == nil && ok && m == FeedEnforce {
 		return FeedEnforce
 	}
@@ -129,6 +136,9 @@ func (e *Engine) SetFeedMode(ctx context.Context, name, mode string) (FeedStatus
 	_, l, err := e.feedList(name)
 	if err != nil {
 		return FeedStatus{}, err
+	}
+	if mode == FeedEnforce && plainHTTP(l) {
+		return FeedStatus{}, fmt.Errorf("%w: feed %s is fetched over plain http, so anyone on the path could rewrite it; use an https:// url to promote it", ErrInvalid, name)
 	}
 	if err := e.store.SetState(ctx, feedModeKey(l), mode); err != nil {
 		return FeedStatus{}, err

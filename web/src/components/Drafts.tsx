@@ -3,7 +3,7 @@ import { Check, FlaskConical, TriangleAlert, X } from "lucide-react";
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { api } from "../api/client";
+import { api, type DraftVerb } from "../api/client";
 import { useCreateDraft, useDecideDraft, useDraft } from "../api/queries";
 import type { RuleDraft, SimResult } from "../api/types";
 import { formatDuration, ipFromKey, shortDate, splitBy } from "../lib/format";
@@ -167,6 +167,18 @@ export function DraftCard({ draft, compact }: { draft: RuleDraft; compact?: bool
         >
           {pending ? "awaiting review" : draft.status}
         </Badge>
+        {draft.status === "approved" && (
+          <Badge
+            data-testid="draft-mode"
+            className={
+              draft.mode === "enforce"
+                ? "border-destructive/40 bg-destructive/10 text-destructive"
+                : "border-sev-low/40 bg-sev-low/10 text-sev-low"
+            }
+          >
+            {draft.mode === "enforce" ? "enforcing" : "monitor"}
+          </Badge>
+        )}
         <span className="text-[12px] text-muted-foreground">
           by {byLabel[byKind] ?? byKind}
           {byName && <span className="mono"> {byName}</span>}
@@ -195,7 +207,8 @@ export function DraftCard({ draft, compact }: { draft: RuleDraft; compact?: bool
         <>
           {autoBlocks && (
             <p className="mt-2 text-[12px] text-muted-foreground">
-              Once approved this is an ordinary rule: under your policy it can block addresses{" "}
+              Once approved the rule starts in monitor mode: it records what it would do and blocks nothing.
+              After you promote it, your policy can let it block addresses{" "}
               <strong className="text-foreground">without asking</strong>.
             </p>
           )}
@@ -219,10 +232,31 @@ export function DraftCard({ draft, compact }: { draft: RuleDraft; compact?: bool
         </>
       )}
       {draft.status === "approved" && (
-        <div className="mt-2.5">
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          {draft.mode === "enforce" ? (
+            <Button
+              size="sm"
+              busy={busy === "demote"}
+              disabled={!!busy}
+              onClick={() => decide.mutate({ id: draft.id, verb: "demote" })}
+            >
+              Back to monitor
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="primary"
+              busy={busy === "promote"}
+              disabled={!!busy}
+              onClick={() => decide.mutate({ id: draft.id, verb: "promote" })}
+            >
+              Promote: let it act
+            </Button>
+          )}
           <Button
             size="sm"
             busy={busy === "retire"}
+            disabled={!!busy}
             onClick={() => decide.mutate({ id: draft.id, verb: "retire" })}
           >
             Unload this rule
@@ -235,6 +269,47 @@ export function DraftCard({ draft, compact }: { draft: RuleDraft; compact?: bool
         </div>
       )}
     </article>
+  );
+}
+
+/** Mode and controls for a rule loaded from an approved draft (on the rule's row). */
+export function ApprovedDraftControls({
+  draft,
+  busy,
+  onVerb,
+}: {
+  draft: RuleDraft;
+  busy: boolean;
+  onVerb: (verb: DraftVerb) => void;
+}) {
+  const enforcing = draft.mode === "enforce";
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-testid="approved-draft">
+      <span className="text-muted-foreground">
+        Loaded from an approved draft,{" "}
+        {enforcing ? (
+          <strong className="text-foreground">enforcing</strong>
+        ) : (
+          <>
+            <strong className="text-foreground">monitor mode</strong>: it records what it would do and blocks
+            nothing
+          </>
+        )}
+        .
+      </span>
+      {enforcing ? (
+        <Button size="sm" busy={busy} onClick={() => onVerb("demote")}>
+          Back to monitor
+        </Button>
+      ) : (
+        <Button size="sm" variant="primary" busy={busy} onClick={() => onVerb("promote")}>
+          Promote: let it act
+        </Button>
+      )}
+      <Button size="sm" busy={busy} onClick={() => onVerb("retire")}>
+        Unload this rule
+      </Button>
+    </div>
   );
 }
 

@@ -95,6 +95,9 @@ export interface EventFilter {
   cursor?: string;
 }
 
+/** What the operator can do with a rule draft. promote/demote switch an approved draft between enforce and monitor. */
+export type DraftVerb = "approve" | "reject" | "retire" | "promote" | "demote";
+
 export const api = {
   session: () => get<Session>("/session"),
   login: (token: string) => request<{ authenticated: boolean }>("POST", "/login", undefined, { token }),
@@ -143,8 +146,12 @@ export const api = {
     request<RuleDraft>("POST", "/v1/drafts", undefined, body),
   simulateDraft: (body: { yaml: string }) =>
     request<SimResult>("POST", "/v1/drafts/simulate", undefined, body),
-  decideDraft: (id: string, verb: "approve" | "reject" | "retire") =>
-    request<RuleDraft>("POST", `/v1/drafts/${encodeURIComponent(id)}/${verb}`),
+  decideDraft: (id: string, verb: DraftVerb) =>
+    verb === "promote" || verb === "demote"
+      ? request<RuleDraft>("POST", `/v1/drafts/${encodeURIComponent(id)}/promote`, {
+          mode: verb === "promote" ? "enforce" : "monitor",
+        })
+      : request<RuleDraft>("POST", `/v1/drafts/${encodeURIComponent(id)}/${verb}`),
 
   geo: (ips: string[]) =>
     get<{ enabled: boolean; database?: string; attribution?: string; results: Record<string, GeoInfo> }>(

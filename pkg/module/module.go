@@ -31,6 +31,17 @@ type Deps struct {
 	Clock clock.Clock
 	Host  string
 	State StateStore // small persistent key/value (cursors, offsets); may be nil
+	// Count adds n to a counter exported on /metrics; the name may carry
+	// labels (`warden_x_total{source="auth"}`). May be nil; use Add.
+	Count func(name string, n uint64)
+}
+
+// Add counts through d.Count when the core provided one. Every new failure
+// path in a module (a dropped line, a shed key) is counted this way.
+func (d Deps) Add(name string, n uint64) {
+	if d.Count != nil {
+		d.Count(name, n)
+	}
 }
 
 // StateStore lets modules persist small bits of state (e.g. a file offset).

@@ -19,6 +19,7 @@ type trackedEnforcer struct {
 	inner     enforcer.Enforcer
 	downSince atomic.Pointer[time.Time]
 	lastErr   atomic.Pointer[string]
+	epoch     atomic.Pointer[string]
 }
 
 func (t *trackedEnforcer) note(err error) {
@@ -51,10 +52,24 @@ func (t *trackedEnforcer) Reconcile(ctx context.Context, active []model.Receipt)
 }
 
 // ping checks reachability when the enforcer supports it (the socket client).
-func (t *trackedEnforcer) ping(ctx context.Context) {
+// It reports true when the enforcer's epoch changed since the last ping: the
+// enforcer restarted, flushed its feed sets, and needs a reconcile.
+func (t *trackedEnforcer) ping(ctx context.Context) (restarted bool) {
+	if p, ok := t.inner.(interface {
+		Epoch(context.Context) (string, error)
+	}); ok {
+		epoch, err := p.Epoch(ctx)
+		t.note(err)
+		if err != nil || epoch == "" {
+			return false
+		}
+		prev := t.epoch.Swap(&epoch)
+		return prev != nil && *prev != epoch
+	}
 	if p, ok := t.inner.(interface{ Ping(context.Context) error }); ok {
 		t.note(p.Ping(ctx))
 	}
+	return false
 }
 
 // queuedAction is an automatic action waiting for the enforcer to come back.
@@ -187,7 +202,13 @@ func (e *Engine) failureLoop(ctx context.Context) {
 		n++
 		e.retryQueued(ctx)
 		if n%15 == 0 { // every 30s
-			e.enfTrack.ping(ctx)
+			if e.enfTrack.ping(ctx) {
+				e.log.Warn("enforcer restarted; reconciling bans and feed sets")
+				e.Metrics.Inc("warden_enforcer_restarts_total")
+				if err := e.reconcile(ctx); err != nil {
+					e.log.Error("reconcile after enforcer restart", "err", err)
+				}
+			}
 			e.checkDrops(e.clock.Now())
 		}
 		h := e.Health()

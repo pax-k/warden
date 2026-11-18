@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/pax-k/warden/internal/policy"
 	"github.com/pax-k/warden/modules/auditor/listeners"
 )
 
@@ -179,7 +180,11 @@ func neverTouch(s System, extra []string) ([]Seed, []string, error) {
 
 func parsePrefix(s string) (netip.Prefix, error) {
 	if strings.Contains(s, "/") {
-		return netip.ParsePrefix(s)
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			return p, err
+		}
+		return policy.UnmapPrefix(p), nil
 	}
 	a, err := netip.ParseAddr(s)
 	if err != nil {

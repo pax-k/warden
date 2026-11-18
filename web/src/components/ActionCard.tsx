@@ -15,6 +15,19 @@ const byLabel: Record<string, string> = {
 };
 
 /**
+ * The reason a proposal gives. A model's reason is quoted and marked: the
+ * model may have been steered by the logs it read (ADR 0005).
+ */
+function Reason({ byKind, text }: { byKind: string; text: string }) {
+  if (byKind !== "analyst" && byKind !== "chat") return <>{text}</>;
+  return (
+    <span title="Written by a language model, which may have been steered by the logs it read. Check the evidence.">
+      <span className="text-warn">model-written:</span> “{text}”
+    </span>
+  );
+}
+
+/**
  * The labels of the rule that proposed an action. Actions do not store them;
  * the proposal does, on its incident's signals (shared cache with the incident
  * page).
@@ -69,7 +82,12 @@ export function ActionCard({ action, compact }: { action: ActionRow; compact?: b
         <p className="line-clamp-2 text-[12px] break-words text-muted-foreground">
           <span className="text-foreground">{byLabel[byKind] ?? byKind}</span>
           {byName && <span className="mono text-[#c9cbd1]"> {byName}</span>}
-          {action.reason && <> · {action.reason}</>}
+          {action.reason && (
+            <>
+              {" "}
+              · <Reason byKind={byKind} text={action.reason} />
+            </>
+          )}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <LabelBadges labels={labels} />
@@ -148,7 +166,9 @@ export function ActionCard({ action, compact }: { action: ActionRow; compact?: b
           </>
         )}
         <dt className="text-muted-foreground">Reason</dt>
-        <dd className="break-words whitespace-pre-wrap">{action.reason || "—"}</dd>
+        <dd className="break-words whitespace-pre-wrap">
+          {action.reason ? <Reason byKind={byKind} text={action.reason} /> : "—"}
+        </dd>
         <dt className="text-muted-foreground">Policy</dt>
         <dd className="break-words text-muted-foreground">{action.decision || "—"}</dd>
         {action.receipt && action.status === "applied" && (

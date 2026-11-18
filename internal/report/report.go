@@ -41,6 +41,9 @@ type queued struct {
 // Send queues a report; it drops (and counts) if the queue is full.
 func (r *Reporter) Send(rep model.Report) { r.send(queued{rep: rep}) }
 
+// Dropped counts reports dropped because the delivery queue was full.
+func (r *Reporter) Dropped() uint64 { return r.dropped.Load() }
+
 // SendFiltered queues a report only for notifiers that choose their reports
 // themselves (module.ReportFilter), e.g. an incident below the alert
 // threshold that a sighting notifier may still want.
@@ -125,10 +128,22 @@ func Incident(host string, inc *model.Incident, actions []model.Action) model.Re
 	}
 }
 
+// ModelWritten reports whether a proposal's text came from a language model
+// (the analyst or the chat agent).
+func ModelWritten(by string) bool {
+	return strings.HasPrefix(by, "analyst:") || strings.HasPrefix(by, "chat:")
+}
+
 // Approval asks a human to approve a pending action.
 func Approval(host string, a model.Action, inc *model.Incident) model.Report {
+	reason := a.Reason
+	if ModelWritten(a.By) {
+		// The model may have been steered by the logs it read (ADR 0005): say
+		// so, and quote the reason rather than present it as warden's.
+		reason = fmt.Sprintf("model-written, unverified: %q", a.Reason)
+	}
 	body := fmt.Sprintf("Action %s needs approval on %s\n%s %s ttl=%s\nProposed by %s: %s\n\nApprove: warden ctl approve %s\nReject:  warden ctl reject %s\n",
-		a.ID, host, a.Kind, a.Target, a.TTL, a.By, a.Reason, a.ID, a.ID)
+		a.ID, host, a.Kind, a.Target, a.TTL, a.By, reason, a.ID, a.ID)
 	sev := model.SevMedium
 	if inc != nil {
 		sev = inc.Severity

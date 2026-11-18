@@ -74,6 +74,21 @@ func (s *Service) parse(text string) (threshold.Rule, error) {
 	if r.Propose != nil && r.Propose.Kind != model.ActBlockIP {
 		return zero, fmt.Errorf("%w: propose.kind must be block_ip", ErrInput)
 	}
+	// Drafts are often model-written. Labels (confidence, spoofable) steer
+	// policy, so a draft must not choose its own; and a ban must target the
+	// event's source, not a field the attacker writes (a user name, a
+	// header) that happens to hold someone else's address.
+	if r.Labels != nil {
+		return zero, fmt.Errorf("%w: labels are set by the operator after review, not in a draft", ErrInput)
+	}
+	if r.Propose != nil {
+		if r.Propose.Target != "" && r.Propose.Target != "src_ip" {
+			return zero, fmt.Errorf("%w: propose.target must be src_ip", ErrInput)
+		}
+		if r.Propose.Target == "" && (len(r.GroupBy) == 0 || r.GroupBy[0] != "src_ip") {
+			return zero, fmt.Errorf("%w: a draft that proposes a ban must group by src_ip first (or set propose.target: src_ip)", ErrInput)
+		}
+	}
 	for _, info := range s.e.RuleInfos() {
 		if info.ID == r.ID {
 			return zero, fmt.Errorf("%w: a rule with id %q is already loaded", ErrInput, r.ID)
@@ -163,9 +178,10 @@ func (s *Service) attach(ctx context.Context, r threshold.Rule) error {
 }
 
 // Approve attaches a pending draft to the running pipeline and, when a rules
-// directory is configured, writes it there so it survives a restart. From
-// then on it is an ordinary rule: its proposals are attributed to "rule:<id>"
-// and policy treats them like any other rule's.
+// directory is configured, writes it there so it survives a restart. Its
+// proposals are attributed to "rule:<id>", and it starts in monitor mode:
+// policy decides as usual but nothing executes until the operator promotes
+// it (Promote).
 func (s *Service) Approve(ctx context.Context, id string) (store.RuleDraft, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -190,7 +206,15 @@ func (s *Service) Approve(ctx context.Context, id string) (store.RuleDraft, erro
 			return d, err
 		}
 	}
+	// The mode is set before the detector is attached, so its first signal
+	// already decides in monitor.
+	mode := d.Mode
+	if mode == "" {
+		mode = store.ModeMonitor
+	}
+	s.e.SetDraftMode(r.ID, mode)
 	if err := s.attach(ctx, r); err != nil {
+		s.e.ClearDraftMode(r.ID)
 		if s.dir != "" {
 			_ = os.Remove(s.file(r.ID))
 		}
@@ -199,7 +223,7 @@ func (s *Service) Approve(ctx context.Context, id string) (store.RuleDraft, erro
 	if err := st.SetDraftStatus(ctx, id, store.DraftPending, store.DraftApproved, time.Now().UTC()); err != nil {
 		return d, err
 	}
-	s.log.Info("rule draft approved", "rule", r.ID, "draft", id, "by", d.By)
+	s.log.Info("rule draft approved in monitor mode", "rule", r.ID, "draft", id, "by", d.By, "mode", mode)
 	s.e.NotifyRulesChanged()
 	return st.GetDraft(ctx, id)
 }
@@ -219,6 +243,32 @@ func (s *Service) Reject(ctx context.Context, id string) (store.RuleDraft, error
 	return st.GetDraft(ctx, id)
 }
 
+// Promote moves an approved draft from monitor to enforce (or back, with
+// mode "monitor"). Only the operator calls it; the chat agent has no tool
+// for it.
+func (s *Service) Promote(ctx context.Context, id, mode string) (store.RuleDraft, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.e.Store()
+	d, err := st.GetDraft(ctx, id)
+	if err != nil {
+		return d, err
+	}
+	if d.Status != store.DraftApproved {
+		return d, fmt.Errorf("%w: draft is %s", core.ErrConflict, d.Status)
+	}
+	if err := st.SetDraftMode(ctx, id, mode); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return d, err
+		}
+		return d, fmt.Errorf("%w: %v", ErrInput, err)
+	}
+	s.e.SetDraftMode(d.RuleID, mode)
+	s.log.Info("approved rule mode changed", "rule", d.RuleID, "draft", id, "mode", mode)
+	s.e.NotifyRulesChanged()
+	return st.GetDraft(ctx, id)
+}
+
 // Retire detaches an approved rule and removes its file.
 func (s *Service) Retire(ctx context.Context, id string) (store.RuleDraft, error) {
 	s.mu.Lock()
@@ -232,6 +282,7 @@ func (s *Service) Retire(ctx context.Context, id string) (store.RuleDraft, error
 		return d, fmt.Errorf("%w: draft is %s", core.ErrConflict, d.Status)
 	}
 	s.e.RemoveDetector(detectorPrefix + d.RuleID)
+	s.e.ClearDraftMode(d.RuleID)
 	if s.dir != "" {
 		if err := os.Remove(s.file(d.RuleID)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return d, err
@@ -262,13 +313,22 @@ func (s *Service) Load(ctx context.Context) {
 		if err == nil && r.ID != strings.TrimSuffix(filepath.Base(f), ".yaml") {
 			err = fmt.Errorf("rule id %q does not match the file name", r.ID)
 		}
+		// A file with no approved draft behind it (written by hand, or by
+		// something else that can write the directory) runs in monitor.
+		mode := store.ModeMonitor
 		if err == nil {
-			err = s.attach(ctx, r)
+			if m, ok, merr := s.e.Store().ApprovedDraftMode(ctx, r.ID); merr == nil && ok {
+				mode = m
+			}
+			s.e.SetDraftMode(r.ID, mode)
+			if err = s.attach(ctx, r); err != nil {
+				s.e.ClearDraftMode(r.ID)
+			}
 		}
 		if err != nil {
 			s.log.Error("approved rule skipped", "file", f, "err", err)
 			continue
 		}
-		s.log.Info("approved rule loaded", "rule", r.ID)
+		s.log.Info("approved rule loaded", "rule", r.ID, "mode", mode)
 	}
 }

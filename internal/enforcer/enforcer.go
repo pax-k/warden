@@ -163,6 +163,9 @@ func (l *Local) validate(kind model.ActionKind, target string, ttl time.Duration
 		if err != nil {
 			return fmt.Errorf("%w: bad ip %q", ErrRefused, target)
 		}
+		if err := policy.CheckBanAddr(addr); err != nil {
+			return fmt.Errorf("%w: %s: %v", ErrRefused, target, err)
+		}
 		if policy.Protected(addr, l.neverTouch) {
 			return fmt.Errorf("%w: %s is in never_touch", ErrRefused, target)
 		}
@@ -216,6 +219,20 @@ func (l *Local) Revert(ctx context.Context, r model.Receipt) error {
 		delete(l.sets, r.Target)
 	}
 	return nil
+}
+
+// FlushFeeds empties feed sets left in the kernel by a previous enforcer. It
+// runs once at startup: their receipts died with that process, so nothing
+// would ever expire them. The daemon restores current feeds by reconciling
+// as soon as it sees the new epoch. Bans keep their kernel timeouts.
+func (l *Local) FlushFeeds(ctx context.Context) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f, ok := l.actuators[model.ActBlockSet].(interface{ FlushFeeds(context.Context) error })
+	if !ok {
+		return nil
+	}
+	return f.FlushFeeds(ctx)
 }
 
 // Run removes feed sets whose time is up, so a feed that stops updating, or

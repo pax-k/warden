@@ -65,6 +65,22 @@ type Detector struct {
 	match    *matcher
 	hasCVE   bool
 	answered map[string]time.Time // key|pattern -> last cve-probe-answered signal
+	// lastSweep and onShed bound the answered map (see answeredSignal).
+	lastSweep time.Time
+	onShed    func()
+}
+
+// maxAnswered caps the answered map: keys are attacker-chosen (source and
+// pattern), so many sources probing a site that answers 2xx must not grow it
+// without bound. Past the cap new pairs are shed and counted.
+const maxAnswered = 50_000
+
+// CountShed reports keys the detector refuses at its caps as
+// warden_detector_keys_shed_total{rule=...}.
+func (d *Detector) CountShed(deps module.Deps) {
+	name := `warden_detector_keys_shed_total{rule="` + d.ruleID + `"}`
+	d.onShed = func() { deps.Add(name, 1) }
+	d.win.OnShed = d.onShed
 }
 
 // AnsweredRuleID is the rule id of the signal for a CVE probe answered 2xx.
@@ -119,7 +135,7 @@ func ValidatePatterns(ps []Pattern) error {
 	return nil
 }
 
-func (d *Detector) Provision(_ context.Context, _ module.Deps, c module.Config) error {
+func (d *Detector) Provision(_ context.Context, deps module.Deps, c module.Config) error {
 	cfg := config{Threshold: 3, Window: 10 * time.Minute, Severity: model.SevMedium}
 	if err := c.Decode(&cfg); err != nil {
 		return err
@@ -129,7 +145,11 @@ func (d *Detector) Provision(_ context.Context, _ module.Deps, c module.Config) 
 	}
 	cfg.Patterns = append(cfg.Patterns, cfg.ExtraPatterns...)
 	d.ruleID = RuleID
-	return d.setup(cfg)
+	if err := d.setup(cfg); err != nil {
+		return err
+	}
+	d.CountShed(deps)
+	return nil
 }
 
 func (d *Detector) setup(cfg config) error {
@@ -243,12 +263,21 @@ func (d *Detector) answeredSignal(e *model.Event, pattern string, labels *model.
 	if last, ok := d.answered[k]; ok && e.Time.Sub(last) < d.cfg.Window {
 		return nil
 	}
-	if len(d.answered) > 10000 {
+	// Sweep once the map is large, at most once per window/16: sweeping on
+	// every call while every entry is live only burns the hot path.
+	if len(d.answered) > 10000 && (d.lastSweep.IsZero() || e.Time.Sub(d.lastSweep) >= max(d.cfg.Window/16, time.Second)) {
+		d.lastSweep = e.Time
 		for kk, t := range d.answered {
 			if e.Time.Sub(t) >= d.cfg.Window {
 				delete(d.answered, kk)
 			}
 		}
+	}
+	if _, ok := d.answered[k]; !ok && len(d.answered) >= maxAnswered {
+		if d.onShed != nil {
+			d.onShed()
+		}
+		return nil
 	}
 	d.answered[k] = e.Time
 	rid := AnsweredRuleID(d.ruleID)

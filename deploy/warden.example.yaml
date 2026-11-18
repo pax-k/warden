@@ -8,7 +8,9 @@ log_level: info                # debug | info | warn | error
 
 pipeline:
   queue_size: 10000            # raw records buffered; overflow is dropped and counted, never blocks sources
-  retention: 168h              # keep raw events for 7 days (incidents/actions are kept)
+  retention: 168h              # keep raw events for 7 days
+  incident_retention: 0s       # prune closed incidents older than this; 0s keeps them all
+  action_retention: 0s         # prune finished actions (expired, reverted, denied, ...) older than this; 0s keeps them all
 
 # --- Sources: where log lines come from. `tag` routes records to a parser. ---
 sources:
@@ -126,7 +128,7 @@ policy:
 enforcer:
   socket: /run/warden/enforcer.sock
   socket_group: warden         # daemon user's group; socket is 0660
-  allowed_uids: []             # optionally restrict by peer uid (SO_PEERCRED) in addition to the group
+  allowed_uids: []             # peer uids (SO_PEERCRED) allowed besides root; empty = the `warden` user's uid
   embedded: false              # true runs it in-process (development only)
   on_unreachable: queue        # queue (retry automatic actions until queue_timeout) | drop
   queue_size: 100

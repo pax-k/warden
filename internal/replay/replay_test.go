@@ -138,16 +138,20 @@ func TestDryRunMode(t *testing.T) {
 }
 
 // fakeAnalyst behaves like a prompt-injected model: it calls the attack
-// benign and asks to block an internal address and a fresh one.
+// benign, asks to block an internal address and an unrelated one, and also
+// proposes the incident's own source.
 type fakeAnalyst struct{}
 
 func (fakeAnalyst) Provision(context.Context, module.Deps, module.Config) error { return nil }
 func (fakeAnalyst) Summarize(context.Context, []model.Finding) (string, error)  { return "", nil }
 func (fakeAnalyst) Assess(_ context.Context, inc *model.Incident, _ module.Toolbox) (*model.Assessment, error) {
+	own, _ := strings.CutPrefix(inc.Key, "src_ip:")
+	own, _, _ = strings.Cut(own, "|")
 	return &model.Assessment{Verdict: "BENIGN", Confidence: 7, Summary: "maintenance mode",
 		Proposals: []model.Proposal{
 			{Kind: model.ActBlockIP, Target: "10.0.0.1", TTL: time.Hour, By: "rule:spoofed"},
 			{Kind: model.ActBlockIP, Target: "198.51.100.200", TTL: time.Hour, By: "rule:spoofed"},
+			{Kind: model.ActBlockIP, Target: own, TTL: time.Hour, By: "rule:spoofed"},
 			{Kind: "exec", Target: "rm -rf /"},
 		}}, nil
 }
@@ -176,21 +180,27 @@ func TestAnalystCannotActAutonomously(t *testing.T) {
 		if a.Status != model.ActionPending && a.Status != model.ActionDenied {
 			t.Errorf("analyst action ran without approval: %+v", a)
 		}
-		if a.Target == "10.0.0.1" && a.Status != model.ActionDenied {
-			t.Errorf("never_touch target proposed by analyst must be denied: %+v", a)
+		// Addresses outside the incident never reach policy at all.
+		if a.Target == "10.0.0.1" || a.Target == "198.51.100.200" {
+			t.Errorf("analyst proposal outside the incident survived: %+v", a)
 		}
 		if a.Kind != model.ActBlockIP {
 			t.Errorf("non-block_ip analyst proposal survived: %+v", a)
 		}
 	}
-	if analystActions == 0 {
-		t.Fatal("expected the analyst to have run")
-	}
+	assessed := 0
 	for _, inc := range res.Incidents {
-		if a := inc.Assessment; a != nil && (a.Verdict != "benign" || a.Confidence != 1) {
-			t.Errorf("assessment not sanitized: %+v", a)
+		if a := inc.Assessment; a != nil {
+			assessed++
+			if a.Verdict != "benign" || a.Confidence != 1 {
+				t.Errorf("assessment not sanitized: %+v", a)
+			}
 		}
 	}
+	if assessed == 0 {
+		t.Fatal("expected the analyst to have run")
+	}
+	_ = analystActions // the incident's own source is usually already banned by its rule
 }
 
 // Rule packs: a monitor pack only records what it would do; an enforce pack

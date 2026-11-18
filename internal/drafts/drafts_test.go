@@ -112,6 +112,9 @@ func TestDraftValidation(t *testing.T) {
 			"zero count":          strings.Replace(fastSSH, "count: 3", "count: 0", 1),
 			"non-block proposal":  strings.Replace(fastSSH, "kind: block_ip", "kind: exec", 1),
 			"oversized":           fastSSH + "# " + strings.Repeat("x", 9000),
+			"self-labelled":       fastSSH + "labels: {confidence: 3, spoofable: 0}\n",
+			"bans a user field":   strings.Replace(fastSSH, "propose: {kind: block_ip, ttl: 1h}", "propose: {kind: block_ip, target: user, ttl: 1h}", 1),
+			"groups by user":      strings.Replace(fastSSH, "group_by: src_ip", "group_by: [user, src_ip]", 1),
 		}
 		for name, y := range bad {
 			if _, err := s.Create(ctx, y, "why", "operator"); !errors.Is(err, drafts.ErrInput) {
@@ -164,6 +167,19 @@ func TestApproveLoadsRuleAndSurvivesRestart(t *testing.T) {
 		if !has() {
 			t.Fatal("approved rule is not in the running rule set")
 		}
+		// Approved drafts start in monitor; only Promote enforces them.
+		if mode, _ := e.RuleMode("ssh-fail-fast"); mode != store.ModeMonitor || got.Mode != store.ModeMonitor {
+			t.Fatalf("approved draft mode: engine %q, store %q", mode, got.Mode)
+		}
+		if p, err := s.Promote(ctx, d.ID, store.ModeEnforce); err != nil || p.Mode != store.ModeEnforce {
+			t.Fatalf("promote: %+v %v", p, err)
+		}
+		if mode, _ := e.RuleMode("ssh-fail-fast"); mode != store.ModeEnforce {
+			t.Fatalf("after promote: %q", mode)
+		}
+		if _, err := s.Promote(ctx, d.ID, "yolo"); !errors.Is(err, drafts.ErrInput) {
+			t.Errorf("bad mode: %v", err)
+		}
 		b, err := os.ReadFile(filepath.Join(dir, "ssh-fail-fast.yaml"))
 		if err != nil || !strings.Contains(string(b), "id: ssh-fail-fast") {
 			t.Fatalf("rule file: %q %v", b, err)
@@ -192,6 +208,11 @@ func TestApproveLoadsRuleAndSurvivesRestart(t *testing.T) {
 		}
 		if !ids["ssh-fail-fast"] || ids["other-id"] {
 			t.Fatalf("after restart: %v", ids)
+		}
+		// This store has no approved draft for the file (a fresh database,
+		// like a file someone placed by hand): it runs in monitor.
+		if mode, _ := e.RuleMode("ssh-fail-fast"); mode != store.ModeMonitor {
+			t.Fatalf("rule file without a draft: %q", mode)
 		}
 		_ = draftID
 	})

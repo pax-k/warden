@@ -190,3 +190,33 @@ func TestDropAlertHealth(t *testing.T) {
 		t.Fatal("analyst is not configured: off")
 	}
 }
+
+type epochEnforcer struct {
+	flakyEnforcer
+	epoch atomic.Pointer[string]
+}
+
+func (f *epochEnforcer) Epoch(context.Context) (string, error) { return *f.epoch.Load(), nil }
+
+// A new enforcer epoch means it restarted and flushed its feed sets: the
+// daemon must notice and reconcile.
+func TestPingDetectsEnforcerRestart(t *testing.T) {
+	f := &epochEnforcer{}
+	one, two := "one", "two"
+	f.epoch.Store(&one)
+	tr := &trackedEnforcer{inner: f}
+	ctx := context.Background()
+	if tr.ping(ctx) {
+		t.Fatal("first ping reported a restart")
+	}
+	if tr.ping(ctx) {
+		t.Fatal("same epoch reported a restart")
+	}
+	f.epoch.Store(&two)
+	if !tr.ping(ctx) {
+		t.Fatal("new epoch not reported")
+	}
+	if tr.ping(ctx) {
+		t.Fatal("restart reported twice")
+	}
+}

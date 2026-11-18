@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pax-k/warden/internal/evidence"
 	"github.com/pax-k/warden/internal/policy"
@@ -90,6 +91,13 @@ func (r *analystRunner) enqueue(id, key string) {
 	day := time.Now().UTC().Format("2006-01-02")
 	if day != r.day {
 		r.day, r.used = day, 0
+		// A new day: forget keys older than the window, so the map does
+		// not keep every key assessed since start.
+		for k, t := range r.lastSeen {
+			if time.Since(t) >= r.e.cfg.Correlation.Window {
+				delete(r.lastSeen, k)
+			}
+		}
 	}
 	if r.used >= r.e.cfg.Analyst.DailyBudget {
 		r.e.Metrics.Inc("warden_analyst_budget_exhausted_total")
@@ -155,9 +163,18 @@ func (r *analystRunner) handle(ctx context.Context, id string) {
 		inc = live
 	}
 	var acts []model.Action
+	var autos []*autoApply
 	for _, p := range as.Proposals {
-		if a, ok := e.proposeLocked(ctx, inc, p); ok {
+		if !proposalOnIncident(p, inc) {
+			e.log.Warn("analyst proposed an address outside the incident; dropped", "incident", inc.ID, "target", p.Target)
+			e.Metrics.Inc(`warden_proposals_dropped_total{reason="off_incident"}`)
+			continue
+		}
+		if a, auto, ok := e.proposeLocked(ctx, inc, p); ok {
 			acts = append(acts, a)
+			if auto != nil {
+				autos = append(autos, auto)
+			}
 		}
 	}
 	if err := e.store.SaveIncident(ctx, inc); err != nil {
@@ -165,11 +182,61 @@ func (r *analystRunner) handle(ctx context.Context, id string) {
 	}
 	snap := cloneIncident(inc)
 	e.mu.Unlock()
+	// Analyst proposals are always "ask", so this is empty unless policy
+	// changes; kept so an automatic decision is never left unapplied.
+	acts = e.applyAll(ctx, acts, autos)
 	e.publish(UpdateIncident, snap)
 	e.rep.Send(report.Incident(e.cfg.Host, &snap, acts))
 }
 
 var validVerdicts = map[string]bool{"malicious": true, "suspicious": true, "benign": true, "unknown": true}
+
+// incidentAddrs are the source addresses an incident is about: the src_ip
+// of its key and of its signals' keys. Only a key's first part counts: a
+// later part may follow an attacker-written field (a user name holding
+// "x|src_ip:203.0.113.7").
+func incidentAddrs(inc *model.Incident) map[netip.Addr]bool {
+	out := map[netip.Addr]bool{}
+	add := func(key string) {
+		first, _, _ := strings.Cut(key, "|")
+		if v, ok := strings.CutPrefix(first, "src_ip:"); ok {
+			if a, err := netip.ParseAddr(v); err == nil {
+				out[a.Unmap()] = true
+			}
+		}
+	}
+	if inc == nil {
+		return out
+	}
+	add(inc.Key)
+	for _, s := range inc.Signals {
+		add(s.Key)
+	}
+	return out
+}
+
+// proposalOnIncident reports whether a model-written block_ip proposal
+// targets one of the incident's own sources. Text in a log line can steer a
+// model into proposing any address (the operator's DNS, a partner); that
+// proposal is dropped before it reaches the approval queue.
+func proposalOnIncident(p model.Proposal, inc *model.Incident) bool {
+	a, err := netip.ParseAddr(p.Target)
+	if err != nil {
+		return false
+	}
+	return incidentAddrs(inc)[a.WithZone("").Unmap()]
+}
+
+// truncRunes cuts s to at most n bytes without splitting a UTF-8 rune.
+func truncRunes(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
 
 // sanitizeAssessment enforces the output contract regardless of what the model
 // returned: known verdict, bounded confidence and text, at most a few
@@ -184,18 +251,14 @@ func sanitizeAssessment(a *model.Assessment, by string, now time.Time) {
 		a.Confidence = 0
 	}
 	a.Confidence = math.Max(0, math.Min(1, a.Confidence))
-	if len(a.Summary) > 4000 {
-		a.Summary = a.Summary[:4000]
-	}
+	a.Summary = truncRunes(a.Summary, 4000)
 	var ps []model.Proposal
 	for _, p := range a.Proposals {
 		if p.Kind != model.ActBlockIP || len(ps) >= maxAnalystProposals {
 			continue
 		}
 		p.By = by
-		if len(p.Reason) > 500 {
-			p.Reason = p.Reason[:500]
-		}
+		p.Reason = truncRunes(p.Reason, 500)
 		ps = append(ps, p)
 	}
 	a.Proposals = ps
@@ -227,6 +290,10 @@ func (e *Engine) protected(addr netip.Addr) bool {
 	e.mu.Unlock()
 	return policy.Protected(addr, pol.Prefixes())
 }
+
+// Now is the engine's clock (simulated in replay), for tools that take
+// relative times.
+func (t *toolbox) Now() time.Time { return t.e.clock.Now() }
 
 func (t *toolbox) QueryEvents(ctx context.Context, q module.EventQuery) ([]model.Event, error) {
 	if q.Limit <= 0 || q.Limit > 200 {

@@ -147,6 +147,48 @@ func TestLoginThrottle(t *testing.T) {
 	}
 }
 
+// Bearer guesses count against the throttle, and once locked out even the
+// right token is refused.
+func TestBearerThrottled(t *testing.T) {
+	s, srv := newTestServer(t, Options{})
+	now := time.Now()
+	s.now = func() time.Time { return now }
+	for range loginFailLimit {
+		if resp, _ := do(t, http.DefaultClient, "GET", srv.URL+"/api/v1/x", "", map[string]string{"Authorization": "Bearer wrong-guess"}); resp.StatusCode != 401 {
+			t.Fatalf("bad bearer = %d", resp.StatusCode)
+		}
+	}
+	if resp, _ := do(t, http.DefaultClient, "GET", srv.URL+"/api/v1/x", "", map[string]string{"Authorization": "Bearer " + testToken}); resp.StatusCode != 401 {
+		t.Fatalf("bearer while throttled = %d, want 401", resp.StatusCode)
+	}
+	now = now.Add(loginFailWindow + time.Second)
+	if resp, _ := do(t, http.DefaultClient, "GET", srv.URL+"/api/v1/x", "", map[string]string{"Authorization": "Bearer " + testToken}); resp.StatusCode != 200 {
+		t.Fatalf("bearer after window = %d", resp.StatusCode)
+	}
+}
+
+// One noisy client does not lock out the others; many clients together hit
+// the global cap.
+func TestThrottlePerClient(t *testing.T) {
+	s, _ := newTestServer(t, Options{})
+	now := time.Now()
+	for range loginFailLimit {
+		s.fail(now, "203.0.113.1")
+	}
+	if !s.throttled(now, "203.0.113.1") || s.throttled(now, "198.51.100.2") {
+		t.Fatal("per-client limit wrong")
+	}
+	for i := range loginFailLimitGlobal {
+		s.fail(now, "198.51.100."+string(rune('a'+i%26)))
+	}
+	if !s.throttled(now, "192.0.2.77") {
+		t.Fatal("global limit not applied")
+	}
+	if s.throttled(now.Add(loginFailWindow+time.Second), "192.0.2.77") {
+		t.Fatal("failures did not expire")
+	}
+}
+
 func TestGuards(t *testing.T) {
 	_, srv := newTestServer(t, Options{Hosts: []string{"warden.internal"}})
 	auth := func(extra map[string]string) map[string]string {

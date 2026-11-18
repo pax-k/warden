@@ -164,14 +164,27 @@ func ParsePrefixes(in []string) ([]netip.Prefix, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, p.Masked())
+		out = append(out, UnmapPrefix(p))
 	}
 	return out, nil
 }
 
-// Protected reports whether addr is inside any prefix.
+// UnmapPrefix turns an IPv4-mapped IPv6 prefix (::ffff:203.0.113.0/120) into
+// its IPv4 form (203.0.113.0/24) and masks it. Targets are unmapped before
+// they are checked, so a mapped never_touch entry would otherwise protect
+// nothing. A mapped prefix wider than /96 has no IPv4 form and is kept as is.
+func UnmapPrefix(p netip.Prefix) netip.Prefix {
+	if p.Addr().Is4In6() && p.Bits() >= 96 {
+		return netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96).Masked()
+	}
+	return p.Masked()
+}
+
+// Protected reports whether addr is inside any prefix. The zone is dropped
+// first: a zoned address is never contained in a prefix, so keeping it would
+// make every address with "%anything" unprotected.
 func Protected(addr netip.Addr, prefixes []netip.Prefix) bool {
-	addr = addr.Unmap()
+	addr = addr.WithZone("").Unmap()
 	for _, p := range prefixes {
 		if p.Contains(addr) {
 			return true
@@ -229,12 +242,12 @@ func (c *Config) Decide(p model.Proposal, st State) model.Decision {
 		if err != nil {
 			return deny("invalid IP target")
 		}
+		if err := CheckBanAddr(addr); err != nil {
+			return deny(err.Error())
+		}
 		addr = addr.Unmap()
 		if Protected(addr, c.prefixes) {
 			return deny("target is in never_touch")
-		}
-		if !addr.IsGlobalUnicast() && !addr.IsPrivate() {
-			return deny("target is not a unicast address")
 		}
 		d.Proposal.Target = addr.String()
 	case model.ActNotify:
@@ -467,7 +480,7 @@ func SplitAround(prefixes, cut []netip.Prefix) (kept []netip.Prefix, touched int
 }
 
 // ParseSet parses a block_set's prefixes, rejecting anything that is not a
-// masked prefix.
+// masked prefix or that CheckFeedPrefix refuses.
 func ParseSet(prefixes []string) ([]netip.Prefix, error) {
 	out := make([]netip.Prefix, 0, len(prefixes))
 	for _, s := range prefixes {
@@ -475,10 +488,72 @@ func ParseSet(prefixes []string) ([]netip.Prefix, error) {
 		if err != nil {
 			return nil, fmt.Errorf("bad prefix %q", s)
 		}
-		if p != p.Masked() || p.Addr().Is4In6() {
+		if p != p.Masked() || p.Addr().Is4In6() || p.Addr().Zone() != "" {
 			return nil, fmt.Errorf("prefix %q is not in canonical form", s)
+		}
+		if err := CheckFeedPrefix(p); err != nil {
+			return nil, err
 		}
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+// Feed prefixes may be no wider than these. A feed that lists 128.0.0.0/1
+// would otherwise drop half of IPv4. Hardcoded on purpose (extensibility map,
+// "Keep hardcoded").
+const (
+	MinFeedBits4 = 8
+	MinFeedBits6 = 16
+)
+
+// SpecialRanges are never part of a feed set: private networks, loopback,
+// link-local (including cloud metadata and IPv6 router addresses), multicast
+// and reserved space. Reputation feeds list public addresses; one of these in
+// a feed is a mistake or poisoning.
+var SpecialRanges = mustPrefixes(
+	"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+	"169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16",
+	"224.0.0.0/4", "240.0.0.0/4",
+	"::/128", "::1/128", "::ffff:0:0/96", "fc00::/7", "fe80::/10", "ff00::/8",
+)
+
+func mustPrefixes(in ...string) []netip.Prefix {
+	out := make([]netip.Prefix, len(in))
+	for i, s := range in {
+		out[i] = netip.MustParsePrefix(s)
+	}
+	return out
+}
+
+// CheckFeedPrefix refuses a feed prefix that is too wide or overlaps a
+// special range. The daemon (Decide, intel) and the enforcer both run it.
+func CheckFeedPrefix(p netip.Prefix) error {
+	minBits := MinFeedBits6
+	if p.Addr().Is4() {
+		minBits = MinFeedBits4
+	}
+	if p.Bits() < minBits {
+		return fmt.Errorf("prefix %s is wider than /%d", p, minBits)
+	}
+	if Overlaps(p, SpecialRanges) {
+		return fmt.Errorf("prefix %s overlaps a private or reserved range", p)
+	}
+	return nil
+}
+
+// CheckBanAddr refuses a block_ip target that is not a plain unicast
+// address. A zone ("fe80::1%eth0", "2001:db8::5%x") is refused: Prefix.Contains
+// is always false for a zoned address, so it would slip past never_touch while
+// the actuator bans the address without the zone. The daemon and the enforcer
+// both run it.
+func CheckBanAddr(addr netip.Addr) error {
+	if addr.Zone() != "" {
+		return errors.New("target has an IPv6 zone")
+	}
+	addr = addr.Unmap()
+	if !addr.IsGlobalUnicast() && !addr.IsPrivate() {
+		return errors.New("target is not a unicast address")
+	}
+	return nil
 }
