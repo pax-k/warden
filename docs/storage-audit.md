@@ -6,7 +6,9 @@ starts with, which grow while it runs, and which cost more disk, RAM or CPU
 as they grow. The fixes are phases T1–T3 (#144–#146) in
 [v0.4 Adaptive](roadmap.md#v04-adaptive).
 
-Line numbers were checked against the code when this was written. Query plans
+Line numbers were checked against the code when this was written and
+rechecked on `main` at 47fc02e. PR #156, merged after the audit, fixed several
+findings; they are marked **Fixed (#156)** below. Query plans
 come from `EXPLAIN QUERY PLAN` on a replayed store. The bytes per event come
 from replaying `testdata/corpus/nuclei-nginx.log.gz` and `crs-attack.log.gz`
 (15,884 nginx lines, 3.07 MB) into a fresh store: the result was 11.5 MB after
@@ -22,13 +24,16 @@ a WAL checkpoint.
   - 10 requests/s is about 4.4 GB;
   - 100 requests/s is about 44 GB.
 - **Six tables are never pruned:** incidents, actions, findings, audit runs,
-  chat and rule drafts. The database file never gives space back.
+  chat and rule drafts. The database file never gives space back. Since #156,
+  closed incidents and finished actions can be pruned with the opt-in
+  `pipeline.incident_retention` and `pipeline.action_retention`.
 - **Event queries skip their indexes.** The filters are written so that SQLite
   cannot use `events_src_ip` or `events_kind`. Lookups by address, watches and
-  dashboard charts therefore scan by time and filter each row.
+  dashboard charts therefore scan by time and filter each row. **Fixed
+  (#156).**
 - **Some drops are not counted**, which breaks the backpressure invariant:
-  - detector window shedding;
-  - the reporter queue;
+  - detector window shedding (counted since #156);
+  - the reporter queue (counted since #156);
   - live-stream lag;
   - backtest queue overflow.
 
@@ -54,25 +59,26 @@ only reads them.
 |---|---|---|---|
 | IP lists | `intel/<name>.txt` + `.meta.json` | `max_bytes`, 32 MiB per list | one IPSet per list; a changed list is rebuilt while the old one is live (2× briefly) |
 | TAXII / MISP lists | the same files | `max_bytes`; the whole collection is paged on every update, with no cursor | — |
-| cdncheck refresh | `intel/cdncheck.json` + meta | 32 MiB | stored **uncompressed**, although the embedded copy is gzip ([cdncheck.go:277](../modules/enricher/cdncheck/cdncheck.go)) |
+| cdncheck refresh | `intel/cdncheck.json` + meta | 32 MiB | stored **uncompressed**, although the embedded copy is gzip ([cdncheck.go:284](../modules/enricher/cdncheck/cdncheck.go)) |
 | CISA KEV | `intel/cisa-kev.json` | 32 MiB | a map |
 | FIRST EPSS | `intel/first-epss.csv.gz` | 64 MiB | a sorted slice, about 300k rows × 16 B |
 | Debian tracker | `intel/debian-security.zlib` | 64 MiB download, 256 MiB inflated | only during the daily audit |
-| GeoIP / ASN | `geoip/*.mmdb` | 512 MiB inflated | read fully into RAM on purpose, so an in-place copy cannot crash the process ([geo.go:65](../internal/geo/geo.go)). The enricher ([geoip.go:81](../modules/enricher/geoip/geoip.go)) and the dashboard ([web.go:52](../cmd/warden/web.go)) each open their own set, so the files are **in memory twice**. |
+| GeoIP / ASN | `geoip/*.mmdb` | 512 MiB inflated | read fully into RAM on purpose, so an in-place copy cannot crash the process ([geo.go:71](../internal/geo/geo.go)). The enricher ([geoip.go:81](../modules/enricher/geoip/geoip.go)) and the dashboard ([web.go:52](../cmd/warden/web.go)) each open their own set, so the files are **in memory twice**. |
 
 ## Written while running
 
 ### SQLite: `/var/lib/warden/warden.db`
 
-The database runs in WAL mode with `synchronous=NORMAL` and 4 connections. One
+The database runs in WAL mode with `synchronous=NORMAL`, 4 read connections
+and one write connection ([store.go:63-74](../internal/store/store.go)). One
 writer goroutine batches events, up to 512 every 250 ms
-([store.go:52](../internal/store/store.go)).
+([store.go:164-165](../internal/store/store.go)).
 
 | Table | Grows with | Pruned |
 |---|---|---|
-| `events` | every parsed line; `raw` and `fields` JSON both stored | after `pipeline.retention` (7 d), hourly, as one `DELETE` ([store.go:601](../internal/store/store.go)) |
-| `incidents` | every incident; `data` holds the signals (at most 200, [correlate.go:11](../internal/correlate/correlate.go)) and the assessment | **never** |
-| `actions` | every proposal | **never** |
+| `events` | every parsed line; `raw` and `fields` JSON both stored | after `pipeline.retention` (7 d), hourly, in batches since #156 ([store.go:672-674](../internal/store/store.go)) |
+| `incidents` | every incident; `data` holds the signals (at most 200, [correlate.go:11](../internal/correlate/correlate.go)) and the assessment | **never** by default; closed ones after the opt-in `pipeline.incident_retention` since #156 ([store.go:681](../internal/store/store.go)) |
+| `actions` | every proposal | **never** by default; finished ones after the opt-in `pipeline.action_retention` since #156 |
 | `audit_runs`, `findings` | a full set of findings per audit (daily) | **never** |
 | `chat_conversations`, `chat_messages` | chat use; `raw` is the provider's JSON | **never** |
 | `rule_drafts` | drafts | **never** |
@@ -131,16 +137,15 @@ No. There are five families, each with its own format, writer and reload:
 In memory, every source has its own reload loop:
 - iplist, cdncheck and geoip check every 5 min, and cve every 10 min.
 - Feed sync runs every 5 min and re-parses every block_set list file without
-  caching ([feeds.go:207](../internal/core/feeds.go)).
+  caching ([feeds.go:217](../internal/core/feeds.go)).
 
 ## What gets slower as data grows
 
 Each finding was checked in the code. The query plans were checked on the
 replayed store.
 
-1. **Event filters defeat the indexes.** `eventWhere` always writes
-   `(?='' OR src_ip=?) AND (?='' OR kind=?) …`
-   ([store.go:238](../internal/store/store.go)). SQLite plans this as a range
+1. **Event filters defeat the indexes.** `eventWhere` always wrote
+   `(?='' OR src_ip=?) AND (?='' OR kind=?) …`. SQLite plans this as a range
    scan of `events_time` that filters every row. With `src_ip=?` written only
    when it is set, the same query uses `events_src_ip`. Affected:
    - `/v1/ips/{addr}`: no start time, so the whole table;
@@ -149,31 +154,41 @@ replayed store.
    - chat tools, which look back up to 30 days;
    - dashboard charts and top sources;
    - `/v1/events`, whose default start time is 0.
+
+   **Fixed (#156):** `eventWhere` writes only the filters that are set
+   ([store.go:268](../internal/store/store.go)).
 2. **`SourceCounts` scans every retained event.** It runs every 5 min while any
    feed is in monitor mode. The plan is `SCAN events USING COVERING INDEX
-   events_src_ip`, which ignores its time bound
-   ([store_feeds.go:65](../internal/store/store_feeds.go)).
+   events_src_ip`, which ignores its time bound. **Fixed (#156):** it reads
+   through `events_time` ([store_feeds.go:65-67](../internal/store/store_feeds.go)).
 3. **`/v1/status` counts everything.** The dashboard polls it every 15 s, and
    each call runs `COUNT(*)` over `events` plus a scan of `incidents` for
    `state='open'`, which has no index
-   ([store.go:611](../internal/store/store.go)).
+   ([store.go:723,728](../internal/store/store.go)). Since #156 the
+   full-table totals are cached for 30 s; the `state='open'` scan still runs
+   on every call.
 4. **JSON and full decodes:**
    - `RuleHits` runs `json_each` over every signal of a week of incidents
      ([store_web.go:144](../internal/store/store_web.go)).
    - Evidence decodes up to 1,000 past incidents only to count them
      ([evidence.go:211](../internal/evidence/evidence.go)).
    - `PastIncidents` walks incidents from time zero
-     ([store.go:350](../internal/store/store.go)).
+     ([store.go:392](../internal/store/store.go)).
    - `ChatTokensSince` has no index on `created`
      ([store_chat.go:146](../internal/store/store_chat.go)).
 5. **Every signal rewrites its incident.** `onSignal` saves the whole incident
    JSON (up to 200 signals) on the pipeline goroutine under the engine lock
-   ([engine.go:447](../internal/core/engine.go)). It adds a second copy to the
-   outbox when exporters are configured.
+   ([engine.go:467](../internal/core/engine.go)). It adds a second copy to the
+   outbox when exporters are configured. **Fixed (#156):** repeat signals
+   within a second are coalesced into one write
+   ([engine.go:544-555](../internal/core/engine.go)), and the outbox keeps only
+   an incident's latest unsent copy.
 6. **Detector windows have a CPU cliff.** A window that reaches its 100k-key
    cap sweeps every key on every following event, and drops new keys without
-   counting them ([window.go:49-56](../modules/detector/internal/window/window.go)).
-   A distributed spray is exactly what fills it.
+   counting them. A distributed spray is exactly what fills it. **Fixed
+   (#156):** a full map is swept at most once per `window/16` (at least 1 s),
+   and shed keys are counted as `warden_detector_keys_shed_total`
+   ([window.go:63,104-117](../modules/detector/internal/window/window.go)).
 7. **Feed sync** re-parses each list and splits it around never-touch and the
    warninglist every 5 min. The enforcer repeats the split on each apply.
 8. **Backtests and draft simulations** replay up to 2M events or 20 s over 7
@@ -187,9 +202,9 @@ says to drop and count. These drop and do not count:
 
 | Where | What happens |
 |---|---|
-| `window.Windows` and threshold temporal state | New keys at the cap are shed. |
-| pathprobe's `answered` map | Soft cap of 10k, which can be exceeded. |
-| The reporter | Counts drops in a field nothing reads ([report.go:56](../internal/report/report.go)). |
+| `window.Windows` and threshold temporal state | New keys at the cap are shed. **Fixed (#156):** counted as `warden_detector_keys_shed_total`. |
+| pathprobe's `answered` map | Soft cap of 10k, which can be exceeded. **Fixed (#156):** a hard cap of 50k; new pairs past it are shed and counted. |
+| The reporter | Counted drops in a field nothing read. **Fixed (#156):** exported as `warden_reports_dropped_total` ([report.go:59](../internal/report/report.go), [engine.go:238](../internal/core/engine.go)). |
 | Live-stream clients | Updates lost while a client is marked lagged ([bus.go:100](../internal/core/bus.go)). |
 | The backtest queue | Overflow waits for the next reload ([monitor.go:124](../internal/packs/monitor.go)). |
 
@@ -214,7 +229,9 @@ below covers the load.
 
 ### T1: store fast paths and counted drops
 
-Issue #144, v0.4 wave B (after G5). Behaviour-neutral.
+Issue #144, v0.4 wave B (after G5). Behaviour-neutral. #156 already did the
+`eventWhere`, `SourceCounts`, `Counts()` and window-sweep items, and counts
+window, pathprobe and reporter drops.
 
 - `eventWhere` writes only the filters that are set, with plan tests.
 - `SourceCounts` reads only its window.
@@ -244,7 +261,9 @@ Issue #145, v0.4 wave C (after G5, G1 and T1).
 
 ### T3: retention and disk
 
-Issue #146, v0.4 wave C (after T2, same files).
+Issue #146, v0.4 wave C (after T2, same files). #156 already added batched
+prunes (no WAL checkpoint yet) and opt-in retention for closed incidents and
+finished actions (`pipeline.incident_retention`, `pipeline.action_retention`).
 
 - `store.retention` per table. It is **off by default**: nothing is deleted
   until the operator sets a window. A health item fires once the store passes

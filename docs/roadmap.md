@@ -13,13 +13,17 @@
 > [runtime-exploits plan](runtime-exploits-plan.md) (E1…E6) on the same day.
 > The [extensibility map](extensibility-map.md) (G0…G10, added 2026-11-18)
 > lists what is hardcoded and schedules each seam with the phase that first
-> needs it.
+> needs it. The [storage audit](storage-audit.md) (T1…T3) and the
+> [host coverage plan](host-coverage-plan.md) (H1…H7) were added on the same
+> day.
 >
 > **v0.9 Prevention added on 2026-11-18** between v0.8 and v1.0 (no
 > renumbering): in-kernel exec blocking, memory protections and
 > self-protection ([ADR 0009](adr/0009-in-kernel-prevention.md), proposed).
 >
-> Every planned item below has a GitHub issue (#N) in the milestone of the same name.
+> Every item planned in a milestone below has a GitHub issue (#N) in the milestone of the same name.
+> The unscheduled distribution phases under [Later](#later) have no milestone:
+> D9, D4 and D10 have issues, D5 has none, and D0 is tracked by G10 (#133).
 >
 > **Renumbered on 2026-11-18.** Two new milestones were added (v0.3 Threat intel and
 > v0.5 Files and host state), so later milestones moved: Adaptive v0.3 → v0.4,
@@ -73,7 +77,9 @@ platform a detected fact instead of a code path
 D7, D8 and D3 are listed under v0.4 and v0.5 below. Still unscheduled:
 **D9** (#161) edge log intake for platforms without a host; **D4** (#162)
 the Helm chart, ingress and node modes, with the RareCloud pilot; **D10**
-(#163) OpenRC and hosts without systemd.
+(#163) OpenRC and hosts without systemd; **D5** the RareCloud pilot kit (no
+issue; its first-boot recipes shipped in v0.3.0). D0 is G10's distro matrix
+(#133).
 
 ### v0.2 More signal — released as v0.2.0
 
@@ -281,7 +287,7 @@ Execution plan: [milestone brief](milestones/v0.4-adaptive.md).
 - **G4** (#131) LLM provider parity: `chat.openaicompat` (agent on a local
   model), one token ledger for analyst, chat, agent and scorer, a chat tool
   registry. Before A1 and J1.
-- **G5** (#132) Store role interfaces; P0c, J1 and A1 add their tables behind
+- ✅ **G5** (#132, PR #143) Store role interfaces; P0c, J1 and A1 add their tables behind
   them rather than on `*store.Store`.
 - **G10** (#133) One source for release facts: arch list, `WARDEN_REPO`, actions
   pinned by SHA, a Debian / Ubuntu / Rocky test matrix.

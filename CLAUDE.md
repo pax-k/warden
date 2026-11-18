@@ -21,7 +21,7 @@ A change that breaks one of these needs an ADR first. The full list is
 - **The enforcer stays tiny** ([ADR 0002](docs/adr/0002-privilege-separation.md)).
   It re-checks never-touch, TTL caps and the caller on every request. New
   privileged or heavy work runs as a one-shot job
-  ([ADR 0006](docs/adr/0006-one-shot-jobs.md)).
+  ([ADR 0006](docs/adr/0006-one-shot-jobs.md), proposed).
 - **The LLM is advisory** ([ADR 0004](docs/adr/0004-llm-advisory-only.md),
   [0005](docs/adr/0005-web-ui-and-chat-agent.md)). Proposals from `analyst:`
   and `chat:` are always `ask`. Untrusted text (log lines, user agents,
@@ -50,7 +50,7 @@ A change that breaks one of these needs an ADR first. The full list is
 | `internal/core` | Engine: pipeline, bus, incidents, analyst and audit loops. Imports no concrete module. |
 | `internal/policy` | `Decide`: proposals become auto, ask, deny or dry-run. |
 | `internal/enforcer` | The root process and its unix-socket RPC. |
-| `internal/store` | SQLite (modernc, pure Go). Migrations live in `migrations/NNNN_*.sql`. Code takes the role interfaces in `roles.go`, not `*store.Store`; a new table gets its own role. |
+| `internal/store` | SQLite (modernc, pure Go). Migrations live in `migrations/NNNN_*.sql`. Code takes the role interfaces in `roles.go`, not `*store.Store`; a new table gets its own role, and a new `*Store` method goes into a role. Events are written in batches: code that reads them right after a signal calls `Flush` first, and its test must not flush for it. |
 | `internal/{evidence,correlate,intel,packs,integrations,chat,drafts,web,ctl,replay,…}` | The rest of the core. |
 | `modules/<kind>/<name>` | Sources, parsers, enrichers, detectors, actuators, analysts, chat, auditors, exporters, notifiers. |
 | `rules/*.yaml` | Default detection rules, installed to `/usr/share/warden/rules/`. |
@@ -65,15 +65,24 @@ A change that breaks one of these needs an ADR first. The full list is
 | When | Run |
 |---|---|
 | Any Go change | `make vet test` (`vet` also runs with `GOOS=linux`, so it catches Linux-only code on macOS) |
-| Before a PR | `make vet test cross`, plus `make lint` if `golangci-lint` is installed |
+| Before a PR | `make vet test cross check-types`, plus `make lint` if `golangci-lint` is installed |
 | A PR is open | `/pr-review <N>`. GitHub Actions is off; this runs the CI checks locally, reviews the diff, and posts a `local-ci` status and one comment. `--fix` also pushes fixes to the PR branch, only when the user types it |
+| Right before merging | Rebase onto current `origin/main` and run `make vet test cross check-types` again. A sibling PR may have changed a signature or a generated type (#83, #166). |
 | Changed a struct the dashboard reads | `make gen-types`, then commit `web/src/api/gen` (`make check-types` fails otherwise) |
 | Frontend change | `make web-check`; `cd web && pnpm e2e` when a flow changed |
 | Changed replay output on purpose | `go test ./internal/replay -update`, and explain the golden diff in the PR |
 | Rule or pack content | `make build`, then `./bin/warden rules test --pack FILE --fixtures` and `./bin/warden rules coverage` |
 | nftables, enforcer or two-process code | `make itest`, `make smoke` (Docker or OrbStack, privileged) |
-| systemd units, packaging or jobs | `make vm-lab` (Lima) |
+| systemd units, packaging or jobs | `make vm-lab` (Lima). A file installed on hosts goes in three places: `.goreleaser.yaml` `archives` files, `nfpms` contents, and the manual install in docs/install.md. |
 | See the dashboard | `make dev` (replayed data on http://127.0.0.1:9478, token printed) or `make dev-live` |
+
+Judge a `make` run by its exit status, not by grepping its output: a compile
+error has no `FAIL` line.
+
+**CI is not running** (since 2026-11-18 every GitHub Actions run ends in
+`startup_failure`, #168). Until `gh run list` shows runs that start, nothing
+is checked for you: run the checks above locally (or `/pr-review`), and list
+any you didn't run under "Not run" in the PR.
 
 Build tags: `ui` embeds the dashboard (plain `make build` needs no Node).
 `linux && itest` marks tests that need root and real nftables. Linux-only code
@@ -87,7 +96,8 @@ has `//go:build linux` and a `!linux` stub, so `make test` passes on macOS.
 - `testdata/replay` goldens: run `go test ./internal/replay -update`.
 - `internal/web/dist/`: build output of `make web` (gitignored).
 - `web/src/components/ui/`: shadcn components. Add them with the shadcn CLI and leave them unedited.
-- Shipped store migrations: never edit one. Add the next number.
+- `modules/enricher/warninglist/lists.json` and `modules/enricher/cdncheck/snapshot.json.gz`: `go generate` in that package, after bumping its pinned ref.
+- Shipped store migrations: never edit one. Add the next number, chosen after your final rebase (`ls internal/store/migrations`). Plans and issues say "the next migration", never a number.
 
 ## Conventions
 
@@ -110,6 +120,12 @@ has `//go:build linux` and a `!linux` stub, so `make test` passes on macOS.
 - **Docs style:** plain, short sentences, saying what an operator gets. No
   marketing. Put file:line references in a doc only after checking them
   against the code.
+- **Shared checkout.** Other sessions work in this checkout and its
+  worktrees at the same time. Stage files by path, never `git add -A`, and
+  check `git status` right before committing.
+- **Stacked PRs:** before merging a PR that others are based on, retarget
+  each one with `gh pr edit N --base main`. Deleting the base branch closes
+  them.
 - **Left to the user:** accepting ADRs, merging (unless they've said
   otherwise for this work), tagging releases, pushing, and promoting packs
   or feeds out of monitor.

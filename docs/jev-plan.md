@@ -112,7 +112,7 @@ constraint; trust is.
 The decision log (P0c, #3) is the precondition for everything below, and Jev
 shapes it:
 
-- New migration `0006_decisions.sql`, one row per model call:
+- A `decisions` table in the next free migration (numbered at rebase time), one row per model call:
   `id, incident_id, evidence_hash, state_hash, module, model` (the versioned ID
   the provider returned), `questions_version, answers` (JSON: per question id,
   its type, value, full probabilities and confidence), `latency_ms,

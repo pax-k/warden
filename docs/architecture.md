@@ -50,9 +50,9 @@ quoted, never interpreted.
 │                                             POLICY ENGINE ◄─────┘                   │
 │ Scheduler ─► Auditors ─► Findings ─────────► Reporter ─► Notifiers                  │
 └──────────────────────────────────────────────────┬─────────────────────────────────┘
-                                                   │ unix socket, JSON-lines RPC
+                                                   │ unix socket, one JSON request and response per connection
 ┌──────────────────── warden enforcer (root, no network) ───────▼────────────────────┐
-│ Apply / Revert / List / Reconcile  ─► re-checks never_touch ─► Actuators (nftables) │
+│ Ping / Apply / Revert / Reconcile  ─► re-checks never_touch ─► Actuators (nftables) │
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 

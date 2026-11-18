@@ -3,9 +3,10 @@
 Status: proposed. Suggested milestones are in
 [Order and milestones](#order-and-milestones); the operator schedules them.
 Issues #148–#154. Phases are marked H1…H7. They build on R6 `warden init` profiles (#19),
-G1 generic parsers (#128), G5 store roles (#132), G6 the pack-section
-registry (#134), A1 the agent core (#105) and ADR 0006's one-shot job runner
-(v0.5). They share an inventory with runtime-exploits E1a (#118).
+G1 generic parsers (#128), G5 store roles (#132, merged in #143), G6 the
+pack-section registry (#134), A1 the agent core (#105) and ADR 0006's one-shot
+job runner (v0.5). ADR 0006 and ADR 0010 (A1) are still proposed. They share
+an inventory with runtime-exploits E1a (#118).
 
 ## Question
 
@@ -257,7 +258,8 @@ a budget test that stops early and says so.
 
 ## H6: drafted parsers
 
-The agent (A1) or `warden draft parser STREAM` turns H5's templates into a
+The agent (A1, which waits on [ADR 0010](adr/0010-proactive-agent.md),
+proposed) or `warden draft parser STREAM` turns H5's templates into a
 `parser.regex` pattern set draft with fixtures. Untrusted lines reach the
 model only through `pkg/llmsafe`, and only when an analyst provider is
 configured. The model proposes; nothing is installed without the operator.
@@ -280,7 +282,8 @@ monitor.
 
 ## H7: root inventory and Lynis as a one-shot job
 
-On ADR 0006's job runner (v0.5), alongside R8 (#21) and E1c (#124):
+On ADR 0006's job runner (v0.5; [ADR 0006](adr/0006-one-shot-jobs.md) is
+proposed), alongside R8 (#21) and E1c (#124):
 `warden scan host`, a root job without network, writes facts the daemon
 cannot get:
 
@@ -317,12 +320,12 @@ and `auditor.lynis` reads it.
 | Phase | Issue | What | Needs | Suggested milestone |
 |---|---|---|---|---|
 | **H1** | #148 | service catalogue and unprivileged inventory | — (shares `internal/inventory` with E1a) | v0.4 Adaptive, with R6 |
-| **H3** | #150 | unparsed counters per stream, samples | G5 for the store role | v0.4 Adaptive |
+| **H3** | #150 | unparsed counters per stream, samples | G5 for the store role (met, #143) | v0.4 Adaptive |
 | **H2** | #149 | `warden services` report, dashboard page, doctor line | H1, H3 | v0.4 Adaptive |
 | **H4** | #151 | generic auth-failure pattern set in monitor | G1 | v0.4 Adaptive |
 | **H5** | #152 | template mining | H3 | v0.5 Files and host state |
-| **H6** | #153 | drafted parsers | H5, G6, A1 | v0.5 Files and host state |
-| **H7** | #154 | root inventory and Lynis job | ADR 0006 job runner | v0.5 Files and host state |
+| **H6** | #153 | drafted parsers | H5, G6, A1 (ADR 0010 proposed) | v0.5 Files and host state |
+| **H7** | #154 | root inventory and Lynis job | ADR 0006 job runner (ADR proposed) | v0.5 Files and host state |
 
 The GitHub issues carry these milestones; move them if the operator
 schedules differently.
