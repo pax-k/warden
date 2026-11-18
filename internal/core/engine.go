@@ -181,6 +181,9 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		errs = append(errs, err)
 	} else {
 		e.pipe = pipe
+		if st := pipe.edgeStats(); st != nil {
+			e.RegisterHealth("cdn", func() HealthItem { return edgeHealth(st, len(cfg.TrustedProxies) > 0) })
+		}
 	}
 	for _, s := range cfg.Auditors {
 		a, err := Provision[module.Auditor](ctx, s, deps)

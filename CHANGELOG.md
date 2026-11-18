@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Threat intel
+- `enricher.cdncheck` (on in the example config and `warden init`): CDN, WAF
+  and cloud ranges from ProjectDiscovery cdncheck v1.4.0 (MIT), bundled and
+  refreshed by `warden intel update`. Sets `cdn.kind` / `cdn.provider`, shown
+  in evidence as `network.edge`. Policy denies banning a CDN or WAF edge
+  unless a rule names it (`match: {edge: ...}`); health warns when most web
+  traffic comes through a CDN and the new `trusted_proxies` setting is unset.
 - `warden intel update` now updates every dataset the configured enrichers
   declare (an `intel.Source` per dataset, offered by modules through
   `intel.Provider`), so new feeds are new modules, not changes to the command.

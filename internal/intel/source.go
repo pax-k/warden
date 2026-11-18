@@ -2,6 +2,7 @@ package intel
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -105,4 +106,29 @@ func (s ListSource) Update(ctx context.Context, client *http.Client, now time.Ti
 	prev, had := ReadMeta(s.Dir, s.List.Name)
 	n, err := updateOne(ctx, client, s.Dir, s.List, prev, had, now)
 	return Result{Count: n, Unit: "prefixes"}, err
+}
+
+// Download fetches url (http(s) or file://) with the same checks as IP lists:
+// a User-Agent, a 200 status and a size cap. It is for sources other than IP
+// lists.
+func Download(ctx context.Context, client *http.Client, name, url string, maxBytes int64) ([]byte, error) {
+	if client == nil {
+		client = &http.Client{Timeout: 5 * time.Minute}
+	}
+	return fetch(ctx, client, List{Name: name, URL: url, MaxBytes: maxBytes})
+}
+
+// WriteAtomic replaces name with b in one rename, so readers see the old or
+// the new file, never a partial one.
+func WriteAtomic(name string, b []byte) error { return writeAtomic(name, b) }
+
+// WriteMeta stores a source's metadata next to its data, in the format
+// ReadMeta reads.
+func WriteMeta(dir string, m Meta) error {
+	_, mp := Paths(dir, m.Name)
+	b, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(mp, b)
 }

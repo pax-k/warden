@@ -76,3 +76,13 @@ func TestWebListenMustBeLoopback(t *testing.T) {
 		t.Fatalf("token_env default = %q", c.Web.TokenEnv)
 	}
 }
+
+func TestTrustedProxies(t *testing.T) {
+	if _, err := Parse([]byte(base + "trusted_proxies: [\"waf:cloudflare\", \"cdn:fastly\", \"10.0.0.0/8\", \"192.0.2.10\"]\n")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Parse([]byte(base + "trusted_proxies: [\"cloudflare\", \"waf:Cloud Flare\"]\n"))
+	if err == nil || !strings.Contains(err.Error(), "trusted_proxies[0]") || !strings.Contains(err.Error(), "trusted_proxies[1]") {
+		t.Fatalf("want both entries rejected, got %v", err)
+	}
+}

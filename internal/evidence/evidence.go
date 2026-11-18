@@ -30,7 +30,7 @@ import (
 )
 
 // Version changes when the evidence format changes (it is part of the hash).
-const Version = 1
+const Version = 2
 
 // Lookback is how far before the incident opened events are considered.
 const Lookback = 24 * time.Hour
@@ -87,6 +87,9 @@ type NetworkFacts struct {
 	Org      string `json:"org,omitempty"`
 	Hosting  bool   `json:"hosting"`
 	Provider string `json:"provider,omitempty"`
+	// Edge is "kind:provider" when the source is a CDN, WAF or cloud range
+	// (enricher.cdncheck), e.g. "waf:cloudflare".
+	Edge string `json:"edge,omitempty"`
 }
 
 // IntelFacts come from the reputation and warninglist enrichers' fields.
@@ -270,6 +273,9 @@ func Build(ctx context.Context, st Store, inc *model.Incident, now time.Time, pr
 		}
 		if e.Fields["geo.hosting"] == "true" {
 			net.Hosting, net.Provider = true, e.Fields["geo.provider"]
+		}
+		if k := e.Fields["cdn.kind"]; k != "" && net.Edge == "" {
+			net.Edge = k + ":" + e.Fields["cdn.provider"]
 		}
 		for l := range strings.SplitSeq(e.Fields["intel.lists"], ",") {
 			if l != "" {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	_ "github.com/pax-k/warden/modules/actuator/dryrun"
 	_ "github.com/pax-k/warden/modules/detector/pathprobe"
 	_ "github.com/pax-k/warden/modules/detector/threshold"
+	_ "github.com/pax-k/warden/modules/enricher/cdncheck"
 	_ "github.com/pax-k/warden/modules/enricher/warninglist"
 	_ "github.com/pax-k/warden/modules/parser/nginx"
 	_ "github.com/pax-k/warden/modules/parser/sshd"
@@ -269,5 +271,52 @@ func TestWarninglistedTargetAsks(t *testing.T) {
 	}
 	if res.Counters["warden_policy_benign_ask_total"] != 1 {
 		t.Fatalf("benign asks not counted: %v", res.Counters["warden_policy_benign_ask_total"])
+	}
+}
+
+// TestCDNEdgeDenied: a brute force and path probes that arrive "from" a
+// Cloudflare edge are detected as usual, but the ban is denied (it would block
+// Cloudflare's other users and miss the attacker behind it), while the same
+// attack from an ordinary address is blocked.
+func TestCDNEdgeDenied(t *testing.T) {
+	cfg := loadConfig(t, func(c *config.Config) {
+		c.Enrichers = append(c.Enrichers, config.ModuleSpec{Module: "enricher.cdncheck"})
+		c.Enrichers[len(c.Enrichers)-1].Config.Encode(map[string]string{"dir": t.TempDir()})
+	})
+	dir := t.TempDir()
+	ssh := filepath.Join(dir, "auth.log")
+	web := filepath.Join(dir, "access.log")
+	var a, w strings.Builder
+	for i := 0; i < 8; i++ {
+		for _, ip := range []string{"104.16.1.1", "198.51.100.67"} {
+			fmt.Fprintf(&a, "Nov 18 10:00:%02d host sshd[%d]: Failed password for root from %s port 4%04d ssh2\n", i, 100+i, ip, i)
+		}
+	}
+	for i, path := range []string{"/.env", "/.git/config"} {
+		fmt.Fprintf(&w, `2606:4700::6 - - [18/Nov/2026:10:05:0%d +0000] "GET %s HTTP/1.1" 404 153 "-" "Mozilla/5.0"`+"\n", i, path)
+	}
+	os.WriteFile(ssh, []byte(a.String()), 0o644)
+	os.WriteFile(web, []byte(w.String()), 0o644)
+	res, err := replay.Run(context.Background(), cfg, []replay.Input{{Path: ssh, Tag: "sshd"}, {Path: web, Tag: "nginx"}}, replay.Options{Now: anchor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]store.ActionRow{}
+	for _, a := range res.Actions {
+		if a.Kind == model.ActBlockIP {
+			got[a.Target] = a
+		}
+	}
+	for _, edge := range []string{"104.16.1.1", "2606:4700::6"} {
+		a, ok := got[edge]
+		if !ok || a.Status != model.ActionDenied || !strings.Contains(a.Decision, policy.EdgeReason) {
+			t.Errorf("%s: want denied with the edge reason, got %+v (present %v)", edge, a, ok)
+		}
+	}
+	if a := got["198.51.100.67"]; a.Status != model.ActionApplied {
+		t.Errorf("ordinary attacker must be blocked: %+v", a)
+	}
+	if res.Counters["warden_policy_edge_deny_total"] != 2 {
+		t.Errorf("edge denials not counted: %v", res.Counters["warden_policy_edge_deny_total"])
 	}
 }

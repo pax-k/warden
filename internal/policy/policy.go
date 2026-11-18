@@ -34,6 +34,10 @@ type Match struct {
 	Confidence string `yaml:"confidence,omitempty"`
 	Spoofable  string `yaml:"spoofable,omitempty"`
 	Attack     string `yaml:"attack,omitempty"`
+	// Edge is a glob over the target's CDN/WAF edge, "kind:provider" (e.g.
+	// "waf:cloudflare", "cdn:*"). It matches only edge addresses, and it is
+	// the only way to let a block of an edge through (step 4c).
+	Edge string `yaml:"edge,omitempty"`
 }
 
 // Rule maps a match to a verdict.
@@ -109,7 +113,7 @@ func (c *Config) Validate() error {
 				errs = append(errs, fmt.Errorf("policy.rules[%d]: %w", i, err))
 			}
 		}
-		for _, g := range []string{r.Match.Kind, r.Match.By, r.Match.Attack} {
+		for _, g := range []string{r.Match.Kind, r.Match.By, r.Match.Attack, r.Match.Edge} {
 			if _, err := path.Match(g, ""); err != nil {
 				errs = append(errs, fmt.Errorf("policy.rules[%d]: bad glob %q", i, g))
 			}
@@ -177,10 +181,16 @@ type State struct {
 	// Benign names the warninglists the target is on (enricher.warninglist,
 	// e.g. "cloudflare"); empty when none.
 	Benign string
+	// Edge is "kind:provider" when the target is a CDN or WAF edge
+	// (enricher.cdncheck, e.g. "waf:cloudflare"); empty otherwise.
+	Edge string
 }
 
 // BenignReason marks decisions that step 5 turned from auto into ask.
 const BenignReason = "target is on a benign warninglist"
+
+// EdgeReason marks blocks step 4c denied.
+const EdgeReason = "target is a CDN/WAF edge; banning it blocks real users and misses the attacker behind it; configure trusted_proxies so bans reach the client address"
 
 // Decide returns the decision for one proposal.
 func (c *Config) Decide(p model.Proposal, st State) model.Decision {
@@ -225,9 +235,11 @@ func (c *Config) Decide(p model.Proposal, st State) model.Decision {
 
 	// 3. First matching rule, else default.
 	d.Verdict, d.Reason = c.Default, "default"
+	var matched *Rule
 	for i, r := range c.Rules {
-		if r.Match.matches(d.Proposal, d.TTL) {
+		if r.Match.matches(d.Proposal, d.TTL, st.Edge) {
 			d.Verdict, d.Reason = r.Decide, fmt.Sprintf("rule %d", i)
+			matched = &c.Rules[i]
 			break
 		}
 	}
@@ -251,6 +263,13 @@ func (c *Config) Decide(p model.Proposal, st State) model.Decision {
 		d.Verdict, d.Reason = model.VerdictAsk, fmt.Sprintf("%s; %s (%s) and the rule's confidence is below 3", d.Reason, BenignReason, st.Benign)
 	}
 
+	// 4c. CDN/WAF edges: an edge address carries many sites' users, and the
+	// attacker is behind it, so a ban hurts users and stops nothing. Denied
+	// unless an operator rule names edges explicitly (match.edge).
+	if p.Kind == model.ActBlockIP && st.Edge != "" && d.Verdict != model.VerdictDeny && (matched == nil || matched.Match.Edge == "") {
+		return deny(fmt.Sprintf("%s (%s)", EdgeReason, st.Edge))
+	}
+
 	// 5. Monitor mode: a rule that has not proved itself yet records what it
 	// would have done. never_touch and the other refusals above still win.
 	if st.Monitor && d.Verdict != model.VerdictDeny {
@@ -269,7 +288,12 @@ func (c *Config) Decide(p model.Proposal, st State) model.Decision {
 	return d
 }
 
-func (m Match) matches(p model.Proposal, ttl time.Duration) bool {
+func (m Match) matches(p model.Proposal, ttl time.Duration, edge string) bool {
+	if m.Edge != "" {
+		if ok, _ := path.Match(m.Edge, edge); edge == "" || !ok {
+			return false
+		}
+	}
 	if m.Kind != "" {
 		if ok, _ := path.Match(m.Kind, string(p.Kind)); !ok {
 			return false

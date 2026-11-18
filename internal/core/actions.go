@@ -57,9 +57,14 @@ func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model
 	if p.Kind == model.ActBlockIP {
 		if addr, err := netip.ParseAddr(p.Target); err == nil {
 			st.Benign = e.pipe.Benign(addr)
+			st.Edge = e.pipe.Edge(addr)
 		}
 	}
 	d := e.pol.Decide(p, st)
+	if strings.Contains(d.Reason, "CDN/WAF edge") {
+		e.Metrics.Inc("warden_policy_edge_deny_total")
+		e.log.Info("block of a CDN/WAF edge denied", "target", p.Target, "edge", st.Edge, "by", p.By)
+	}
 	if strings.Contains(d.Reason, policy.BenignReason) {
 		e.Metrics.Inc("warden_policy_benign_ask_total")
 		e.log.Info("block of a warninglisted address needs approval", "target", p.Target, "lists", st.Benign, "by", p.By)
