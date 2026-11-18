@@ -3,6 +3,8 @@
 Status: I1–I3 shipped in v0.2.0 (2026-11-18, #38–#40); I4–I10 planned. Phases are marked I1…I10. They extend the
 [rule packs plan](rule-packs-plan.md) (R…) and the
 [decision-models plan](decision-models-plan.md) (P…), and do not replace them.
+ProjectDiscovery tools (cdncheck, Nuclei, vulnx) have their own plan,
+[projectdiscovery-plan.md](projectdiscovery-plan.md), with phases I11…I15.
 Versions and licences were checked on 2026-11-18; recheck before you depend on any of them.
 
 ## Question
@@ -27,6 +29,9 @@ starts in monitor mode (rule packs plan).
 | **osquery** | **Integrate as an optional source** | tail its differential results log; warden never depends on it |
 | **Wazuh SCA / Velociraptor artifacts** | **Copy ideas** | declarative "check packs" for auditors, with preconditions and parameters |
 | **Nuclei templates / OWASP CRS** | **Use as content and test traffic** | seed path-probe packs; generate replay corpora |
+| **cdncheck** (ProjectDiscovery) | **Integrate its data** | CDN / WAF / cloud CIDRs as `cdn.*` fields; never ban a CDN edge; warn when behind a CDN ([I11](projectdiscovery-plan.md#i11-enrichercdncheck-v02-more-signal)) |
+| **Nuclei CVE templates, KEV / EPSS, vulnx** | **Integrate as content and evidence** | generated CVE path pack, "probe answered 200" rule, KEV / EPSS facts ([I12, I13](projectdiscovery-plan.md)) |
+| **nuclei scanner** | **Integrate, out of the daemon** | allowlisted self-scan job ([I14](projectdiscovery-plan.md#i14-warden-scan-exposure-a-self-scan-with-nuclei-v05-files-and-host-state)) |
 | Falco / Tetragon / Tracee | Design reference for v0.7 eBPF | lists, macros, exceptions, maturity tags, monitor/enforce modes |
 | OCSF / ECS | Field names on export only | sightings, webhooks |
 | YARA C / go-yara / YARA-X Go bindings | **No** | all need cgo |
@@ -442,13 +447,13 @@ state**. Later milestones moved up by one or two numbers (see the note at the to
 | Milestone | Phases (issues) | Depends on |
 |---|---|---|
 | v0.2 More signal (released) | I1 #35, I2 #36, I3 #37 | built on R1–R3, P0a, P0b and the Enricher kind (#24–#32) |
-| **v0.3 Threat intel** (new) | I4 #42, I5 #43, I6 #45, Sigma import #46; keyed sources #44 and CRS corpus traffic #47 (left over from I3 and I2) | I3; I4 needs ADR 0007 |
+| **v0.3 Threat intel** (new) | I4 #42, I5 #43, I6 #45, Sigma import #46, I11 #64, I12 #65, I13 #66; keyed sources #44 and CRS corpus traffic #47 (left over from I3 and I2) | I3; I4 needs ADR 0007 |
 | v0.4 Adaptive | — (R8 lands ADR 0006 here) | |
-| **v0.5 Files and host state** (new) | I7 #52, I8 #53, I9 #54; `source.falco` #55 | ADR 0006; I8 needs I7 and `source.fswatch` |
+| **v0.5 Files and host state** (new) | I7 #52, I8 #53, I9 #54, I14 #67; `source.falco` #55 | ADR 0006; I8 needs I7 and `source.fswatch` |
 | v0.6 Autonomous agent | — | |
 | v0.7 eBPF | Falco / Tetragon ideas feed the design | |
 | v0.8 Hardening as code | I10 #59 | |
-| v1.0 Fleet | hub consensus (CrowdSec-style): hash-pinned packs, quorum, expiry; never redistribute feeds whose terms forbid it (#62) | R10, I6 |
+| v1.0 Fleet | I15 #68; hub consensus (CrowdSec-style): hash-pinned packs, quorum, expiry; never redistribute feeds whose terms forbid it (#62) | R10, I6 |
 
 ADR 0008's X1–X3 (#48–#50) are in v0.3 and X4 (#57) in v0.7; see the [roadmap](roadmap.md).
 
@@ -462,6 +467,9 @@ Start with I1 and I2: they improve every later phase.
 - [ADR 0007](adr/0007-feed-derived-blocking.md): feed-derived blocking
   (`block_set`), the prefix-overlap never-touch check, set size caps, and the
   monitor → promote flow for feeds.
+- An amendment to ADR 0006 point 2 for I14: the Nuclei self-scan job may reach
+  the host's own addresses, and nothing else
+  ([ProjectDiscovery plan](projectdiscovery-plan.md#adrs-this-needs)).
 
 ## Out of scope
 

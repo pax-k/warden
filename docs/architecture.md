@@ -126,7 +126,7 @@ old events; SIGHUP reloads rules/policy; SIGTERM cancels, drains and flushes.
 
 See the [integrations plan](integrations-plan.md),
 [ADR 0006](adr/0006-one-shot-jobs.md) (proposed) and
-[ADR 0007](adr/0007-feed-derived-blocking.md) (proposed).
+[ADR 0007](adr/0007-feed-derived-blocking.md) (accepted).
 
 ```
 feeds / TAXII / OpenCTI / MISP ─► Enricher ─► event.Fields[intel.*] ──┐
@@ -146,7 +146,7 @@ incidents + operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
 
 ## Planned: deployment model and SIEM / SOAR / EDR
 
-See [ADR 0008](adr/0008-deployment-model-and-integrations.md) (proposed).
+See [ADR 0008](adr/0008-deployment-model-and-integrations.md) (accepted).
 warden stays out of the traffic path. It changes state in datapaths that already
 exist and hands conclusions to other tools.
 

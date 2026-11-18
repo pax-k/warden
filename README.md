@@ -122,6 +122,7 @@ Packages, cloud-init, Virtualizor recipes and manual installs:
 - [Plan: decision models and baselines](docs/decision-models-plan.md)
 - [Plan: rule packs, profiles and container coverage](docs/rule-packs-plan.md)
 - [Plan: YARA, threat intel, osquery and Sigma](docs/integrations-plan.md)
+- [Plan: ProjectDiscovery tools (cdncheck, Nuclei, vulnx)](docs/projectdiscovery-plan.md)
 - [ADRs](docs/adr/)
 
 ## License

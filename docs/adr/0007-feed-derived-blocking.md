@@ -1,6 +1,6 @@
 # ADR 0007: Blocking from threat-intel feeds
 
-**Status:** proposed (2026-11-18).
+**Status:** accepted (2026-11-18).
 
 **Context.** The integrations plan (I3–I5) brings in IP indicators from
 lists (Spamhaus DROP, abuse.ch Feodo, blocklist.de), TAXII 2.1, OpenCTI and

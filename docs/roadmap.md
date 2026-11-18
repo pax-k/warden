@@ -3,7 +3,8 @@
 > Milestones v0.2–v1.0 include the phases of the
 > [decision-models plan](decision-models-plan.md) (marked P0a…P5), the
 > [rule packs plan](rule-packs-plan.md) (marked R0…R10) and the
-> [integrations plan](integrations-plan.md) (marked I1…I10). X1…X4 come from
+> [integrations plan](integrations-plan.md) (marked I1…I10) and the
+> [ProjectDiscovery plan](projectdiscovery-plan.md) (marked I11…I15). X1…X4 come from
 > [ADR 0008](adr/0008-deployment-model-and-integrations.md) (deployment model,
 > SIEM / SOAR / EDR).
 >
@@ -103,7 +104,7 @@ Shipped in v0.2.0 (2026-11-18, see [CHANGELOG](../CHANGELOG.md)):
   warninglists, CC0), intel in evidence, benign targets of low-confidence
   rules need approval, `rules/intel.yaml`. (#40)
 
-Moved to later milestones: keyed intel sources (#44) and CRS regression
+Moved to later milestones: `enricher.cdncheck` (I11, #64), keyed intel sources (#44) and CRS regression
 traffic for `make corpus` (#47) to v0.3; more parsers (#51) to v0.4;
 `source.falco` (#55) to v0.5.
 
@@ -128,6 +129,25 @@ anything the operator has not promoted.
 - **Sigma import** (#46): `warden rules import sigma`, an offline converter for
   `product: linux` (sshd, auth, syslog) and `category: webserver`, with a
   field-mapping file. Output is a normal pack (tests, backtest, monitor).
+- **I11** (#64) `enricher.cdncheck`: ProjectDiscovery cdncheck's CDN / WAF / cloud
+  CIDR data (MIT; embedded snapshot, refreshed by `warden intel update`, not the
+  Go library) sets `cdn.kind` and `cdn.provider`. A built-in policy rule
+  denies `block_ip` on a CDN or WAF edge, and a health finding warns when most web
+  traffic arrives through a CDN while `trusted_proxies` is unset (bans would
+  miss the attacker). Shares I3's prefix set (`internal/intel`).
+- **I12** (#65) Nuclei CVE path pack: `warden packs gen nuclei`, an offline generator
+  that turns HTTP CVE templates from a pinned nuclei-templates release (MIT)
+  into a path-probe pack with `cve` labels, filtering out paths that are too
+  generic or match the benign corpus. `detector.pathprobe` gets an Aho-Corasick
+  matcher and `cve` / `ref` fields. A new `cve-probe-answered` rule: CVE probe
+  plus 2xx status → critical, notify. Ships in monitor; each templates release
+  is a new pack version.
+- **I13** (#66) CVE exploitability: `warden intel update` loads CISA KEV and FIRST
+  EPSS (no key) into a `cve_intel` table. Evidence shows KEV / EPSS for
+  CVE-labelled signals, and policy can match `kev`. `auditor.updates` maps pending
+  updates to CVEs with distro data (dnf updateinfo; Debian tracker / Ubuntu
+  OSV, not CPE) and flags KEV fixes. Optional `intel.vulnx` with the
+  operator's ProjectDiscovery key backs an analyst / chat tool, `cve_info`.
 - **X1** (#48) Decisions stream: read-only, applied bans and feed sets only,
   wire-compatible with the CrowdSec bouncer API subset so existing nginx /
   Traefik / Caddy / HAProxy / Cloudflare bouncers block in the proxy. Own
@@ -197,6 +217,14 @@ entries and units — and tie it back to the traffic that caused it.
 - `source.falco` (#55): Falco's JSON alerts as events (process, file and
   container activity after a request lands), correlated with web and SSH
   incidents; evidence, never a block on its own.
+- **I14** (#67) `warden scan exposure`: an optional, pinned `nuclei` binary run as a
+  one-shot job against the host's own listeners and vhosts, with a tag
+  allowlist (exposure, misconfig, panels, config, backup). No intrusive,
+  credential, code, headless or OAST templates. Findings go over the ctl socket.
+  The job registers a run so its own traffic is tagged `selfscan`
+  and skipped by detectors. The host's own addresses join loopback as
+  always protected. Needs an amendment to ADR 0006 point 2 (reach the host's
+  own addresses only).
 
 ### v0.6 Autonomous agent
 
@@ -223,7 +251,8 @@ entries and units — and tie it back to the traffic that caused it.
 
 - `source.ebpf` (#58) (cilium/ebpf) for exec/connect/file; `kill_proc` and cgroup
   egress isolation actuators.
-- **R9** (#22) Blocking behind a CDN: `trusted_proxies` for the real client IP and
+- **R9** (#22) Blocking behind a CDN: `trusted_proxies` for the real client IP
+  (accepting `cdn:cloudflare`-style names resolved from I11's data) and
   an nginx / Caddy deny-map actuator in the enforcer (not an inline proxy).
 - Forecasters on eBPF series (egress, process rates) (#10).
 
@@ -249,3 +278,6 @@ entries and units — and tie it back to the traffic that caused it.
 - Hub consensus (#62, CrowdSec-style): only signals from hash-pinned, unmodified
   packs count; a quorum of independent hosts; every shared decision expires.
   The hub never redistributes feeds whose terms forbid it.
+- **I15** (#68) Outside-in exposure: the hub runs naabu (connect scan) and httpx
+  against each agent's public addresses, with consent per agent, and compares the
+  result with `auditor.listeners` ("Redis 6379 reachable from the internet").

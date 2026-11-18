@@ -1,6 +1,6 @@
 # ADR 0008: Out of the traffic path; integrate by decisions and findings
 
-**Status:** proposed (2026-11-18).
+**Status:** accepted (2026-11-18).
 
 **Context.**
 
