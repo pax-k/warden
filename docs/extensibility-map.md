@@ -129,7 +129,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | sysctl baseline | Mixed | Go table, only `skip` is configurable ([sysctl.go:26-46](../modules/auditor/sysctl/sysctl.go)) | `checks:` overrides (S) |
 | sshd baseline | Hardcoded | if-chain; parses the file rather than `sshd -T` ([auditor/sshd/sshd.go:98-115](../modules/auditor/sshd/sshd.go)) | Table-driven checks (S); `sshd -T` mode (M) |
 | Listeners | Configurable | TCP only | Add UDP (S) |
-| Setup log discovery | Hardcoded | nginx/apache paths only ([setup/detect.go:51-54](../internal/setup/detect.go)) | Data file; add Caddy and Traefik (S) |
+| Setup log discovery | Hardcoded | nginx/apache paths only ([setup/detect.go:53-56](../internal/setup/detect.go)) | Data file; add Caddy and Traefik (S); H1's service catalogue ([host coverage plan](host-coverage-plan.md)) |
 | Service manager | **systemd only** | [doctor.go:145-165,252](../internal/setup/doctor.go); groups `adm systemd-journal` ([system.go:158](../internal/setup/system.go)) | `ServiceManager` on `setup.System` (M); OpenRC units (M) |
 | Web UI | Configurable at build time | `ui` build tag embeds it | `web.assets_dir` to serve an external UI (S) |
 

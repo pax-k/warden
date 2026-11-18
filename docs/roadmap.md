@@ -238,8 +238,15 @@ Execution plan: [milestone brief](milestones/v0.4-adaptive.md).
   wordpress, docker…), merge them (maps deep, scalars override, lists
   append), propose a config in dry-run; `warden config explain`. It also
   configures the agent's model provider (A1). Log discovery becomes data
-  (adding Caddy and Traefik) and `--analyst=` replaces the hardcoded default
-  model.
+  (H1's service catalogue, adding Caddy and Traefik) and `--analyst=`
+  replaces the hardcoded default model.
+- Host coverage, proposed ([plan](host-coverage-plan.md)): **H1** (#148) a
+  service catalogue as data and an unprivileged inventory (units, packages,
+  journal streams, `/var/log`, listeners); **H3** (#150) unparsed lines
+  counted per stream, with a few redacted samples; **H2** (#149)
+  `warden services`, which says per service whether warden covers it, could
+  cover it with config, or cannot see it, and why; **H4** (#151) a generic
+  auth-failure pattern set in monitor for services without a parser.
 - More parsers (#51): postfix (SASL auth as `service: smtp`) and generic JSON
   application logs with a field mapping, both on G1.
 - **G1** (#128) Generic parsers: `parser.regex` and `parser.json` mapped onto
@@ -407,6 +414,11 @@ entries and units — and tie it back to the traffic that caused it.
 - **A4** (#110) Agent jobs: posture × traffic (audit, YARA and osquery
   findings linked to live probing), intel retro-hunt on KEV and feed updates,
   health triage.
+- Host coverage, proposed ([plan](host-coverage-plan.md)): **H5** (#152)
+  template mining over unparsed lines; **H6** (#153) parser drafts from those
+  templates, approved by the operator and installed in monitor; **H7** (#154)
+  `warden scan host`, a root one-shot job that names the process behind each
+  port, the group that would make a log readable, containers, and runs Lynis.
 
 ### v0.6 Autonomous agent
 
