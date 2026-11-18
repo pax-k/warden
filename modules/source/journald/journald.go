@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -22,7 +24,16 @@ type config struct {
 	Units       []string `yaml:"units"`       // -u filters
 	Identifiers []string `yaml:"identifiers"` // SYSLOG_IDENTIFIER filters, e.g. [sshd, sshd-session]
 	Journalctl  string   `yaml:"journalctl"`
+	// Fields are extra journal fields (UNIT, COREDUMP_EXE, …) copied into
+	// record meta under their own upper-case names, for parsers to read.
+	Fields []string `yaml:"fields"`
 }
+
+// maxFields bounds the fields list; fieldRE keeps names to journal field
+// syntax, so they never collide with the lower-case meta keys.
+const maxFields = 32
+
+var fieldRE = regexp.MustCompile(`^[A-Z0-9_]{1,64}$`)
 
 type Source struct {
 	cfg  config
@@ -34,6 +45,14 @@ func (s *Source) Provision(_ context.Context, d module.Deps, c module.Config) er
 	cfg := config{Journalctl: "journalctl"}
 	if err := c.Decode(&cfg); err != nil {
 		return err
+	}
+	if len(cfg.Fields) > maxFields {
+		return fmt.Errorf("source.journald: fields: at most %d", maxFields)
+	}
+	for _, f := range cfg.Fields {
+		if !fieldRE.MatchString(f) {
+			return fmt.Errorf("source.journald: fields: %q is not a journal field name (upper-case letters, digits, '_')", f)
+		}
 	}
 	s.cfg, s.deps, s.key = cfg, d, "source.journald:"+d.Name
 	return nil
@@ -83,6 +102,23 @@ type entry struct {
 	Comm field `json:"_COMM"`
 	UID  field `json:"_UID"`
 	Exe  field `json:"_EXE"`
+}
+
+// record builds the raw record for one entry, copying the configured fields.
+func (s *Source) record(line []byte, e *entry, t time.Time) model.RawRecord {
+	meta := map[string]string{"ident": e.Ident.s, "unit": e.Unit.s, "pid": e.PID.s,
+		"comm": e.Comm.s, "uid": e.UID.s, "exe": e.Exe.s}
+	if len(s.cfg.Fields) > 0 {
+		var all map[string]field
+		if json.Unmarshal(line, &all) == nil {
+			for _, f := range s.cfg.Fields {
+				if v, ok := all[f]; ok {
+					meta[f] = v.s
+				}
+			}
+		}
+	}
+	return model.RawRecord{Time: t, Line: e.Message.s, Meta: meta}
 }
 
 // maxEntry bounds one journal entry (a JSON line). Larger entries are
@@ -136,12 +172,7 @@ func (s *Source) follow(ctx context.Context, cursor string, emit func(model.RawR
 		if us, err := strconv.ParseInt(e.Realtime.s, 10, 64); err == nil {
 			t = time.UnixMicro(us).UTC()
 		}
-		emit(model.RawRecord{
-			Time: t,
-			Line: e.Message.s,
-			Meta: map[string]string{"ident": e.Ident.s, "unit": e.Unit.s, "pid": e.PID.s,
-				"comm": e.Comm.s, "uid": e.UID.s, "exe": e.Exe.s},
-		})
+		emit(s.record(line, &e, t))
 		last = e.Cursor.s
 		if s.deps.State != nil && last != "" && time.Since(lastSave) > 2*time.Second {
 			_ = s.deps.State.SetState(ctx, s.key, last)

@@ -5,11 +5,11 @@ package nginx
 import (
 	"context"
 	"net/netip"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/pax-k/warden/modules/parser/internal/httpx"
 	"github.com/pax-k/warden/modules/parser/uaclass"
 	"github.com/pax-k/warden/pkg/clock"
 	"github.com/pax-k/warden/pkg/model"
@@ -44,6 +44,9 @@ func (p *Parser) Provision(_ context.Context, d module.Deps, c module.Config) er
 }
 
 func (p *Parser) Accepts(r *model.RawRecord) bool { return p.tags[r.Tag] }
+
+// Emits implements module.KindEmitter.
+func (p *Parser) Emits() []string { return []string{model.KindHTTPRequest} }
 
 // $remote_addr - $remote_user [$time_local] "$request" $status $bytes "$referer" "$ua"
 var reCombined = regexp.MustCompile(`^(\S+) \S+ (\S+) \[([^\]]+)\] "((?:[^"\\]|\\.)*)" (\d{3}) (\d+|-)(?: "((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)")?`)
@@ -88,7 +91,7 @@ func (p *Parser) Parse(r *model.RawRecord) ([]model.Event, error) {
 	if parts := strings.SplitN(req, " ", 3); len(parts) == 3 {
 		ev.Fields["method"], ev.Fields["proto"] = parts[0], parts[2]
 		ev.Fields["uri"] = parts[1]
-		ev.Fields["path"] = normalizePath(parts[1])
+		ev.Fields["path"] = httpx.NormalizePath(parts[1])
 	} else {
 		ev.Fields["method"] = "INVALID"
 		ev.Fields["uri"] = req
@@ -96,16 +99,4 @@ func (p *Parser) Parse(r *model.RawRecord) ([]model.Event, error) {
 	}
 	ev.ID = model.NewID(ev.Time)
 	return []model.Event{ev}, nil
-}
-
-// normalizePath strips the query and decodes percent-escapes once so detectors
-// match "/%2eenv" like "/.env".
-func normalizePath(uri string) string {
-	if i := strings.IndexAny(uri, "?#"); i >= 0 {
-		uri = uri[:i]
-	}
-	if u, err := url.PathUnescape(uri); err == nil {
-		uri = u
-	}
-	return strings.ToLower(uri)
 }
