@@ -1,6 +1,6 @@
 # Roadmap
 
-## v0.1 (MVP)
+## v0.1 (MVP) — released as v0.1.0
 
 Goal: drop it on a VPS and it stops SSH and web scanners, tells you about it,
 audits the box nightly, and an LLM writes readable incident and audit
@@ -20,6 +20,13 @@ summaries. Safe to run unattended (starts in dry-run).
 | Reporting | `notifier.stdout`, `notifier.webhook`; immediate alerts + digest |
 | CLI | `daemon`, `enforcer`, `replay`, `audit`, `ctl status/incidents/bans/approve` |
 | Ops | hardened systemd units, slog JSON logs, `/metrics` on localhost |
+
+### Known limitations of v0.1.0
+
+- Systemd filesystem hardening (`ProtectSystem`, `PrivateTmp`, enforcer `NoNewPrivileges`) is verified only to load; OrbStack's LXC test machines override it. Verify on a full VM.
+- Open incidents live in memory: a daemon restart during an attack starts a new incident.
+- The analyst has no IP lookup tool (`ip_info`); the audit schedule is `every:` only (no cron syntax).
+- Detection rules stay quiet for one rule window after firing for a key, so a ban can lag up to one window behind a policy change.
 
 ### Not in v0.1 (interfaces leave room)
 

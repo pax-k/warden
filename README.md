@@ -5,7 +5,7 @@ fast deterministic rules (nftables bans with TTLs), audits the host, and uses an
 LLM to triage incidents and explain what happened. The LLM proposes; a
 deterministic policy engine decides; a tiny privileged enforcer executes.
 
-> **Status: pre-alpha (v0.1 in progress).** Start in `dryrun` mode.
+> **Status: v0.1.0, early release.** Tested end to end in containers and a Debian VM under systemd; not yet battle-tested on internet-facing servers. Start in `dryrun` mode. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Quickstart (replay, works on macOS too)
 

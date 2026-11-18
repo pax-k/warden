@@ -1,4 +1,4 @@
-# Installing warden (v0.1)
+# Installing warden (v0.1.0)
 
 Tested target: Debian 12 / Ubuntu 22.04+ with nftables. Other systemd distros work with `source.journald`.
 
@@ -59,6 +59,25 @@ sudo nft list table inet warden          # the actual kernel state
 ## 4. Going to enforce mode
 
 After a few days in dry-run, review `warden ctl actions --status dryrun`. If nothing there would have hurt you, set `policy.mode: enforce` and `systemctl reload warden` (SIGHUP reloads policy).
+
+Attackers seen during dry-run are banned at their next detection, starting at the first escalation step (dry-run decisions don't count as prior offenses once you enforce).
+
+Test what a rule would do with a real line before relying on it:
+
+```bash
+warden rules test --repeat 5 'Nov 18 10:00:01 web1 sshd[1]: Failed password for root from 198.51.100.23 port 4 ssh2'
+```
+
+## 5. Changing configuration
+
+| Change | Apply with |
+|---|---|
+| `policy` (mode, rules, escalation, rate limit) | `systemctl reload warden` |
+| `policy.never_touch` / `policy.max_ttl` | `systemctl reload warden warden-enforcer` (both check the list) |
+| anything else (sources, rules files, analyst, notifiers) | `systemctl restart warden` |
+| actuators | `systemctl restart warden-enforcer` |
+
+**Find out which address your own machines appear as** before adding them to `never_touch`: check the web server or `journalctl -u ssh` for your own requests. Behind NAT, VPNs or VM networking it is often not the address you expect.
 
 ## Recovering from a mistake
 
