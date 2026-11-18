@@ -65,8 +65,9 @@ A change that breaks one of these needs an ADR first. The full list is
 | When | Run |
 |---|---|
 | Any Go change | `make vet test` (`vet` also runs with `GOOS=linux`, so it catches Linux-only code on macOS) |
-| Before a PR | `make vet test cross`, plus `make lint` if `golangci-lint` is installed (CI doesn't run it) |
-| Changed a struct the dashboard reads | `make gen-types`, then commit `web/src/api/gen` (`make check-types` fails in CI otherwise) |
+| Before a PR | `make vet test cross`, plus `make lint` if `golangci-lint` is installed |
+| A PR is open | `/pr-review <N>`. GitHub Actions is off; this runs the CI checks locally, reviews the diff, and posts a `local-ci` status and one comment. `--fix` also pushes fixes to the PR branch, only when the user types it |
+| Changed a struct the dashboard reads | `make gen-types`, then commit `web/src/api/gen` (`make check-types` fails otherwise) |
 | Frontend change | `make web-check`; `cd web && pnpm e2e` when a flow changed |
 | Changed replay output on purpose | `go test ./internal/replay -update`, and explain the golden diff in the PR |
 | Rule or pack content | `make build`, then `./bin/warden rules test --pack FILE --fixtures` and `./bin/warden rules coverage` |
