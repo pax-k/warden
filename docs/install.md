@@ -145,6 +145,8 @@ sudo install -m 0755 dist/warden-linux-amd64 /usr/local/bin/warden
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin warden
 sudo install -d -m 0755 /etc/warden /etc/warden/rules /etc/warden/rules.d
 sudo install -m 0644 rules/*.yaml /etc/warden/rules/
+sudo install -d -m 0755 /usr/share/warden/packs
+sudo install -m 0644 packs/*.yaml /usr/share/warden/packs/   # shipped packs (nuclei-cves)
 sudo install -m 0644 deploy/systemd/*.service /etc/systemd/system/
 sudo warden init                             # or copy and edit deploy/warden.example.yaml
 ```

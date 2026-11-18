@@ -233,7 +233,8 @@ to MISP / OpenCTI. This is also the first release with `install.sh`, `.deb` /
   `notifier.sighting`, so its own `min_severity` had no effect below the
   alert threshold. They now go to notifiers that filter for themselves
   (sightings) only; webhook and stdout notifiers are unchanged.
-- Release tarballs now include `deploy/warden.example.yaml`.
+- Release tarballs now include `deploy/warden.example.yaml` and the shipped
+  packs (`packs/`); the manual install copies them to `/usr/share/warden/packs`.
 - The enforcer refuses an action kind it has no never-touch and TTL checks
   for, at startup and per request; before, any kind other than `block_ip`
   and `block_set` would have passed unchecked (no shipped actuator used one).
