@@ -119,21 +119,16 @@ Moved to later milestones: `enricher.cdncheck` (I11, #64), keyed intel sources (
 traffic for `make corpus` (#47) to v0.3; more parsers (#51) to v0.4;
 `source.falco` (#55) to v0.5.
 
-### v0.3 Threat intel — in progress
+### v0.3 Threat intel — released as v0.3.0
 
 Goal: consume and contribute threat intelligence without letting a feed ban
 anything the operator has not promoted.
 
-Merged to `main` (unreleased, see [CHANGELOG](../CHANGELOG.md) and the
-[milestone brief](milestones/v0.3-threat-intel.md)): every phase below, and
-the milestone demo (`make demo-v0.3`, PR #103). Still to come: **G0** (#127,
-fixes from the [extensibility map](extensibility-map.md#fixed-in-g0-before-v030):
-the enforcer refuses action kinds it has no checks for, `geoip lookup` reads
-the configured files, one `enricher.iplist` / `enricher.cdncheck` block, unwired
-chat tools hidden) and then the v0.3.0 release. Open follow-ups split from shipped phases, still in the v0.3
-milestone: I13c (#78, optional `intel.vulnx` behind `cve_info`), X2b (#86,
-opt-in raw event export) and I6b (#98, sightings straight to OpenCTI's API;
-its mark-benign part needs P0d #4 from v0.4).
+Shipped in v0.3.0 (2026-11-18, see [CHANGELOG](../CHANGELOG.md) and the
+[milestone brief](milestones/v0.3-threat-intel.md)): every phase below, the
+milestone demo (`make demo-v0.3`, PR #103) and the fixes found before the
+release (G0, the config audit). Follow-ups split from shipped phases moved to
+v0.4: I13c (#78), X2b (#86) and I6b (#98).
 
 - ✅ **I4** (#42, PR #75) Feed-driven set blocking: action kind `block_set` (list id, content
   hash, expiry) loaded into an nftables interval set by atomic swap;
@@ -204,9 +199,22 @@ its mark-benign part needs P0d #4 from v0.4).
   `net.anon=tor` label, not a listing.
 - ✅ CRS regression traffic (#47, PR #71) in `make corpus`, attack and benign requests
   apart, so the corpus also measures false positives.
+- ✅ **G0** (#127, PR #138; [extensibility map](extensibility-map.md#fixed-in-g0-before-v030))
+  Fixes before the release: the enforcer refuses action kinds it has no
+  checks for, `geoip lookup` reads the configured files, one
+  `enricher.iplist` / `enricher.cdncheck` block, unwired chat tools hidden.
+- ✅ Config audit (PR #139; [config audit](config-audit.md)): threshold rules
+  above 1024 events, capped temporal state, `max_ttl` and escalation
+  defaults, safer `warden init` defaults.
 
 ### v0.4 Adaptive
 
+- Follow-ups from v0.3:
+  - **I6b** (#98) sightings straight to OpenCTI's API, and mark-benign
+    sightings once P0d (#4) lands.
+  - **X2b** (#86) opt-in raw event export (personal data in raw lines).
+  - **I13c** (#78) optional `intel.vulnx` (the operator's ProjectDiscovery
+    key) behind `cve_info`.
 - **P1** (#5) `detector.baseline`: per-minute series per key, per account and
   host-wide; per-account profile (usual sources, hours). Prediction behind a
   `Forecaster` interface: pure-Go EWMA + MAD by default, optional

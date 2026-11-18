@@ -149,7 +149,7 @@ incidents + operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
 - **Feed sets** (`block_set`, shipped) start in monitor, check never-touch by
   prefix overlap in both processes, are swapped atomically into nftables
   interval sets, and expire with their feed.
-- **Shipped in v0.3:** TAXII 2.1 / OpenCTI / MISP indicators as intel list
+- **Shipped in v0.3.0:** TAXII 2.1 / OpenCTI / MISP indicators as intel list
   formats (`taxii`, `misp`; I5) and sightings out to MISP or STIX files
   (`notifier.sighting`; I6). **One-shot jobs**, osquery, YARA and sightings
   through OpenCTI's API (I6b) are not built yet.
@@ -174,7 +174,7 @@ Shipped (X3): the integrations listener (`internal/integrations`,
 and the two write routes, and the decisions stream for proxy bouncers (X1,
 `GET /v1/decisions/stream`, CrowdSec LAPI v1 subset), and SIEM exporters (X2:
 OCSF 1.3 over `exporter.otlp`, `exporter.http` and `exporter.syslog`, at least
-once from a store outbox). Planned: opt-in raw event export (X2b).
+once from a store outbox). Planned: opt-in raw event export (X2b, #86, v0.4).
 
 ## Planned: kernel sensor and prevention
 

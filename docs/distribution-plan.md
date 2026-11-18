@@ -1,6 +1,6 @@
 # Plan: installing warden on Linux, in Docker and in Kubernetes
 
-Status: D1 and D2 implemented (2026-11-18), with the first-boot bootstrap from
+Status: D1 and D2 shipped in v0.3.0 (2026-11-18), with the first-boot bootstrap from
 D5 (cloud-init and Virtualizor recipes); the rest proposed. Phases are marked D0…D5. They pull part of R6
 (`warden init`, v0.4) and R7 (container logs, v0.5) forward and use X1 (the
 decisions stream, [ADR 0008](adr/0008-deployment-model-and-integrations.md)).

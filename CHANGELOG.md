@@ -2,72 +2,41 @@
 
 ## Unreleased
 
-### Fixes from the config audit (docs/config-audit.md)
-- Threshold rules with `count` above 1024 can fire: each key keeps as many
-  entries as the rule needs (count is capped at 100,000). `value_count` keeps
-  one entry per value, so repeats of one value no longer hide new ones.
-- `temporal` and `temporal_ordered` state is capped at `max_keys` (default
-  100,000, also for pack rules) and quiet keys are swept.
-- `<pack>-cve-probe-answered` fires on 2xx only; a redirect is not evidence
-  that the vulnerable software is there.
-- `policy.max_ttl` above 30 days is capped at 30 days, as the enforcer does
-  and the docs say, instead of falling back to 7 days.
-- `policy.escalation` defaults apply per kind: configuring another kind
-  keeps the `block_ip` ladder, and `block_ip: []` turns it off.
-- `warden init` and the example config ask before blocking on rules that
-  label themselves low confidence (`confidence: "<2"`, e.g.
-  `http-4xx-flood`), and seed 100.64.0.0/10 and fc00::/7 into `never_touch`.
-  Existing configs are not changed.
-- Hourly intel lists (tor-exits) no longer skip every other timer run: the
-  timer uses `FixedRandomDelay=true` and a list counts as due slightly early.
-- Dashboard: the System page shows `kev` conditions on policy rules and
-  says what can change without a restart; event and incident log times
-  show the local date; the login page names the configured `web.token_env`.
+## v0.3.0 — 2026-11-18
 
-### Integrations
-- Scoped integration keys (ADR 0008): `warden ctl keys create NAME --scope
-  …`, list, revoke; also on the dashboard's System page. Stored hashed, rate
-  limited, every use recorded; separate from the dashboard token, and no key
-  can approve, unban, allowlist or change config or rules.
-- Integrations listener (`integrations.listen`, loopback or TLS):
-  `POST /v1/proposals` (`proposals:write`) for SOAR `block_ip` proposals,
-  attributed to `soar:<key>`, which wait for approval unless a policy rule
-  names them; `POST /v1/findings` (`findings:write`) turns EDR / SIEM alerts
-  into `integration.finding` events for correlation.
-- Decisions stream for proxy bouncers (`decisions:read`): `GET
-  /v1/decisions/stream` (startup snapshot, then new / deleted per key) and
-  `GET /v1/decisions?ip=`, wire-compatible with the CrowdSec LAPI v1 subset
-  bouncers use. Applied bans and promoted feed sets only; lists marked
-  `no_redistribute` (AbuseIPDB) are never served.
-- SIEM export (`exporters:`): incidents, actions and audit findings as
-  OCSF 1.3 records (Detection Finding, Network Remediation Activity,
-  Compliance Finding) through `exporter.otlp` (OTLP/HTTP logs),
-  `exporter.http` (JSON lines, Splunk HEC, Elasticsearch bulk with ECS
-  fields) and `exporter.syslog` (RFC 5424, JSON or CEF). Delivered at least
-  once from a store outbox with a cursor per exporter; health warns while an
-  exporter keeps failing.
+"Threat intel": warden consumes reputation lists and indicator feeds as
+whole-list nftables sets (monitor first, then promoted), never bans a CDN or
+WAF edge, knows which CVEs are exploited (KEV, EPSS) for incident evidence and
+pending updates, ships a Nuclei-derived CVE probe pack, and talks to the rest
+of a security stack: scoped keys for SOAR and EDR, a CrowdSec-compatible
+decisions stream for proxy bouncers, OCSF export to SIEMs and sightings back
+to MISP / OpenCTI. This is also the first release with `install.sh`, `.deb` /
+`.rpm` packages, `warden init` and `warden doctor`.
 
-### Dashboard
-- Incident pages show the code-computed evidence (the same facts the analyst
-  reads, with the hash it was assessed on) and rule labels: confidence,
-  spoofability, ATT&CK techniques (linked) and CVEs.
-- The IP page shows hosting, CDN/WAF edge, reputation-list and warninglist
-  badges, with what each means for policy.
-- The System page shows every policy matcher (labels and `edge`),
-  enrichers, enforcer, rule-pack, audit and reporting settings; Posture shows
-  the analyst's audit summary; Rules shows pack expiry, references and file
-  hash; the `queued` action status is known everywhere.
+### Upgrading from v0.2.0
+- The store migrates itself on first start (migrations 0004–0006: feed sets,
+  integration keys, export outbox).
+- Your config is not changed. For the new defaults, compare it with
+  `deploy/warden.example.yaml`: `enricher.cdncheck`, `enricher.cve`,
+  `/usr/share/warden/packs` in `rules.dirs` (the `nuclei-cves` pack), and
+  100.64.0.0/10 and fc00::/7 in `never_touch`.
+- Behaviour changes:
+  - `intel-corroborated` proposes a ban for an address that two or more
+    providers list, once you enable lists from two providers.
+  - Rules in monitor mode no longer alert or reach the analyst.
+  - Weight-1 path-probe patterns count only on 4xx/5xx answers.
+  - A second `enricher.iplist` or `enricher.cdncheck` block is refused at
+    config load; merge them into one.
+  - `policy.max_ttl` above 30 days is capped at 30 days.
+- Feed sets stay in monitor mode until you promote them. The enforcer's
+  `enforcer.feeds` caps default to 8 sets, 100,000 prefixes per set and
+  200,000 in all.
 
-### Docs
-- [docs/policy.md](docs/policy.md): how a proposal becomes a ban, a question
-  or a dry run, in order, with every matcher. README rewritten as an
-  onboarding guide.
-- [docs/prevention-plan.md](docs/prevention-plan.md) and ADR 0009
-  (proposed): the path to in-kernel exec blocking, memory scanning and
-  self-protection (K1–K8); new milestone v0.9 Prevention.
-- [docs/extensibility-map.md](docs/extensibility-map.md): every engine,
-  format, list, provider and backend, what is hardcoded, and phases G1–G10
-  scheduling each seam with the roadmap phase that needs it.
+### Moved to v0.4
+- I6b: sightings straight to OpenCTI's API, and mark-benign sightings (with
+  P0d) ([#98](https://github.com/pax-k/warden/issues/98)).
+- X2b: opt-in raw event export ([#86](https://github.com/pax-k/warden/issues/86)).
+- I13c: optional vulnx CVE details ([#78](https://github.com/pax-k/warden/issues/78)).
 
 ### Threat intel
 - Three more built-in reputation lists for `enricher.iplist`, no key:
@@ -137,7 +106,6 @@
   are cut out in the daemon and checked again by overlap in the enforcer,
   which also applies its own caps (`enforcer.feeds`) and removes a set whose
   time is up even when the daemon is down.
-
 - `warden intel update` now updates every dataset the configured enrichers
   declare (an `intel.Source` per dataset, offered by modules through
   `intel.Provider`), so new feeds are new modules, not changes to the command.
@@ -145,6 +113,29 @@
 - IP lists accept `key_env` and `key_header` for sources that need the
   operator's account key; the key is read from the environment and never
   stored. List metadata records a SHA-256 of the content.
+
+### Integrations
+- Scoped integration keys (ADR 0008): `warden ctl keys create NAME --scope
+  …`, list, revoke; also on the dashboard's System page. Stored hashed, rate
+  limited, every use recorded; separate from the dashboard token, and no key
+  can approve, unban, allowlist or change config or rules.
+- Integrations listener (`integrations.listen`, loopback or TLS):
+  `POST /v1/proposals` (`proposals:write`) for SOAR `block_ip` proposals,
+  attributed to `soar:<key>`, which wait for approval unless a policy rule
+  names them; `POST /v1/findings` (`findings:write`) turns EDR / SIEM alerts
+  into `integration.finding` events for correlation.
+- Decisions stream for proxy bouncers (`decisions:read`): `GET
+  /v1/decisions/stream` (startup snapshot, then new / deleted per key) and
+  `GET /v1/decisions?ip=`, wire-compatible with the CrowdSec LAPI v1 subset
+  bouncers use. Applied bans and promoted feed sets only; lists marked
+  `no_redistribute` (AbuseIPDB) are never served.
+- SIEM export (`exporters:`): incidents, actions and audit findings as
+  OCSF 1.3 records (Detection Finding, Network Remediation Activity,
+  Compliance Finding) through `exporter.otlp` (OTLP/HTTP logs),
+  `exporter.http` (JSON lines, Splunk HEC, Elasticsearch bulk with ECS
+  fields) and `exporter.syslog` (RFC 5424, JSON or CEF). Delivered at least
+  once from a store outbox with a cursor per exporter; health warns while an
+  exporter keeps failing.
 
 ### Rules
 - `warden rules import sigma`: converts Sigma detection and correlation rules
@@ -192,6 +183,50 @@
 - Releases are built by a tag workflow, signed with cosign (keyless) and carry SBOMs.
 - `make vm-lab`: a Debian 12 Lima VM that checks the systemd hardening and a real
   ban and unban (docs/vm-lab.md).
+
+### Dashboard
+- Incident pages show the code-computed evidence (the same facts the analyst
+  reads, with the hash it was assessed on) and rule labels: confidence,
+  spoofability, ATT&CK techniques (linked) and CVEs.
+- The IP page shows hosting, CDN/WAF edge, reputation-list and warninglist
+  badges, with what each means for policy.
+- The System page shows every policy matcher (labels and `edge`),
+  enrichers, enforcer, rule-pack, audit and reporting settings; Posture shows
+  the analyst's audit summary; Rules shows pack expiry, references and file
+  hash; the `queued` action status is known everywhere.
+
+### Docs
+- [docs/policy.md](docs/policy.md): how a proposal becomes a ban, a question
+  or a dry run, in order, with every matcher. README rewritten as an
+  onboarding guide.
+- [docs/prevention-plan.md](docs/prevention-plan.md) and ADR 0009
+  (proposed): the path to in-kernel exec blocking, memory scanning and
+  self-protection (K1–K8); new milestone v0.9 Prevention.
+- [docs/extensibility-map.md](docs/extensibility-map.md): every engine,
+  format, list, provider and backend, what is hardcoded, and phases G1–G10
+  scheduling each seam with the roadmap phase that needs it.
+
+### Fixes from the config audit ([docs/config-audit.md](docs/config-audit.md))
+- Threshold rules with `count` above 1024 can fire: each key keeps as many
+  entries as the rule needs (count is capped at 100,000). `value_count` keeps
+  one entry per value, so repeats of one value no longer hide new ones.
+- `temporal` and `temporal_ordered` state is capped at `max_keys` (default
+  100,000, also for pack rules) and quiet keys are swept.
+- `<pack>-cve-probe-answered` fires on 2xx only; a redirect is not evidence
+  that the vulnerable software is there.
+- `policy.max_ttl` above 30 days is capped at 30 days, as the enforcer does
+  and the docs say, instead of falling back to 7 days.
+- `policy.escalation` defaults apply per kind: configuring another kind
+  keeps the `block_ip` ladder, and `block_ip: []` turns it off.
+- `warden init` and the example config ask before blocking on rules that
+  label themselves low confidence (`confidence: "<2"`, e.g.
+  `http-4xx-flood`), and seed 100.64.0.0/10 and fc00::/7 into `never_touch`.
+  Existing configs are not changed.
+- Hourly intel lists (tor-exits) no longer skip every other timer run: the
+  timer uses `FixedRandomDelay=true` and a list counts as due slightly early.
+- Dashboard: the System page shows `kev` conditions on policy rules and
+  says what can change without a restart; event and incident log times
+  show the local date; the login page names the configured `web.token_env`.
 
 ### Fixed
 - Incidents below `reporting.alert_min_severity` never reached
