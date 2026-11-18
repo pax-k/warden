@@ -1,6 +1,6 @@
 # Plan: learning from YARA, OpenCTI, osquery and friends
 
-Status: I1–I3 shipped in v0.2.0 (2026-11-18, #38–#40); I4, I5, I6 and Sigma import merged for v0.3 (#75, #97, #99, #88), with follow-up I6b (#98); I7–I10 planned. Phases are marked I1…I10. They extend the
+Status: I1–I3 shipped in v0.2.0 (2026-11-18, #38–#40); I4, I5, I6 and Sigma import shipped in v0.3.0 (#75, #97, #99, #88), with follow-up I6b (#98) moved to v0.4; I7–I10 planned. Phases are marked I1…I10. They extend the
 [rule packs plan](rule-packs-plan.md) (R…) and the
 [decision-models plan](decision-models-plan.md) (P…), and do not replace them.
 ProjectDiscovery tools (cdncheck, Nuclei, vulnx) have their own plan,
@@ -455,7 +455,7 @@ state**. Later milestones moved up by one or two numbers (see the note at the to
 | v0.8 Hardening as code | I10 #59 | |
 | v1.0 Fleet | I15 #68; hub consensus (CrowdSec-style): hash-pinned packs, quorum, expiry; never redistribute feeds whose terms forbid it (#62) | R10, I6 |
 
-ADR 0008's X1–X3 (#48–#50) are in v0.3 and X4 (#57) in v0.7; see the [roadmap](roadmap.md).
+ADR 0008's X1–X3 (#48–#50) shipped in v0.3.0 and X4 (#57) in v0.7; see the [roadmap](roadmap.md).
 
 Start with I1 and I2: they improve every later phase.
 

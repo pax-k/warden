@@ -9,10 +9,10 @@ The rule that shapes everything: **detectors and models propose, a
 deterministic policy decides, and a tiny root process executes.** The LLM is
 optional, read-only and never bans anyone on its own.
 
-> **Status:** v0.2.0 is the latest release; v0.3 (threat intel, one-command
-> install) is in progress on `main`. Tested end to end in containers and in
-> a Debian 12 VM under systemd, not yet battle-tested on busy
-> internet-facing servers. warden always starts in **dry-run**: it records
+> **Status:** v0.3.0 is the latest release (threat intel, integrations and
+> one-command install). Tested end to end in containers and in a Debian 12 VM
+> under systemd, not yet battle-tested on busy internet-facing servers.
+> warden always starts in **dry-run**: it records
 > what it would do until you switch it to enforce. See the
 > [CHANGELOG](CHANGELOG.md).
 
@@ -43,7 +43,7 @@ optional, read-only and never bans anyone on its own.
   events, and blocks only after you promote it.
 - A shipped pack of about 3,000 path probes for 2,500+ CVEs, generated from
   Nuclei templates, which also tells you when your server *answered* one
-  (you may be vulnerable). *(v0.3)*
+  (you may be vulnerable).
 
 **Decides**
 - A policy engine turns each proposal into **auto**, **ask** (wait for you),
@@ -51,23 +51,23 @@ optional, read-only and never bans anyone on its own.
   ban lengths (1h, 24h, 7d), a rate limit on automatic bans, and hard limits
   that no rule can override. See [docs/policy.md](docs/policy.md).
 - Never bans a CDN or WAF edge (that would block real users and miss the
-  attacker behind it). *(v0.3)*
+  attacker behind it).
 
 **Blocks**
 - nftables sets with per-address timeouts in a `prerouting` chain at raw
   priority, so bans also cover ports Docker publishes. Bans expire in the
   kernel and are restored after a reboot.
 - Whole threat-intel lists as nftables interval sets, once you promote
-  them. *(v0.3)*
+  them.
 
 **Enriches**
 - Country, network owner and hosting provider (DB-IP Lite, free).
 - Reputation lists: Spamhaus DROP, abuse.ch Feodo, blocklist.de, and with
-  your own key ThreatFox and AbuseIPDB. *(keyed lists: v0.3)*
+  your own key ThreatFox and AbuseIPDB.
 - Warninglists for CDNs, crawlers and research scanners (MISP), and CDN /
-  WAF / cloud ranges (ProjectDiscovery cdncheck). *(cdncheck: v0.3)*
+  WAF / cloud ranges (ProjectDiscovery cdncheck).
 - CVE exploitability: CISA Known Exploited Vulnerabilities and FIRST EPSS
-  scores. *(v0.3)*
+  scores.
 
 **Explains**
 - Every incident gets **evidence** computed by code: counts, users tried,
@@ -91,7 +91,7 @@ optional, read-only and never bans anyone on its own.
   the journal, Slack, Discord or any webhook; Prometheus metrics; explicit,
   configurable behaviour when a part fails ([docs/failure-modes.md](docs/failure-modes.md)).
 
-**Integrates** *(v0.3)*
+**Integrates**
 - SOAR playbooks can propose bans and EDR / SIEM tools can send findings,
   each with its own scoped, revocable key.
 - Existing CrowdSec bouncers for nginx, Traefik, Caddy, HAProxy or
@@ -129,7 +129,7 @@ tools below rather than replacing them.
 | | Runs | Sees | Can block | Next to warden |
 |---|---|---|---|---|
 | **fail2ban** | on the host | log lines matched by regex filters | source IPs, via firewall actions | Same niche. warden adds correlation into incidents, a policy engine with never-touch, rate limits, escalation and approval, rule packs with tests and monitor mode, host audits, and LLM triage. |
-| **CrowdSec** | agent on the host, bouncers wherever traffic passes | logs parsed by scenarios, plus a shared community blocklist | IPs at the firewall, web server or CDN (bouncers) | Overlaps on detection. warden consumes public and keyed reputation lists, and serves its bans to existing CrowdSec bouncers (nginx, Traefik, Caddy, HAProxy, Cloudflare) through a compatible decisions stream. *(v0.3)* |
+| **CrowdSec** | agent on the host, bouncers wherever traffic passes | logs parsed by scenarios, plus a shared community blocklist | IPs at the firewall, web server or CDN (bouncers) | Overlaps on detection. warden consumes public and keyed reputation lists, and serves its bans to existing CrowdSec bouncers (nginx, Traefik, Caddy, HAProxy, Cloudflare) through a compatible decisions stream. |
 | **Falco** | host kernel (eBPF) | system calls: processes, files, network, including containers | nothing by itself (alerts; response needs extra tooling) | Complementary: sees what happens *after* a request lands. Ingest into warden is planned (v0.5, `source.falco`). |
 | **Edge WAF / CDN** (Cloudflare, AWS WAF, …) | in front of the server | full HTTP requests, including bodies, before they reach you | requests and IPs at the edge, volumetric attacks | Complementary: stops traffic warden never sees. Behind a CDN warden sees the edge's addresses: it refuses to ban them and warns you; banning the real client there is planned (v0.7, R9). |
 | **In-app security** (auth throttling, RASP) | inside the application | application meaning: accounts, sessions, business logic | single requests or logins | Complementary: warden only knows what the app logs. |
@@ -147,7 +147,7 @@ it stops, at each stage of an attack.
 Debian 12 and Rocky Linux 9; Ubuntu 22.04+, AlmaLinux 9 and CentOS Stream 9
 use the same packages.
 
-### One command (from v0.3.0)
+### One command
 
 ```bash
 curl -fsSL https://github.com/pax-k/warden/releases/latest/download/install.sh | sudo sh
@@ -177,11 +177,11 @@ for the dashboard, `WARDEN_VERSION`, …), so the same line works in
 cloud-init. Packages, first-boot recipes, verifying a release by hand and
 uninstalling: [docs/install.md](docs/install.md).
 
-### Today's release (v0.2.0) or from source
+### By hand or from source
 
-v0.2.0 ships tarballs only, without `install.sh`, `init` or `doctor`. Either
-install its tarball with the [manual steps](docs/install.md#manual-install),
-or build `main` (Go 1.27):
+[docs/install.md](docs/install.md) covers installing the `.deb` or `.rpm`
+yourself, and the [manual steps](docs/install.md#manual-install) for a release
+tarball or a custom layout. To build `main` instead (Go 1.27):
 
 ```bash
 git clone https://github.com/pax-k/warden && cd warden
