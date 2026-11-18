@@ -33,6 +33,12 @@ an attack apart from a cron job, drafting rules, explaining, auditing. It
 warden's own value is the glue: correlation, per-host baselines, the LLM agent
 loop, the policy gate, and reporting.
 
+A second pass (2026-11) covered Sigma correlation rules, CrowdSec scenarios and
+hubtest, OpenCTI / MISP / TAXII, IP feeds and MISP warninglists, YARA and
+YARA-X (and pure-Go yargo), osquery, Wazuh SCA, Velociraptor, Falco and
+Tetragon. It covers licences, Go options without cgo, and what to adopt, integrate or
+ignore. See the [integrations plan](integrations-plan.md).
+
 ## Risks specific to an AI defender
 
 1. **Prompt injection through logs.** Attackers control log content (user

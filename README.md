@@ -96,6 +96,7 @@ See [docs/install.md](docs/install.md) and the hardened units in `deploy/systemd
 - [Roadmap](docs/roadmap.md)
 - [Plan: decision models and baselines](docs/decision-models-plan.md)
 - [Plan: rule packs, profiles and container coverage](docs/rule-packs-plan.md)
+- [Plan: YARA, threat intel, osquery and Sigma](docs/integrations-plan.md)
 - [ADRs](docs/adr/)
 
 ## License

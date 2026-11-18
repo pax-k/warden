@@ -115,6 +115,26 @@ old events; SIGHUP reloads rules/policy; SIGTERM cancels, drains and flushes.
   or disables a rule.
 - Every analyst proposal goes through the same policy engine as rule proposals.
 
+## Planned: intel, file scanning and outside tools
+
+See the [integrations plan](integrations-plan.md),
+[ADR 0006](adr/0006-one-shot-jobs.md) (proposed) and
+[ADR 0007](adr/0007-feed-derived-blocking.md) (proposed).
+
+```
+feeds / TAXII / OpenCTI / MISP ─► Enricher ─► event.Fields[intel.*] ──┐
+osquery results log ─► source.file + parser.osquery ─────────────────┼─► detectors ─► correlator ─► policy
+warden scan (one-shot job, no network) ─► ctl socket ─► file.yara ───┘
+incidents + operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
+```
+
+- **Enricher** is a planned module kind between parse and detect (also used for
+  GeoIP/ASN). It must not block. Intel is evidence for rules and the analyst.
+- **One-shot jobs** are a third kind of process next to the daemon and the enforcer:
+  no network, least privilege, results only over the ctl socket, never act.
+- **Feed sets** (`block_set`) start in monitor, check never-touch by prefix overlap
+  in both processes, and expire with their feed.
+
 ## Dashboard and chat agent
 
 See [ADR 0005](adr/0005-web-ui-and-chat-agent.md).
