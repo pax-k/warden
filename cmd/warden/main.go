@@ -398,6 +398,7 @@ func rulesCtl(client func() (*ctl.Client, error), printJSON func(*cobra.Command,
 func rulesCmd(load func() (*config.Config, error)) *cobra.Command {
 	var tag, packFile, since string
 	var repeat int
+	var fixtures, generate bool
 	test := &cobra.Command{
 		Use:   "test [LINE...]",
 		Short: "Show how log lines are parsed, which rules fire and what policy would decide",
@@ -407,6 +408,13 @@ line several times, e.g. to see a "5 failures in 10m" rule fire.`,
 		Example: `  warden rules test --repeat 5 'Nov 18 10:00:01 web1 sshd[1]: Failed password for root from 198.51.100.23 port 4 ssh2'
   tail -n 100 /var/log/nginx/access.log | warden rules test --tag nginx`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if packFile != "" && (fixtures || generate) { // offline: no config or daemon needed
+				failed, err := rulestest.Fixtures(cmd.Context(), cmd.OutOrStdout(), packFile, generate)
+				if err == nil && failed > 0 {
+					err = fmt.Errorf("%d test(s) failed", failed)
+				}
+				return err
+			}
 			cfg, err := load()
 			if err != nil {
 				return err
@@ -437,6 +445,8 @@ line several times, e.g. to see a "5 failures in 10m" rule fire.`,
 	test.Flags().IntVar(&repeat, "repeat", 1, "feed each line N times")
 	test.Flags().StringVar(&packFile, "pack", "", "backtest this rule pack file against the running daemon's stored events instead")
 	test.Flags().StringVar(&since, "since", "7d", "with --pack: how far back to replay (e.g. 7d, 36h)")
+	test.Flags().BoolVar(&fixtures, "fixtures", false, "with --pack: run the pack's own tests: offline (also takes a plain rule file)")
+	test.Flags().BoolVar(&generate, "generate", false, "with --pack: write what the rules produce as each test's expect: block")
 	rules := &cobra.Command{Use: "rules", Short: "Work with detection rules"}
 	list := &cobra.Command{
 		Use:   "list",
@@ -449,7 +459,27 @@ line several times, e.g. to see a "5 failures in 10m" rule fire.`,
 			return rulestest.List(cmd.Context(), cfg, cmd.OutOrStdout())
 		},
 	}
-	rules.AddCommand(test, list)
+	var strict bool
+	coverage := &cobra.Command{
+		Use:   "coverage",
+		Short: "List rules and how many pack tests make each fire",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := load()
+			if err != nil {
+				return err
+			}
+			rows, err := rulestest.Coverage(cmd.Context(), cfg)
+			if err != nil {
+				return err
+			}
+			if missing := rulestest.FormatCoverage(cmd.OutOrStdout(), rows); missing > 0 && strict {
+				return fmt.Errorf("%d rule(s) without a test", missing)
+			}
+			return nil
+		},
+	}
+	coverage.Flags().BoolVar(&strict, "strict", false, "exit non-zero when a rule has no test")
+	rules.AddCommand(test, list, coverage)
 	return rules
 }
 

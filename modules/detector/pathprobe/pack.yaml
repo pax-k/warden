@@ -38,3 +38,34 @@ pathprobe:
   - { contains: "union select", weight: 3 }
   - { contains: "${jndi:", weight: 3 }
   - { contains: "/shell", weight: 1 }
+
+# Samples the patterns must handle as expected, checked by `go test` and
+# `warden rules coverage`.
+tests:
+  - name: secrets and repository scan
+    log_type: nginx
+    log: |
+      198.51.100.77 - - [18/Nov/2026:10:05:01 +0000] "GET /.env HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.77 - - [18/Nov/2026:10:05:02 +0000] "GET /.git/config HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+      198.51.100.77 - - [18/Nov/2026:10:05:03 +0000] "GET /wp-login.php HTTP/1.1" 404 153 "-" "Mozilla/5.0"
+    expect:
+      rules: { http-path-probe: 1 }
+      incidents: 1
+      keys: ["src_ip:198.51.100.77"]
+
+  - name: encoded traversal in one request
+    log_type: nginx
+    log: |
+      203.0.113.66 - - [18/Nov/2026:10:06:00 +0000] "GET /static/..%2f..%2f..%2fetc/passwd HTTP/1.1" 400 0 "-" "curl/8.4.0"
+    expect:
+      rules: { http-path-probe: 1 }
+      incidents: 1
+
+  - name: a WordPress login page visit alone
+    log_type: nginx
+    log: |
+      192.0.2.30 - - [18/Nov/2026:10:07:00 +0000] "GET /wp-login.php HTTP/1.1" 200 4500 "-" "Mozilla/5.0 (Windows NT 10.0) Chrome/130.0"
+      192.0.2.30 - - [18/Nov/2026:10:07:05 +0000] "GET / HTTP/1.1" 200 4500 "-" "Mozilla/5.0 (Windows NT 10.0) Chrome/130.0"
+    expect:
+      rules: {}
+      incidents: 0

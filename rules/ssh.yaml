@@ -60,3 +60,80 @@ rules:
     timespan: 30m
     severity: critical
     labels: { confidence: 3, spoofable: 0, attack: [T1110.001, T1078], attack_version: v19 }
+
+# Samples these rules must handle as expected. Run them with
+#   warden rules test --pack rules/ssh.yaml --fixtures
+# `expect.rules` counts signals per rule; rules not listed must not fire.
+tests:
+  - name: password brute force
+    log_type: sshd
+    log: |
+      Nov 18 10:00:01 web1 sshd[1001]: Failed password for root from 198.51.100.23 port 40001 ssh2
+      Nov 18 10:00:04 web1 sshd[1001]: Failed password for root from 198.51.100.23 port 40001 ssh2
+      Nov 18 10:00:07 web1 sshd[1001]: Failed password for root from 198.51.100.23 port 40001 ssh2
+      Nov 18 10:00:09 web1 sshd[1001]: error: maximum authentication attempts exceeded for root from 198.51.100.23 port 40001 ssh2 [preauth]
+      Nov 18 10:00:13 web1 sshd[1002]: Failed password for root from 198.51.100.23 port 40002 ssh2
+    expect:
+      rules: { ssh-bruteforce: 1 }
+      incidents: 1
+      keys: ["src_ip:198.51.100.23"]
+
+  - name: invalid user spray
+    log_type: sshd
+    log: |
+      Nov 18 10:01:00 web1 sshd[1100]: Invalid user admin from 203.0.113.50 port 51000
+      Nov 18 10:01:05 web1 sshd[1101]: Invalid user oracle from 203.0.113.50 port 51001
+      Nov 18 10:01:06 web1 sshd[1101]: Invalid user oracle from 203.0.113.50 port 51001
+      Nov 18 10:01:09 web1 sshd[1102]: Invalid user test from 203.0.113.50 port 51002
+      Nov 18 10:01:12 web1 sshd[1103]: Invalid user ubuntu from 203.0.113.50 port 51003
+    expect:
+      rules: { ssh-invalid-user-spray: 1 }
+      incidents: 1
+      keys: ["src_ip:203.0.113.50"]
+
+  - name: pre-auth churn from a scanner
+    log_type: sshd
+    log: |
+      Nov 18 10:02:00 web1 sshd[1200]: Connection closed by 203.0.113.9 port 41000 [preauth]
+      Nov 18 10:02:01 web1 sshd[1201]: Connection closed by 203.0.113.9 port 41001 [preauth]
+      Nov 18 10:02:02 web1 sshd[1202]: Connection reset by 203.0.113.9 port 41002 [preauth]
+      Nov 18 10:02:03 web1 sshd[1203]: Connection closed by 203.0.113.9 port 41003 [preauth]
+      Nov 18 10:02:04 web1 sshd[1204]: Connection closed by 203.0.113.9 port 41004 [preauth]
+      Nov 18 10:02:05 web1 sshd[1205]: Received disconnect from 203.0.113.9 port 41005:11: Bye Bye [preauth]
+      Nov 18 10:02:06 web1 sshd[1206]: Connection closed by 203.0.113.9 port 41006 [preauth]
+      Nov 18 10:02:07 web1 sshd[1207]: Connection closed by 203.0.113.9 port 41007 [preauth]
+      Nov 18 10:02:08 web1 sshd[1208]: Connection closed by 203.0.113.9 port 41008 [preauth]
+      Nov 18 10:02:09 web1 sshd[1209]: Connection closed by 203.0.113.9 port 41009 [preauth]
+      Nov 18 10:02:10 web1 sshd[1210]: Connection closed by 203.0.113.9 port 41010 [preauth]
+      Nov 18 10:02:11 web1 sshd[1211]: Disconnected from 203.0.113.9 port 41011 [preauth]
+      Nov 18 10:02:12 web1 sshd[1212]: Connection closed by 203.0.113.9 port 41012 [preauth]
+      Nov 18 10:02:13 web1 sshd[1213]: Connection closed by 203.0.113.9 port 41013 [preauth]
+      Nov 18 10:02:14 web1 sshd[1214]: Connection closed by 203.0.113.9 port 41014 [preauth]
+    expect:
+      rules: { ssh-preauth-churn: 1 }
+      incidents: 1
+      keys: ["src_ip:203.0.113.9"]
+
+  - name: guessed password
+    log_type: sshd
+    log: |
+      Nov 18 10:02:00 web1 sshd[1301]: Failed password for root from 10.0.0.5 port 50001 ssh2
+      Nov 18 10:02:02 web1 sshd[1301]: Failed password for root from 10.0.0.5 port 50001 ssh2
+      Nov 18 10:02:04 web1 sshd[1301]: Failed password for root from 10.0.0.5 port 50001 ssh2
+      Nov 18 10:02:06 web1 sshd[1302]: Failed password for root from 10.0.0.5 port 50002 ssh2
+      Nov 18 10:02:07 web1 sshd[1302]: Failed password for root from 10.0.0.5 port 50002 ssh2
+      Nov 18 10:02:08 web1 sshd[1303]: Accepted password for root from 10.0.0.5 port 50003 ssh2
+    expect:
+      rules: { ssh-bruteforce: 1, ssh-login-after-failures: 1 }
+      incidents: 1
+      keys: ["src_ip:10.0.0.5"]
+
+  - name: normal logins and a typo
+    log_type: sshd
+    log: |
+      Nov 18 09:58:01 web1 sshd[901]: Accepted publickey for deploy from 192.0.2.10 port 50122 ssh2: ED25519 SHA256:abc
+      Nov 18 09:59:01 web1 sshd[902]: Failed password for alice from 192.0.2.11 port 50123 ssh2
+      Nov 18 09:59:09 web1 sshd[902]: Accepted password for alice from 192.0.2.11 port 50123 ssh2
+    expect:
+      rules: {}
+      incidents: 0

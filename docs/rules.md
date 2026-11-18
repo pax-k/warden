@@ -113,6 +113,44 @@ policy:
 `confidence` and `spoofable` take `>=`, `<=`, `>`, `<`, `=` or a plain number.
 A proposal without labels matches no rule that has a label condition.
 
+## Tests
+
+A pack or rule file can carry samples it must handle, so it proves it still
+catches the attack it was written for, on any host, with no history:
+
+```yaml
+tests:
+  - name: guessed password
+    log_type: sshd              # parser tag: sshd, nginx
+    log: |                      # inline lines, or log_file: relative to this file
+      Nov 18 10:02:00 web1 sshd[1301]: Failed password for root from 10.0.0.5 port 50001 ssh2
+      …
+      Nov 18 10:02:08 web1 sshd[1303]: Accepted password for root from 10.0.0.5 port 50003 ssh2
+    expect:
+      rules: { ssh-bruteforce: 1, ssh-login-after-failures: 1 }  # signals per rule
+      incidents: 1                                              # optional
+      keys: ["src_ip:10.0.0.5"]                                 # optional
+```
+
+- `expect.rules` counts signals per rule (Sigma's `match_count`). A rule of
+  the file that is not listed must not fire, so negative samples are
+  `rules: {}`.
+- Samples go through the parsers and only this file's rules, offline:
+  `warden rules test --pack FILE --fixtures` (no config or daemon needed).
+- `--generate` writes what the rules produced into each test's `expect:`,
+  leaving the rest of the file as it is. Review the diff before committing.
+- A pack in a rules directory runs its tests every time it loads. A pack that
+  fails them is not loaded; on a reload the running set stays.
+- `warden rules coverage` lists every rule with the number of tests that make
+  it fire (`--strict` exits non-zero when one has none). `go test` runs the
+  tests of every built-in pack, default rule file and example pack, and
+  requires every rule to have one.
+- Samples are capped at 50,000 lines or 4 MiB per test.
+
+`make corpus` regenerates `testdata/corpus/`: real scanner traffic (Nuclei
+templates against a throwaway nginx) that the default rules are checked
+against.
+
 ## Older form
 
 Rules written before v0.2 keep working: without `type`, `then:` makes a

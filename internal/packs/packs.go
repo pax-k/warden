@@ -70,6 +70,7 @@ type Pack struct {
 	Threshold []threshold.Rule    `yaml:"threshold"`
 	PathProbe []pathprobe.Pattern `yaml:"pathprobe"`
 	UAClasses []uaclass.Class     `yaml:"ua_classes"` // built-in packs only
+	Tests     []Fixture           `yaml:"tests"`      // samples the pack must handle as expected
 
 	Source  string    `yaml:"-"`
 	Builtin bool      `yaml:"-"`
@@ -135,6 +136,11 @@ func (p *Pack) validate() error {
 	}
 	if err := pathprobe.ValidatePatterns(p.PathProbe); err != nil {
 		return fmt.Errorf("pack %s: %w", m.ID, err)
+	}
+	for i := range p.Tests {
+		if err := p.Tests[i].validate(i); err != nil {
+			return fmt.Errorf("pack %s: %w", m.ID, err)
+		}
 	}
 	return nil
 }
@@ -256,6 +262,10 @@ func BuildReusing(dirs []string, taken map[string]string, now time.Time, cache m
 			if p.Expired(now) {
 				info.Inactive = "expired on " + p.Meta.Expires
 				res.Info = append(res.Info, info)
+				continue
+			}
+			if err := checkFixtures(p); err != nil {
+				fail(info, fmt.Errorf("%s: %w", f, err))
 				continue
 			}
 			dets, err := compile(p, cache, res.Cache)

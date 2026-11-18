@@ -336,4 +336,3 @@ func (ev *Evidence) JSON() string {
 	b, _ := json.MarshalIndent(ev, "", "  ")
 	return string(b)
 }
-
