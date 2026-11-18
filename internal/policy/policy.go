@@ -83,13 +83,19 @@ func (c *Config) ApplyDefaults() {
 	if c.RateLimit.Per == 0 {
 		c.RateLimit.Per = time.Hour
 	}
-	if c.MaxTTL == 0 || c.MaxTTL > HardMaxTTL {
+	if c.MaxTTL <= 0 {
 		c.MaxTTL = 7 * 24 * time.Hour
 	}
+	// A larger max_ttl is capped, as the enforcer caps it, not reset to the
+	// default.
+	c.MaxTTL = min(c.MaxTTL, HardMaxTTL)
+	// Defaults apply per kind: configuring another kind's ladder keeps the
+	// block_ip one. An explicit empty list turns escalation off for a kind.
 	if c.Escalation == nil {
-		c.Escalation = map[model.ActionKind][]time.Duration{
-			model.ActBlockIP: {time.Hour, 24 * time.Hour, 7 * 24 * time.Hour},
-		}
+		c.Escalation = map[model.ActionKind][]time.Duration{}
+	}
+	if _, ok := c.Escalation[model.ActBlockIP]; !ok {
+		c.Escalation[model.ActBlockIP] = []time.Duration{time.Hour, 24 * time.Hour, 7 * 24 * time.Hour}
 	}
 	if c.Default == "" {
 		c.Default = model.VerdictAsk

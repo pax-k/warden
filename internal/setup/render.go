@@ -144,6 +144,10 @@ policy:
   escalation:
     block_ip: [1h, 24h, 168h]
   rules:
+    # Rules that label themselves low confidence (a 4xx flood is often a
+    # broken site or a crawler) ask first; the others block for up to 24h.
+    - match: { kind: block_ip, by: "rule:*", confidence: "<2" }
+      decide: ask
     - match: { kind: block_ip, by: "rule:*", max_ttl: 24h }
       decide: auto
     - match: { kind: block_ip, by: "analyst:*" }

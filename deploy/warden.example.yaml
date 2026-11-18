@@ -105,16 +105,21 @@ policy:
     - 10.0.0.0/8
     - 172.16.0.0/12
     - 192.168.0.0/16
+    - 100.64.0.0/10            # shared address space (CGNAT, Tailscale)
+    - fc00::/7                 # IPv6 private (ULA)
+    - 169.254.169.254/32       # cloud metadata service
     # - 203.0.113.7            # <- your home / VPN / monitoring IPs
   rate_limit: { max_actions: 60, per: 1h }   # above this, auto actions degrade to dryrun
   max_ttl: 168h
   escalation:
     block_ip: [1h, 24h, 168h]  # repeat offenders get longer bans
   rules:                       # first match wins
+    - match: { kind: block_ip, by: "rule:*", confidence: "<2" }
+      decide: ask              # low-confidence rules (e.g. http-4xx-flood) ask first
     - match: { kind: block_ip, by: "rule:*", max_ttl: 24h }
       decide: auto
     - match: { kind: block_ip, by: "analyst:*" }
-      decide: ask              # analyst proposals always need approval in v0.1 anyway
+      decide: ask              # analyst and chat proposals always need approval, whatever this says
   default: ask                 # long bans (3rd offense) need a human
 
 # --- Enforcer: the privileged process that executes actions. ---
@@ -185,7 +190,7 @@ web:
 chat:
   enabled: false
   module: chat.anthropic
-  daily_token_budget: 2000000  # input + output tokens per UTC day; 0 = no cap
+  daily_token_budget: 2000000  # input + output tokens per UTC day; -1 = no cap
   max_turns: 12                # model calls per message
   timeout: 5m
   config:

@@ -4,8 +4,11 @@ Description=warden: hourly IP reputation list update
 [Timer]
 # `warden intel update` only downloads lists whose refresh interval has passed
 # (Spamhaus DROP every 12h, Feodo and blocklist.de every 6h by default).
+# The delay is random per host but the same every hour (FixedRandomDelay),
+# so runs stay an hour apart and hourly lists such as tor-exits never skip.
 OnCalendar=hourly
 RandomizedDelaySec=20m
+FixedRandomDelay=true
 Persistent=true
 
 [Install]

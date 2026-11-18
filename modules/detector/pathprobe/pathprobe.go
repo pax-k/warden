@@ -146,7 +146,7 @@ func (d *Detector) setup(cfg config) error {
 		return fmt.Errorf("pathprobe: threshold and window must be > 0")
 	}
 	d.cfg = cfg
-	d.win = window.New(cfg.Window, 0)
+	d.win = window.New(cfg.Window, 0, cfg.Threshold)
 	keys := make([]string, len(cfg.Patterns))
 	for i, p := range cfg.Patterns {
 		keys[i] = p.Contains
@@ -196,7 +196,7 @@ func (d *Detector) Observe(e *model.Event) []model.Signal {
 		labels = &l
 		// Answered only counts for the path itself: a payload in the query
 		// string of a page that exists says nothing about the software.
-		if cveHit != "" && answered(e.Fields["status"]) {
+		if cveHit != "" && succeeded(e.Fields["status"]) {
 			out = append(out, d.answeredSignal(e, cveHit, labels)...)
 		}
 	}
@@ -288,6 +288,13 @@ func (d *Detector) Rules() []module.RuleInfo {
 // answered reports whether an HTTP status means the resource exists (2xx, 3xx).
 func answered(status string) bool {
 	return len(status) == 3 && (status[0] == '2' || status[0] == '3')
+}
+
+// succeeded reports a 2xx status. Only that counts as a CVE probe answered:
+// many sites redirect every unknown path (to HTTPS, a login page or an SPA
+// shell), so a 3xx says nothing about the vulnerable software being there.
+func succeeded(status string) bool {
+	return len(status) == 3 && status[0] == '2'
 }
 
 // probeLabels: asking for paths only scanners know is a strong signal, and the

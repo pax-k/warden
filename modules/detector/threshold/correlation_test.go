@@ -1,12 +1,17 @@
 package threshold
 
 import (
+	"context"
+	"fmt"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/pax-k/warden/pkg/model"
+	"github.com/pax-k/warden/pkg/module"
 )
 
 var t0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -208,4 +213,64 @@ func indent(y string) string {
 		}
 	}
 	return strings.Join(lines, "\n") + "\n"
+}
+
+// A count above the window's default per-key size (1024) still fires.
+func TestHighCountFires(t *testing.T) {
+	d := newDetector(t, `
+rules:
+  - { id: flood, match: { kind: http.req }, group_by: src_ip, count: 2000, window: 10m, severity: low }`)
+	fired := -1
+	for i := range 2100 {
+		if len(d.Observe(evAt(model.KindHTTPRequest, "192.0.2.20", time.Duration(i)*time.Millisecond, nil))) > 0 && fired < 0 {
+			fired = i
+		}
+	}
+	if fired != 1999 {
+		t.Fatalf("fired at event %d, want 1999", fired)
+	}
+	var n yaml.Node
+	_ = yaml.Unmarshal([]byte(`rules: [{ id: x, match: { kind: http.req }, group_by: src_ip, count: 100001, window: 1m, severity: low }]`), &n)
+	if err := (&Detector{}).Provision(context.Background(), module.Deps{}, n.Content[0]); err == nil {
+		t.Fatal("count above MaxCount accepted")
+	}
+}
+
+// Temporal and ordered state stay within max_keys, and quiet keys are swept.
+func TestCorrelationStateBounded(t *testing.T) {
+	for _, typ := range []string{"temporal", "temporal_ordered"} {
+		d := newDetector(t, `
+max_keys: 2
+rules:
+  - { id: a, type: match, match: { kind: x.a } }
+  - { id: b, type: match, match: { kind: x.b } }
+  - { id: ab, type: `+typ+`, rules: [a, b], group_by: src_ip, timespan: 1m, severity: high }`)
+		var r *Rule
+		for _, x := range d.rules {
+			if x.ID == "ab" {
+				r = x
+			}
+		}
+		// Step b for many keys creates temporal state (and, for ordered,
+		// state once step a was seen).
+		for i := range 10 {
+			ip := fmt.Sprintf("192.0.2.%d", i+1)
+			d.Observe(evAt("x.a", ip, time.Duration(i)*time.Second, nil))
+			d.Observe(evAt("x.b", ip, time.Duration(i)*time.Second+time.Millisecond, nil))
+		}
+		if len(r.tmp) > 2 {
+			t.Fatalf("%s: %d keys of state, max_keys is 2", typ, len(r.tmp))
+		}
+	}
+	// Default (no max_keys): the cap is the window default, not unbounded.
+	d := newDetector(t, `
+rules:
+  - { id: a, type: match, match: { kind: x.a } }
+  - { id: b, type: match, match: { kind: x.b } }
+  - { id: ab, type: temporal, rules: [a, b], group_by: src_ip, timespan: 1m, severity: high }`)
+	for _, r := range d.rules {
+		if r.ID == "ab" && r.maxK <= 0 {
+			t.Fatal("temporal rule without max_keys has no key cap")
+		}
+	}
 }

@@ -22,7 +22,7 @@ import {
   Panel,
   Spinner,
 } from "../components/kit";
-import { clockTime, fullTime } from "../lib/format";
+import { dayClock, fullTime } from "../lib/format";
 
 export interface EventSearch {
   q?: string;
@@ -44,7 +44,7 @@ const eventColumns: Column<Event>[] = [
     enableSorting: false,
     cell: (c) => (
       <time className="tnum mono text-faint" title={fullTime(c.getValue())}>
-        {c.getValue().slice(5, 10)} {clockTime(c.getValue())}
+        {dayClock(c.getValue())}
       </time>
     ),
   }),

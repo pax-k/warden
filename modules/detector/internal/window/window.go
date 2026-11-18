@@ -25,11 +25,21 @@ type Windows struct {
 	ops       int
 }
 
-func New(dur time.Duration, maxKeys int) *Windows {
+// DefaultMaxKeys is the key cap when the caller gives none.
+const DefaultMaxKeys = 100_000
+
+// DefaultMaxPerKey is the least number of entries kept per key.
+const DefaultMaxPerKey = 1024
+
+// New returns windows of duration dur. maxKeys caps the tracked keys
+// (DefaultMaxKeys when <= 0). need is the highest score a caller compares
+// against: each key keeps at least that many entries, so a threshold above
+// DefaultMaxPerKey can still be reached.
+func New(dur time.Duration, maxKeys, need int) *Windows {
 	if maxKeys <= 0 {
-		maxKeys = 100_000
+		maxKeys = DefaultMaxKeys
 	}
-	return &Windows{dur: dur, maxKeys: maxKeys, maxPerKey: 1024, keys: map[string]*bucket{}}
+	return &Windows{dur: dur, maxKeys: maxKeys, maxPerKey: max(need, DefaultMaxPerKey), keys: map[string]*bucket{}}
 }
 
 // Add records a value with weight for key at time t and returns the current
@@ -53,6 +63,16 @@ func (w *Windows) Add(key string, t time.Time, val string, weight int, eventID s
 		i++
 	}
 	b.entries = b.entries[i:]
+	if distinct {
+		// Keep one entry per value, the newest. Otherwise repeats of one
+		// value could fill the key and keep new values from being counted.
+		for j := range b.entries {
+			if b.entries[j].val == val {
+				b.entries = append(b.entries[:j], b.entries[j+1:]...)
+				break
+			}
+		}
+	}
 	if len(b.entries) < w.maxPerKey {
 		b.entries = append(b.entries, entry{t: t, val: val, weight: weight})
 		if eventID != "" && len(b.eventIDs) < 50 {

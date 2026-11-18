@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   compactNumber,
   countdown,
+  dayClock,
   formatDuration,
   ipFromKey,
   relativeTime,
@@ -66,5 +67,18 @@ describe("helpers", () => {
     // 01ARZ3NDEKTSV4RRFFQ69G5FAV is the canonical example: 2016-07-30T23:54:10.259Z
     expect(ulidTime("01ARZ3NDEKTSV4RRFFQ69G5FAV")?.toISOString()).toBe("2016-07-30T23:54:10.259Z");
     expect(ulidTime("short")).toBeUndefined();
+  });
+});
+
+describe("dayClock", () => {
+  it("takes the date and the time from the same (local) timezone", () => {
+    // Midnight UTC is a different local day in most timezones: the date must
+    // follow the local clock, not the UTC string.
+    const iso = "2026-11-18T00:30:00Z";
+    const d = new Date(iso);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    expect(dayClock(iso)).toBe(
+      `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:00`,
+    );
   });
 });

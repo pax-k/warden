@@ -14,6 +14,8 @@ import (
 
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/core"
+	"github.com/pax-k/warden/internal/policy"
+	"github.com/pax-k/warden/pkg/model"
 
 	_ "github.com/pax-k/warden/modules/actuator/dryrun"
 	_ "github.com/pax-k/warden/modules/auditor/listeners"
@@ -146,6 +148,22 @@ func TestDetectDebian(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(out)
+	// The rendered policy: low-confidence rules ask, others (and rules
+	// without labels) auto-block.
+	cfg, err := config.Parse([]byte(strings.ReplaceAll(s, "actuator.nftables", "actuator.dryrun")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Policy.Mode = policy.ModeEnforce
+	for conf, want := range map[int]model.Verdict{1: model.VerdictAsk, 2: model.VerdictAuto, 3: model.VerdictAuto, -1: model.VerdictAuto} {
+		p := model.Proposal{Kind: model.ActBlockIP, Target: "198.51.100.50", TTL: time.Hour, By: "rule:x"}
+		if conf >= 0 {
+			p.Labels = &model.Labels{Confidence: conf}
+		}
+		if d := cfg.Policy.Decide(p, policy.State{}); d.Verdict != want {
+			t.Errorf("confidence %d: %s (%s), want %s", conf, d.Verdict, d.Reason, want)
+		}
+	}
 	for _, want := range []string{`path: "/var/log/auth.log"`, "mode: dryrun", "198.51.100.9/32", "expected: [22]",
 		"url_env: WARDEN_WEBHOOK_URL, format: slack", "listen: 127.0.0.1:9478", `rule_files: ["/etc/warden/rules/*.yaml"]`} {
 		if !strings.Contains(s, want) {

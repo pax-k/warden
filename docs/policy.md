@@ -16,6 +16,8 @@ policy:
   escalation:
     block_ip: [1h, 24h, 168h]
   rules:                       # first match wins
+    - match: { kind: block_ip, by: "rule:*", confidence: "<2" }
+      decide: ask              # low-confidence rules ask first
     - match: { kind: block_ip, by: "rule:*", max_ttl: 24h }
       decide: auto
   default: ask

@@ -385,6 +385,7 @@ type policyRuleView struct {
 	Spoofable  string        `json:"spoofable,omitempty"`
 	Attack     string        `json:"attack,omitempty"`
 	Edge       string        `json:"edge,omitempty"`
+	KEV        *bool         `json:"kev,omitempty"`
 	Decide     model.Verdict `json:"decide"`
 }
 
@@ -393,7 +394,7 @@ func policyRuleViews(rules []policy.Rule) []policyRuleView {
 	for _, r := range rules {
 		m := r.Match
 		out = append(out, policyRuleView{Kind: m.Kind, By: m.By, MaxTTL: m.MaxTTL, Confidence: m.Confidence,
-			Spoofable: m.Spoofable, Attack: m.Attack, Edge: m.Edge, Decide: r.Decide})
+			Spoofable: m.Spoofable, Attack: m.Attack, Edge: m.Edge, KEV: m.KEV, Decide: r.Decide})
 	}
 	return out
 }

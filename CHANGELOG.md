@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Fixes from the config audit (docs/config-audit.md)
+- Threshold rules with `count` above 1024 can fire: each key keeps as many
+  entries as the rule needs (count is capped at 100,000). `value_count` keeps
+  one entry per value, so repeats of one value no longer hide new ones.
+- `temporal` and `temporal_ordered` state is capped at `max_keys` (default
+  100,000, also for pack rules) and quiet keys are swept.
+- `<pack>-cve-probe-answered` fires on 2xx only; a redirect is not evidence
+  that the vulnerable software is there.
+- `policy.max_ttl` above 30 days is capped at 30 days, as the enforcer does
+  and the docs say, instead of falling back to 7 days.
+- `policy.escalation` defaults apply per kind: configuring another kind
+  keeps the `block_ip` ladder, and `block_ip: []` turns it off.
+- `warden init` and the example config ask before blocking on rules that
+  label themselves low confidence (`confidence: "<2"`, e.g.
+  `http-4xx-flood`), and seed 100.64.0.0/10 and fc00::/7 into `never_touch`.
+  Existing configs are not changed.
+- Hourly intel lists (tor-exits) no longer skip every other timer run: the
+  timer uses `FixedRandomDelay=true` and a list counts as due slightly early.
+- Dashboard: the System page shows `kev` conditions on policy rules and
+  says what can change without a restart; event and incident log times
+  show the local date; the login page names the configured `web.token_env`.
+
 ### Integrations
 - Scoped integration keys (ADR 0008): `warden ctl keys create NAME --scope
   …`, list, revoke; also on the dashboard's System page. Stored hashed, rate
