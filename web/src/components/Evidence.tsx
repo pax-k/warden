@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useEvidence } from "../api/queries";
 import type { Evidence } from "../api/types";
-import { fullTime } from "../lib/format";
+import { fullTime, shortDate } from "../lib/format";
 import { Badge, cn, ErrorNote, Field, Hint, LEVEL, Panel, Spinner, TimeAgo } from "./kit";
 
 /**
@@ -110,8 +110,11 @@ function EvidenceFacts({ ev }: { ev: Evidence }) {
                   {src.first_success_after_failures && (
                     <span className="font-normal">
                       {", first at "}
-                      <time dateTime={src.first_success_after_failures}>
-                        {fullTime(src.first_success_after_failures)}
+                      <time
+                        dateTime={src.first_success_after_failures}
+                        title={fullTime(src.first_success_after_failures)}
+                      >
+                        {shortDate(src.first_success_after_failures)}
                       </time>
                     </span>
                   )}
@@ -225,7 +228,14 @@ function EvidenceFacts({ ev }: { ev: Evidence }) {
         )}
       </Section>
       <div className="border-t border-border/60 px-3 py-1.5 text-[11px] text-faint">
-        Events from <time dateTime={from}>{fullTime(from)}</time> to <time dateTime={to}>{fullTime(to)}</time>
+        Events from{" "}
+        <time dateTime={from} title={fullTime(from)}>
+          {shortDate(from)}
+        </time>{" "}
+        to{" "}
+        <time dateTime={to} title={fullTime(to)}>
+          {shortDate(to)}
+        </time>
         . Counts above 10 are bucketed.
       </div>
     </div>

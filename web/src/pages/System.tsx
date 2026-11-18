@@ -172,7 +172,9 @@ export function System() {
                 <span className="text-faint">on demand</span>
               )}
               {c.audit.summarize && (
-                <span className="text-muted-foreground">, summarized by the analyst</span>
+                <span className="text-muted-foreground">
+                  {c.analyst.enabled ? ", summarized by the analyst" : ", no summary (the analyst is off)"}
+                </span>
               )}
             </Field>
             <Field label="Alerts">{c.reporting.alert_min_severity} and above</Field>
