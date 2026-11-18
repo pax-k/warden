@@ -116,11 +116,34 @@ old events; SIGHUP reloads rules/policy; SIGTERM cancels, drains and flushes.
   (`internal/evidence`). Never ask a model for what code can compute. An
   incident whose evidence hash is unchanged is not sent again.
 - Raw log text is placed inside a clearly delimited, escaped data block, and
-  only a few lines are quoted at all.
-- The model must answer with schema-validated JSON; anything else is dropped.
+  only a few lines are quoted at all. So are the incident key (built from
+  log fields such as a user name) and audit finding titles (which can quote
+  file names local users chose).
+- The model must answer with JSON whose shape warden checks in code, for
+  every provider: unknown fields, a proposal without a target or a TTL
+  outside 1-168h make the answer invalid, and it is dropped.
 - The analyst toolbox is read-only. There is no tool that allowlists, unbans
   or disables a rule.
-- Every analyst proposal goes through the same policy engine as rule proposals.
+- Every analyst proposal goes through the same policy engine as rule
+  proposals, and only for an address that is a source of the incident. A
+  model-written reason is quoted and labelled on approval cards and in
+  notifications.
+- Rules a model drafts start in monitor after approval, cannot set their own
+  labels, and can only ban the event's `src_ip`.
+
+## Trusting log sources
+
+Rules count events per source address, so the parser must never take the
+address from text the attacker writes.
+
+- sshd logs the client's user name verbatim, spaces included. An sshd line
+  with more than one `<address> port <n>` is dropped and counted
+  (`warden_parser_ambiguous_total`), never attributed.
+- Any local user can write a syslog line tagged `sshd` (`logger -t sshd`).
+  Under journald, warden reads the fields journald sets itself (`_COMM`,
+  `_UID`) and accepts sshd lines only from `sshd`/`sshd-session` running as
+  root. A plain `auth.log` has no such fields, so prefer journald on hosts
+  with untrusted local users.
 
 ## Intel, feed sets and planned file scanning
 

@@ -107,7 +107,10 @@ It waits for the network, downloads `install.sh` (pin `WARDEN_VERSION` and
 
 - **SSH logs:** `/var/log/auth.log` or `/var/log/secure` if the warden user
   can read it, otherwise the journal. On RHEL `secure` is root-only, so
-  init uses the journal.
+  init uses the journal. On a host where other people or untrusted programs
+  run, use the journal (`source.journald`): any local user can write a fake
+  sshd line into a syslog file with `logger -t sshd`, but warden checks the
+  journal's own record of which process wrote each line.
 - **Web logs:** nginx and Apache access logs.
 - **Never-touch:** private ranges, the metadata address, this host's
   addresses, its gateways, and everyone logged in now (your SSH session),

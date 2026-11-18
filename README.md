@@ -196,7 +196,7 @@ then follow the same manual steps, which use `warden init`.
    have done:
 
    ```bash
-   sudo usermod -aG warden $USER        # once, then log in again
+   sudo usermod -aG warden $USER        # once, then log in again (gives `warden ctl`; the enforcer itself answers only root and the warden user)
    warden ctl incidents
    warden ctl actions --status dryrun
    journalctl -u warden -f
