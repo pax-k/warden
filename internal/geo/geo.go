@@ -28,13 +28,19 @@ type Info struct {
 	Org         string   `json:"org,omitempty"` // network owner
 }
 
+// names decodes only the English name: decoding the whole multi-language map
+// allocated a map per database per event.
+type names struct {
+	En string `maxminddb:"en"`
+}
+
 type record struct {
 	Country struct {
-		ISOCode string            `maxminddb:"iso_code"`
-		Names   map[string]string `maxminddb:"names"`
+		ISOCode string `maxminddb:"iso_code"`
+		Names   names  `maxminddb:"names"`
 	} `maxminddb:"country"`
 	City struct {
-		Names map[string]string `maxminddb:"names"`
+		Names names `maxminddb:"names"`
 	} `maxminddb:"city"`
 	Location struct {
 		Latitude  *float64 `maxminddb:"latitude"`
@@ -90,7 +96,7 @@ func (d *DB) Lookup(addr netip.Addr) (Info, bool) {
 	if err := res.Decode(&rec); err != nil {
 		return Info{}, false
 	}
-	info := Info{Country: rec.Country.ISOCode, CountryName: rec.Country.Names["en"], City: rec.City.Names["en"], ASN: rec.ASN, Org: rec.Org}
+	info := Info{Country: rec.Country.ISOCode, CountryName: rec.Country.Names.En, City: rec.City.Names.En, ASN: rec.ASN, Org: rec.Org}
 	if rec.Location.Latitude != nil && rec.Location.Longitude != nil {
 		info.Lat, info.Lon = rec.Location.Latitude, rec.Location.Longitude
 	}

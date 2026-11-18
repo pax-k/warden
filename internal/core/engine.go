@@ -127,6 +127,8 @@ type Engine struct {
 	// guarded by mu).
 	dirty   map[string]*model.Incident
 	savedAt map[string]time.Time
+	// metricNames caches labelled metric names (metricName).
+	metricNames sync.Map
 	// autoTimes: when recent automatic actions were decided, oldest first
 	// (the policy rate limit; guarded by mu).
 	autoTimes []time.Time
@@ -443,7 +445,7 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 		e.pipe.Enrich(ev) // before storing, so stored events carry the facts
 		e.store.AppendEvent(*ev)
 		e.publish(UpdateEvent, *ev)
-		e.Metrics.Inc(fmt.Sprintf(`warden_events_total{kind=%q}`, ev.Kind))
+		e.Metrics.Inc(e.metricName("warden_events_total", "kind", ev.Kind))
 		sigs := e.pipe.Detect(ev)
 		if extra := e.extra.Load(); extra != nil {
 			for _, d := range *extra {
@@ -456,7 +458,7 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 			}
 		}
 		for _, s := range sigs {
-			e.Metrics.Inc(fmt.Sprintf(`warden_signals_total{rule=%q}`, s.RuleID))
+			e.Metrics.Inc(e.metricName("warden_signals_total", "rule", s.RuleID))
 			e.onSignal(ctx, s)
 		}
 	}
@@ -514,6 +516,19 @@ func (e *Engine) onSignal(ctx context.Context, s model.Signal) {
 	if e.analyst != nil && !quiet && (res.New || res.Escalated) && inc.Severity >= e.cfg.Analyst.MinSeverity {
 		e.analyst.enqueue(snapshot.ID, snapshot.Key)
 	}
+}
+
+// metricName returns `name{label="value"}`, built once per value instead of
+// with fmt.Sprintf on every event. Values are event kinds and rule ids: a
+// bounded set chosen by warden's own parsers and rules.
+func (e *Engine) metricName(name, label, value string) string {
+	key := name + "\x00" + value
+	if s, ok := e.metricNames.Load(key); ok {
+		return s.(string)
+	}
+	s := fmt.Sprintf(`%s{%s=%q}`, name, label, value)
+	e.metricNames.Store(key, s)
+	return s
 }
 
 // incidentSaveGap is the most often one incident is rewritten on repeat

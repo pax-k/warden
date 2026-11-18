@@ -91,6 +91,13 @@ func (r *analystRunner) enqueue(id, key string) {
 	day := time.Now().UTC().Format("2006-01-02")
 	if day != r.day {
 		r.day, r.used = day, 0
+		// A new day: forget keys older than the window, so the map does
+		// not keep every key assessed since start.
+		for k, t := range r.lastSeen {
+			if time.Since(t) >= r.e.cfg.Correlation.Window {
+				delete(r.lastSeen, k)
+			}
+		}
 	}
 	if r.used >= r.e.cfg.Analyst.DailyBudget {
 		r.e.Metrics.Inc("warden_analyst_budget_exhausted_total")
