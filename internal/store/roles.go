@@ -141,8 +141,9 @@ type Maintenance interface {
 	Close() error
 }
 
-// Backend is every role. The engine holds one and hands it to the services
-// built on it (chat, drafts, packs, ctl); those take only the roles they use.
+// Backend is every role. The engine holds one; chat, drafts and ctl reach it
+// through the engine. drafts.Simulate and the packs reloader take only the
+// roles they use.
 type Backend interface {
 	Events
 	Incidents
