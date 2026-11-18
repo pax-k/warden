@@ -35,11 +35,11 @@ What is worth taking is a short list of **data sources** and **two ideas**:
 
 | Tier | What | SpiderFoot modules | Phase | Milestone |
 |---|---|---|---|---|
-| **1** | Four more bulk lists in `enricher.iplist` (CINS Army, Emerging Threats compromised, GreenSnow) and a Tor exit label | `sfp_cinsscore`, `sfp_emergingthreats`, `sfp_greensnow`, `sfp_torexits` | S1 | v0.3 follow-up or v0.4 |
+| **1** | Four more bulk lists in `enricher.iplist` (CINS Army, Emerging Threats compromised, GreenSnow) and a Tor exit label | `sfp_cinsscore`, `sfp_emergingthreats`, `sfp_greensnow`, `sfp_torexits` | S1 | v0.3 (shipped, #114) |
 | **1** | `intel.count`: how many independent lists name an address; corroboration in rules and policy | correlation `multiple_malicious` | S1 | same |
-| **1** | `auditor.reputation`: is **this host** listed? Own IPs against downloaded lists, DNSBLs; own vhosts against filtering resolvers | `sfp_spamhaus`, `sfp_spamcop`, `sfp_uceprotect`, `sfp_dronebl`, `sfp_quad9`, `sfp_cloudflaredns`, `sfp_adguard_dns`, `sfp_opendns` | S2 | v0.4 |
-| **2** | `intel.lookup`: on-demand, cached per-IP lookups behind the analyst / chat `ip_info` tool (a known v0.1 gap) | `sfp_greynoise_community`, `sfp_isc`, `sfp_abuseipdb` (check), `sfp_shodan` (→ InternetDB) | S3 | v0.4 |
-| **2** | What the internet sees on **your** IP, without a hub: InternetDB / LeakIX vs `auditor.listeners` | `sfp_shodan`, `sfp_leakix`, `sfp_censys` | S4 | v0.5 |
+| **1** | `auditor.reputation`: is **this host** listed? Own IPs against downloaded lists, DNSBLs; own vhosts against filtering resolvers | `sfp_spamhaus`, `sfp_spamcop`, `sfp_uceprotect`, `sfp_dronebl`, `sfp_quad9`, `sfp_cloudflaredns`, `sfp_adguard_dns`, `sfp_opendns` | S2 | not scheduled (groundwork: G2 #129, v0.4) |
+| **2** | `intel.lookup`: on-demand, cached per-IP lookups behind the analyst / chat `ip_info` tool (a known v0.1 gap) | `sfp_greynoise_community`, `sfp_isc`, `sfp_abuseipdb` (check), `sfp_shodan` (→ InternetDB) | S3 | not scheduled (groundwork: G3 #130, v0.4) |
+| **2** | What the internet sees on **your** IP, without a hub: InternetDB / LeakIX vs `auditor.listeners` | `sfp_shodan`, `sfp_leakix`, `sfp_censys` | S4 | not scheduled |
 | **2** | Source metadata: access model, terms, and what each source **sends** | the `dataSource` block every module carries | S5 | with S2/S3 |
 | **3** | DNSBLs and Project Honey Pot http:BL for inbound mail / web attackers | `sfp_spamhaus`, `sfp_spamcop`, `sfp_dronebl`, `sfp_abusix`, `sfp_honeypot` | S6 | after postfix parser (#51) |
 | **3** | Outbound IOC domains (miner pools, malware C2) once outbound connections are visible | `sfp_coinblocker`, `sfp_abusech`, `sfp_threatfox`, `sfp_botvrij`, `sfp_stevenblack_hosts` | S7 | v0.7 eBPF / I9 |
