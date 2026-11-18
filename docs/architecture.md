@@ -72,8 +72,9 @@ func init() { module.Register("parser.sshd", func() module.Module { return new(P
 
 `cmd/warden/modules.go` blank-imports the built-in modules. Linux-only modules
 use `//go:build linux`. Each module implements `module.Module`
-(`ID`, `Provision`) plus one kind interface: `Source`, `Parser`, `Detector`,
-`Analyst`, `Actuator`, `Auditor`, `Notifier`. See `pkg/module`.
+(`ID`, `Provision`) plus one kind interface: `Source`, `Parser`, `Enricher`,
+`Detector`, `Analyst`, `Actuator`, `Auditor`, `Notifier`. A module with background
+work also implements `Runner`. See `pkg/module`.
 
 Out-of-process plugins (hashicorp/go-plugin or exec+JSON) can be added later
 behind adapters implementing the same interfaces.
@@ -134,8 +135,10 @@ warden scan (one-shot job, no network) ─► ctl socket ─► file.yara ──
 incidents + operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
 ```
 
-- **Enricher** is a planned module kind between parse and detect (also used for
-  GeoIP/ASN). It must not block. Intel is evidence for rules and the analyst.
+- **Intel enrichers** are new `Enricher` modules next to `enricher.geoip`. The
+  `Enricher` kind already sits between parse and detect: fast, no I/O, and a
+  `Runner` handles reloads. Lists are downloaded by a timer (`warden intel update`,
+  like `warden geoip update`). Intel is evidence for rules and the analyst.
 - **One-shot jobs** are a third kind of process next to the daemon and the enforcer:
   no network, least privilege, results only over the ctl socket, never act.
 - **Feed sets** (`block_set`) start in monitor, check never-touch by prefix overlap

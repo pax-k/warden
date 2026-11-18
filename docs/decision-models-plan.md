@@ -3,6 +3,11 @@
 Status: proposed (2026-11-18). Pulls parts of v0.4/v0.6 forward; see
 [roadmap](roadmap.md). Background in [research](research.md).
 
+**Progress:**
+- 0a and 0b are done on `main`: sequence rules with `ssh-login-after-failures`
+  (#24), and `internal/evidence` with `Assessment.EvidenceHash` (#32).
+- 0c, 0d and Phases 1–5 are open.
+
 ## Principle
 
 Code turns logs into **trusted evidence**. A model answers a **fixed set of
@@ -23,7 +28,7 @@ events ─► rules / correlator ─► baseline (Forecaster) ─► evidence bu
 |---|---|---|
 | 0a | Rule: successful login after failures from the same source (likely compromise). May need an "A then B within window" form in `detector.threshold`. | `rules/ssh.yaml`, `modules/detector/threshold` |
 | 0b | Evidence builder: incident → trusted facts (counts, distinct users, success after fail, first seen, path classes, UA class). Raw lines become optional, quoted extras. | new package, used by `modules/analyst/internal/triage` |
-| 0c | Decision log: model id + version, evidence hash, per-question probabilities, operator feedback. | `pkg/model.Assessment`, store migration `0003` |
+| 0c | Decision log: model id + version, evidence hash, per-question probabilities, operator feedback. The evidence hash already exists (`Assessment.EvidenceHash`, #32). | `pkg/model.Assessment`, a new store migration (`0003` is taken by rule reloads) |
 | 0d | Confirm / reject on incidents (the v0.4 `ctl mark`, pulled forward). | `internal/web`, `internal/ctl` |
 
 ## Phase 1: `detector.baseline` with a pluggable Forecaster

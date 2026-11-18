@@ -53,43 +53,60 @@ LLM-drafted rules behind a review queue were pulled forward; see ADR 0005.)
 
 ### v0.2 More signal
 
-- `source.falco`, more parsers (postfix, JSON app logs), blocklist feeds.
-- GeoIP/ASN `Enricher` module kind between parse and detect.
-- **P0a** Rule: successful login after failures from the same source (likely
-  compromise); "A then B within window" support in `detector.threshold`.
-  Can land early.
-- **P0b** Evidence builder: incident → trusted facts (counts, distinct users,
-  success after fail, first seen, path classes, UA class, ASN/hosting from the
-  enricher). The analyst reads evidence; raw lines become quoted extras.
-- **R0** Docs: where warden fits (fail2ban, CrowdSec, Falco, edge WAF) and an
-  attack walkthrough; bans cover Docker-published ports, not yet behind a CDN.
-- **R1** Rule packs: one YAML file with metadata (id, version, references,
-  mode, expiry) and rules for `threshold` and `pathprobe`; path-probe defaults
-  move into a built-in pack; loaded from `rules.d/`.
-- **R2** Hot reload of rules (file watch, SIGHUP, `ctl rules reload`); old
-  set kept on error; reloads recorded.
-- **R3** Monitor mode per pack/rule, backtest on load against stored events,
-  "would have blocked N" and Promote in the dashboard.
-- **R4** `ua_class` in `parser.nginx` (scanner / tool / bot / browser /
-  empty); scanner UA fires on the first request; feeds P0b.
-- **R5** Failure behaviour as settings (enforcer unreachable, bad pack,
-  store full), each with a metric and a health tile.
-- **I1** Threshold rules on Sigma correlation semantics: `event_count`,
-  `value_count`, `temporal`, `temporal_ordered`; match-only rules referenced
-  by id; optional `when:` condition in expr-lang; labels `confidence`,
-  `spoofable`, `attack` (ATT&CK IDs) carried into incidents and matchable by
-  policy. Delivers P0a. Existing rule fields stay as aliases.
-- **I2** Pack test fixtures: `tests/` with a log file, parser tag and expected
-  incidents and counts; `warden rules test --pack`, `--generate`, `warden rules coverage`;
-  CI runs every built-in pack; hot reload (R2) refuses a pack that fails its
-  own tests. Corpora from `testdata/` plus Nuclei / CRS-generated traffic
-  (`make corpus`).
-- **I3** `Enricher` module kind (shared with GeoIP/ASN): `enricher.iplist`
-  (Spamhaus DROP, abuse.ch Feodo, blocklist.de; all off by default; keyed
-  sources need the operator's key) and `enricher.warninglist` (bundled MISP
-  warninglists, CC0). Intel is evidence for rules and the analyst, not a
-  verdict. Feed-flagged benign keys (CDNs, crawlers, research scanners) are
-  never `auto`-banned by low-confidence rules.
+Done on `main` (not yet released):
+
+- ✅ **P0a** Sequence rules in `detector.threshold` (`then: {match}`: N
+  first-stage events, then a second-stage event, within the window, per key);
+  match values accept `a|b`; `ssh-login-after-failures` (critical, notify).
+  (#24)
+- ✅ **P0b** Evidence builder (`internal/evidence`): incident → facts computed
+  by code (counts, distinct users, success after failures, path, status and UA
+  classes, network owner / hosting, past incidents, ban state); the analyst
+  leads with evidence; it skips re-assessment when the evidence hash is unchanged.
+  (#32)
+- ✅ GeoIP/ASN enrichment: `Enricher` and `Runner` module kinds,
+  `enricher.geoip` (`geo.country`, `geo.asn`, `geo.org`, `geo.hosting`),
+  `warden geoip update` timer with the DB-IP Lite downloader. (#27)
+- ✅ **R0** README "where warden fits" table and
+  [attack walkthrough](attack-walkthrough.md). (#28)
+- ✅ **R1** Rule packs (`internal/packs`): metadata, `threshold` and
+  `pathprobe` sections, per-pack validation, built-in path-probe and UA packs,
+  `rules.dirs`, `warden rules list`, `GET /v1/packs`. (#29)
+- ✅ **R2** Hot reload: fsnotify, SIGHUP, `ctl rules reload`; all-or-nothing,
+  window state kept for unchanged rules; reloads recorded and shown. (#30)
+- ✅ **R3** Monitor by default, backtest on load (7 days), promote / demote
+  per pack version (operator only), `warden rules test --pack FILE --since`.
+  (#29, #31)
+- ✅ **R4** `ua_class` in `parser.nginx`; `http-scanner-ua` fires on the first
+  request. (#25)
+- ✅ **R5** Failure behaviour as settings (`on_unreachable`, `rules.on_error`,
+  store drop alerts), health endpoint and dashboard; see
+  [failure modes](failure-modes.md). (#33)
+
+Still open:
+
+- `source.falco`, more parsers (postfix, JSON app logs).
+- **I1** Generalize threshold rules to Sigma correlation vocabulary. Today's
+  `count`, `distinct` and `then` become `event_count`, `value_count` and
+  `temporal_ordered` (the old fields stay as aliases). Add unordered
+  `temporal`, multi-field `group_by`, match-only rules referenced by id, an
+  optional `when:` condition in expr-lang, and labels `confidence`,
+  `spoofable` and `attack` (ATT&CK IDs) carried into incidents and evidence and
+  matchable by policy.
+- **I2** Pack test fixtures, complementing the backtest against stored events:
+  `tests/` with a log file, parser tag and expected incidents and counts;
+  `warden rules test --pack FILE --fixtures` (`--generate` writes the
+  expectations), `warden rules coverage`. CI runs every built-in pack; a reload
+  refuses a pack that fails its own fixtures. Corpora from `testdata/` plus
+  Nuclei / CRS-generated traffic (`make corpus`).
+- **I3** Intel enrichers on the existing `Enricher` / `Runner` kinds:
+  `enricher.iplist` (Spamhaus DROP, abuse.ch Feodo, blocklist.de; all off by
+  default; keyed sources need the operator's key) and `enricher.warninglist`
+  (bundled MISP warninglists, CC0). Lists are downloaded by a
+  `warden intel update` timer, the way `warden geoip update` works, and reloaded
+  on change. Intel facts go into evidence (P0b). Feed-flagged benign keys
+  (CDNs, crawlers, research scanners) are never `auto`-banned by
+  low-confidence rules.
 
 ### v0.3 Threat intel
 
