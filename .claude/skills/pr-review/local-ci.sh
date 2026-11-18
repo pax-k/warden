@@ -15,7 +15,9 @@ logs=${2:?usage: local-ci.sh <base-ref> <log-dir> [--full]}
 full=${3:-}
 mkdir -p "$logs"
 
-changed=$(git diff --name-only "$base"...HEAD)
+# A missing base would leave $changed empty and skip every path-based check.
+git rev-parse --verify -q "$base^{commit}" >/dev/null || { echo "local-ci: unknown base ref $base" >&2; exit 2; }
+changed=$(git diff --name-only "$base"...HEAD) || { echo "local-ci: git diff against $base failed" >&2; exit 2; }
 has() { grep -qE "$1" <<<"$changed"; }
 
 rows=()
@@ -42,12 +44,20 @@ run "make cross" make cross
 if command -v golangci-lint >/dev/null; then run "make lint" make lint; else skip "make lint" "golangci-lint not installed"; fi
 
 # Dashboard types follow Go structs, so any Go change can stale them.
-if has '\.go$|^web/|^tygo\.yaml$'; then run "make check-types" make check-types; fi
+# gen-types rewrites web/src/api/gen; put it back so the worktree stays clean.
+if has '\.go$|^web/|^tygo\.yaml$'; then
+  run "make check-types" make check-types
+  git checkout -q -- web/src/api/gen && git clean -fdq -- web/src/api/gen
+fi
+
+# internal/web has ui-tagged files that only the -tags ui build compiles.
+if has '^web/|^internal/web/'; then
+  run "make build-ui" make build-ui
+  run "go vet -tags ui" go vet -tags ui ./internal/web/
+fi
 
 if has '^web/'; then
   run "make web-check" make web-check
-  run "make build-ui" make build-ui
-  run "go vet -tags ui" go vet -tags ui ./internal/web/
   if [[ $full == --full ]]; then
     run "pnpm e2e" bash -c 'cd web && pnpm exec playwright install chromium && pnpm e2e'
   else
@@ -55,7 +65,11 @@ if has '^web/'; then
   fi
 fi
 
-if has '^internal/enforcer/|^modules/actuator/nftables/|^deploy/docker/|^cmd/warden/.*(enforc|daemon)' || [[ $full == --full ]]; then
+# Two-process code: the enforcer, what it re-checks (policy), the nftables
+# actuator, the daemon side that starts and calls it, and the test image.
+twoproc='^internal/enforcer/|^internal/policy/|^modules/actuator/nftables/|^deploy/docker/'
+twoproc+='|^internal/core/(engine|failures)\.go$|^internal/replay/replay\.go$|^cmd/warden/(main\.go$|.*enforc)'
+if has "$twoproc" || [[ $full == --full ]]; then
   if docker_up; then
     run "make itest" make itest
     run "make smoke" make smoke
