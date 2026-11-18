@@ -56,7 +56,7 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
   `value_count`, `temporal` and `temporal_ordered` types, plus `group-by`,
   `timespan` and `condition: {gte: N, field: x}`. This is warden's
   `count` / `distinct` / `group_by` / `window` nearly one-to-one, plus
-  **sequences**, which roadmap item P0a ("success after failures") needs anyway.
+  **sequences**. warden already has a two-stage form (`then:`, #24), which shipped P0a ("success after failures").
 - About 3,160 SigmaHQ rules exist, but only about 211 target Linux: about 123 are
   process_creation (needs eBPF/auditd), 53 are auditd, and 1 is sshd. Web
   server rules are few (about 13 generic). SigmaHQ ships no correlation rules
@@ -177,12 +177,21 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
 
 ## Phases
 
-### I1: rule model on Sigma correlation semantics (v0.2, with R1)
+### I1: rule model on Sigma correlation semantics (v0.2)
+
+**Already on `main`:**
+- `count`, `distinct` and a two-stage `then: {match}` sequence (#24): N
+  first-stage events, then a second-stage event, per key within the window.
+- `a|b` alternatives in match values.
+- Rule packs with metadata, monitor mode and backtest (#29–#31).
+
+**I1 generalizes that model rather than replacing it.**
 
 - `detector.threshold` gains a `type` field: `event_count` (today's `count`),
-  `value_count` (today's `distinct`), `temporal` and `temporal_ordered`
-  (A then B within the window per key). The current fields stay as aliases, so no
-  existing rule breaks.
+  `value_count` (today's `distinct`), `temporal_ordered` (today's `then`,
+  extended to more than two steps) and unordered `temporal` (all of A, B…
+  within the window per key, in any order). The current fields stay as aliases,
+  so no existing rule or pack breaks.
 
   ```yaml
   - id: ssh-success-after-fail
@@ -196,6 +205,7 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
   ```
 
 - Match-only rules (`kind: match`) so correlation can reference them by id.
+- `group_by` accepts a list (e.g. `[src_ip, user]`); a single string still works.
 - Optional `when:` condition in **expr-lang/expr** (MIT, pure Go, the
   language CrowdSec uses and pySigma can target). It is compiled at load and limited
   to event fields, with no function calls that touch I/O.
@@ -203,14 +213,25 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
   Incident → evidence (P0b), and policy can match on them
   (`match: {spoofable: ">=2"}` → `ask`). ATT&CK IDs record the version they use (v19 split
   Defense Evasion).
-- This phase delivers P0a.
+- P0a (success after failures) already shipped as a `then` rule. Under I1 it is
+  expressed as `temporal_ordered`, with no change in behaviour.
 
-### I2: pack test fixtures (v0.2, with R1/R3)
+### I2: pack test fixtures (v0.2)
 
+**What exists:**
+- The backtest on load (#31) replays a pack against the host's last 7 days of
+  stored events. `warden rules test --pack FILE --since 7d` does the same
+  through the daemon.
+- That shows what a pack *would* do here. It does not show that the pack still
+  catches the attack it was written for, nor does it work on a fresh host with no
+  history.
+
+**What I2 adds: fixtures that travel with the pack.**
 - Each pack may carry `tests/` with `log_file`, `log_type` (parser tag) and
   `expect:`: incidents, keys and rule ids, plus counts (Sigma's `match_count`).
-- `warden rules test --pack p.yaml` runs them through replay. CI runs every
-  built-in pack. Hot reload (R2) refuses a pack whose own tests fail.
+- `warden rules test --pack p.yaml --fixtures` runs them through replay,
+  offline, with no daemon. CI runs every built-in pack. A reload refuses a pack
+  whose own fixtures fail, and the running set stays (as for any reload error).
 - `--generate` writes the current output as the expectation (hubtest style);
   `warden rules coverage` lists rules with no fixture.
 - Corpora: the existing `testdata/`, plus traffic generated from Nuclei templates
@@ -219,14 +240,23 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
 
 ### I3: intel enrichers and warninglists (v0.2)
 
-- New module kind **`Enricher`**, already planned for GeoIP/ASN, between parse
-  and detect. `Enrich(*Event)` must be O(1) and must not block.
+- **Built on the existing module kinds** (#27):
+  - `Enricher`, between parse and detect: `Enrich(*Event)` must be fast and do
+    no I/O; enriched fields are stored with the event.
+  - `Runner`, for background reloads.
+  - `enricher.geoip` is the model to follow.
 - `enricher.iplist`: one or more lists (plain text, CIDR per line, or
   Spamhaus JSON), each with `url`, `refresh`, `confidence`, `licence_note`.
-  - It is fetched by the daemon (which has network), held as an immutable prefix
-    set (`netipx.IPSet` or a BART table), and swapped atomically on refresh.
-  - Last-good is kept on fetch failure. A per-list max size and max age apply.
+  - **Download.** A `warden intel update` command, run by a systemd timer like
+    `warden geoip update`, downloads each list, checks it (parses, within the
+    size cap, not empty unless it was empty before) and swaps the file in
+    atomically.
+  - **Reload.** The enricher's `Runner` reloads changed files into an immutable
+    prefix set (`netipx.IPSet` or a BART table) and swaps it. The last good set
+    stays on any error. A per-list max size and max age apply.
   - Sets `intel.lists=spamhaus-drop,feodo`, `intel.confidence=3`.
+  - OpenCTI's live stream (I5) is the exception: it is long-running, so it
+    runs as a `Runner` inside the daemon.
 - Built-in, no-key defaults, all **off** until enabled: Spamhaus DROP,
   Feodo, blocklist.de. Keyed sources (ThreatFox, AbuseIPDB) need the
   operator's key, and their licence is shown in `warden modules`.
@@ -236,7 +266,9 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
   - "Any single request from a DROP-listed address" fires at once.
   - A brute force rule with `intel.lists` present gets a shorter
     count and a higher confidence.
-  - The analyst sees intel hits as trusted facts.
+  - The evidence builder (#32) gets an intel section (lists hit, confidence,
+    benign class) next to network owner and hosting, so the analyst sees intel
+    hits as trusted facts.
 - **Policy:**
   - A built-in rule after the operator's rules: proposals whose key is
     `intel.benign`, and whose rule has `confidence < 3`, are `ask`, never `auto`.
@@ -257,7 +289,10 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
 - **Lifecycle:**
   - Feed sets start in monitor: the daemon logs "would have dropped N packets / N
     events" from stored events.
-  - Promotion is an operator action, as for packs (R3).
+  - Promotion is an operator action. Reuse the pack mechanism that already
+    exists (`internal/packs` `SetMode`, `POST /v1/packs/{id}/promote`): it is
+    kept per id and version, so a new feed version starts in monitor again
+    (#31).
   - TTL = a small multiple of the refresh interval, so a dead feed expires.
 - Caps are max prefixes per set and max total. Pin and test kernel versions:
   large interval sets hit rbtree regressions on 6.18/6.19 in 2026.
@@ -408,7 +443,7 @@ state**. Later milestones moved up by one or two numbers (see the note at the to
 
 | Milestone | Phases | Depends on |
 |---|---|---|
-| v0.2 More signal | I1, I2, I3 | R1 (packs); I3 is the planned Enricher kind |
+| v0.2 More signal | I1, I2, I3 | builds on shipped R1–R3, P0a, P0b and the Enricher kind (#24–#32) |
 | **v0.3 Threat intel** (new) | I4, I5, I6, Sigma import | I3; I4 needs ADR 0007 |
 | v0.4 Adaptive | — (R8 lands ADR 0006 here) | |
 | **v0.5 Files and host state** (new) | I7, I8, I9 | ADR 0006; I8 needs I7 and `source.fswatch` |
@@ -417,7 +452,7 @@ state**. Later milestones moved up by one or two numbers (see the note at the to
 | v0.8 Hardening as code | I10 | |
 | v1.0 Fleet | hub consensus (CrowdSec-style): hash-pinned packs, quorum, expiry; never redistribute feeds whose terms forbid it | R10, I6 |
 
-Start with I1 and I2: they improve every later phase, and they ship P0a.
+Start with I1 and I2: they improve every later phase.
 
 ## ADRs this needs
 

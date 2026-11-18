@@ -5,6 +5,10 @@ Status: proposed (2026-11-18). Phases are marked R0…R10 in the
 in-container runtime firewall: what fits a host daemon that reads logs, and
 what does not.
 
+**Progress:** R0–R5 are done on `main` (#25, #28–#31, #33); see the
+[roadmap](roadmap.md) for what each delivered. R6–R10 are open. Pack test fixtures,
+which complement the backtest, are I2 in the [integrations plan](integrations-plan.md).
+
 ## Principle
 
 New protection should ship as **data, not a release**. A rule pack is a file:
@@ -19,7 +23,7 @@ rule pack (file / feed) ─► validate ─► backtest on stored events ─► 
 fingerprint host ─► profiles (merged) ─► proposed config ─► operator reviews
 ```
 
-## What exists today
+## What existed when this plan was written (v0.1)
 
 | Piece | State |
 |---|---|
