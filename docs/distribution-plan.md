@@ -73,7 +73,7 @@ These stay the same everywhere:
   that sets with timeouts work, or that this network namespace is the one
   traffic arrives in.
 - Without systemd, doctor skips the service checks
-  ([doctor.go:147-150](../internal/setup/doctor.go)). Nothing else in it
+  ([doctor.go:171-174](../internal/setup/doctor.go)). Nothing else in it
   knows what platform it runs on.
 - `source.file` takes one fixed `path` (`path`, `start_at`, `poll`;
   [file.go:31-33](../modules/source/file/file.go)), so there are no globs,
@@ -413,7 +413,7 @@ host's network namespace. Everywhere else warden can still detect.
 | Platform | Today | Phase |
 |---|---|---|
 | Bare metal; VMs on KVM/QEMU, Xen, VMware, Hyper-V, VirtualBox; cloud VMs | Works. Tested on Debian 12 under Lima | D0 adds Ubuntu and Rocky (G10, #133) |
-| Docker host, warden on the host | Bans work, including on Docker-published ports, because the chain hooks `prerouting` at raw priority ([nftables.go:132-139](../modules/actuator/nftables/nftables.go)). Container logs are read only as plain files or through the journald driver, without the container name | R7, D7 |
+| Docker host, warden on the host | Bans work, including on Docker-published ports, because the chain hooks `prerouting` at raw priority ([nftables.go:141-148](../modules/actuator/nftables/nftables.go)). Container logs are read only as plain files or through the journald driver, without the container name | R7, D7 |
 | Privileged container | `make itest` and `make smoke` run this way, in the container's own namespace. That is a test rig, not a deployment | D3 packages it with host networking |
 | LXC, Incus, Proxmox containers | Bans work in the container's own namespace if the host has nf_tables loaded (the container can't load modules). Runs on OrbStack's LXC machines, where systemd hardening is overridden | D6 detects it; lab run |
 | microVMs (Firecracker, Cloud Hypervisor, Kata) | Works if the guest kernel has nf_tables with set support. Minimal guest kernels often don't. Not tested | D6 probes the kernel; D10 covers guests without systemd |
@@ -500,7 +500,7 @@ Adding a platform means a detector, a profile and at most a decoder.
   init prints which one and why. On a `detect-only` platform init writes a
   dry-run config without `actuator.nftables` and says why.
 - **Never-touch seeding as a list of providers.** `neverTouch`
-  ([detect.go:131](../internal/setup/detect.go)) becomes a list: session,
+  ([detect.go:132](../internal/setup/detect.go)) becomes a list: session,
   gateway, metadata and private ranges, as today. D4 adds a Kubernetes
   provider.
 - **Tests:**
@@ -544,10 +544,11 @@ Adding a platform means a detector, a profile and at most a decoder.
   - a file disappears mid-read;
   - a split line goes over the cap.
 
-  Each is counted (`warden_source_files{source}`,
-  `warden_source_files_skipped_total{source}`,
-  `warden_records_truncated_total{source}`), shows as `sources: warn` in
-  health, and gets a line in failure-modes.md.
+  The first two are new: `warden_source_files{source}` and
+  `warden_source_files_skipped_total{source}`. A rebuilt line over the cap
+  uses the existing `warden_source_lines_skipped_total{source,reason="truncated"}`
+  ([file.go:171](../modules/source/file/file.go)). Each shows as
+  `sources: warn` in health, and failure-modes.md gets the new lines.
 - **Tests:**
   - decoder tables with split lines and bad JSON;
   - globs with rotation, and with new and deleted files;
@@ -639,8 +640,8 @@ act on it: Fargate, Cloud Run, Railway-style PaaS.
 - **`ServiceManager` on `setup.System`:** `systemd`, `openrc` and `none`
   (containers and microVMs supervised from outside). Doctor asks it instead
   of calling `systemctl` directly: the service checks
-  ([doctor.go:147](../internal/setup/doctor.go)) and the firewalld check
-  ([doctor.go:253](../internal/setup/doctor.go)). `DaemonGroups`
+  ([doctor.go:171](../internal/setup/doctor.go)) and the firewalld check
+  ([doctor.go:277](../internal/setup/doctor.go)). `DaemonGroups`
   ([system.go:158](../internal/setup/system.go)) is chosen per distro family.
 - **OpenRC scripts** in `deploy/openrc/`: `warden-enforcer` as root, then
   `warden` as the `warden` user, started after it. An `.apk` package for

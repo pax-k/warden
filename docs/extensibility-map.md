@@ -131,7 +131,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | sshd baseline | Hardcoded | if-chain; parses the file rather than `sshd -T` ([auditor/sshd/sshd.go:98-115](../modules/auditor/sshd/sshd.go)) | Table-driven checks (S); `sshd -T` mode (M) |
 | Listeners | Configurable | TCP only | Add UDP (S) |
 | Setup log discovery | Hardcoded | nginx/apache paths only ([setup/detect.go:53-56](../internal/setup/detect.go)) | Data file; add Caddy and Traefik (S); H1's service catalogue ([host coverage plan](host-coverage-plan.md)) |
-| Service manager | **systemd only** | [doctor.go:145-165,252](../internal/setup/doctor.go); groups `adm systemd-journal` ([system.go:158](../internal/setup/system.go)) | `ServiceManager` on `setup.System` (M); OpenRC units (M); D10 (#163) |
+| Service manager | **systemd only** | [doctor.go:169-191,276](../internal/setup/doctor.go); groups `adm systemd-journal` ([system.go:158](../internal/setup/system.go)) | `ServiceManager` on `setup.System` (M); OpenRC units (M); D10 (#163) |
 | Host root | Mixed | `proc_root` in listeners and sysctl only ([listeners.go:25](../modules/auditor/listeners/listeners.go), [sysctl.go:45](../modules/auditor/sysctl/sysctl.go)); the other auditors read `/` | `host_root:` as `module.Deps.HostRoot` (S); D7 (#158) |
 | Platform detection | **Missing** | doctor assumes it runs where traffic arrives; its nftables check only lists tables ([nft_linux.go:9-17](../internal/setup/nft_linux.go)) | Platform facts, capability probes and target profiles as data (M); D6 (#157) |
 | Web UI | Configurable at build time | `ui` build tag embeds it | `web.assets_dir` to serve an external UI (S) |
