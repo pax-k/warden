@@ -1,6 +1,6 @@
 # ADR 0011: What leaves the host, and the analyst on by default
 
-**Status:** proposed (2026-11-19). Extends ADR 0004 and ADR 0008. Names one
+**Status:** accepted (2026-11-19, by the operator, for the MVP run). Extends ADR 0004 and ADR 0008. Names one
 exception to the safe-defaults rule: `warden init` turns the Anthropic
 analyst on.
 

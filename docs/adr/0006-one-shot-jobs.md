@@ -1,6 +1,6 @@
 # ADR 0006: Privileged or heavy work runs as one-shot jobs outside the daemon
 
-**Status:** proposed (2026-11-18). Amends ADR 0002.
+**Status:** accepted (2026-11-19, by the operator, for the MVP run). Proposed 2026-11-18. Amends ADR 0002.
 
 **Context.** ADR 0002 has two long-running processes: the unprivileged,
 networked daemon and the root enforcer, which has no network and only applies

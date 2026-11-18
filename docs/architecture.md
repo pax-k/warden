@@ -148,7 +148,7 @@ address from text the attacker writes.
 ## Intel, feed sets and planned file scanning
 
 See the [integrations plan](integrations-plan.md),
-[ADR 0006](adr/0006-one-shot-jobs.md) (proposed) and
+[ADR 0006](adr/0006-one-shot-jobs.md) (accepted 2026-11-19) and
 [ADR 0007](adr/0007-feed-derived-blocking.md) (accepted).
 
 ```
@@ -257,7 +257,7 @@ browser ──HTTP (loopback, session cookie)──▶ internal/web ──▶ co
   approved draft is attached to the running pipeline and written to
   `data_dir/rules.d/`.
 - **Planned: proactive agent and scorer.** The [agent plan](agent-plan.md)
-  ([ADR 0010](adr/0010-proactive-agent.md), proposed) moves the analyst and
+  ([ADR 0010](adr/0010-proactive-agent.md), accepted 2026-11-19) moves the analyst and
   chat onto one `internal/agent` with code-triggered jobs that fill an
   operator inbox, with the same authority as today. The [Jev plan](jev-plan.md)
   adds a `module.Scorer` between evidence and the LLM: typed questions with

@@ -694,7 +694,7 @@ RareCloud access (deferred 2026-11-19).
 
 Answered by the operator on 2026-11-19: **1** customer VMs; **4** no webhook
 alerts for now; **5** Anthropic, with the analyst on by default
-([ADR 0011](adr/0011-outbound-data.md), proposed). 2 and 3 wait for D4.
+([ADR 0011](adr/0011-outbound-data.md), accepted 2026-11-19). 2 and 3 wait for D4.
 Still to ask when access comes: soak hosts and dates, management ranges for
 never-touch, and whether Virtualizor VPSes run on KVM or OpenVZ.
 

@@ -36,9 +36,9 @@ titles, commit subjects and the roadmap.
 A PR that breaks one of these needs an ADR first, not a review comment.
 
 1. **Pure Go, no cgo** ([ADR 0003](adr/0003-no-cgo.md)). `CGO_ENABLED=0` builds for linux amd64 and arm64.
-2. **Unprivileged daemon, tiny root enforcer** ([ADR 0002](adr/0002-privilege-separation.md)). The enforcer re-checks never-touch, TTL caps and the caller on every request. New privileged or heavy work is a one-shot job ([ADR 0006](adr/0006-one-shot-jobs.md), proposed).
+2. **Unprivileged daemon, tiny root enforcer** ([ADR 0002](adr/0002-privilege-separation.md)). The enforcer re-checks never-touch, TTL caps and the caller on every request. New privileged or heavy work is a one-shot job ([ADR 0006](adr/0006-one-shot-jobs.md)).
 3. **Proposals, not commands.** Detectors, the analyst, chat, feeds and integrations propose; `policy.Decide` decides; only the enforcer acts. Nothing new bypasses policy.
-4. **LLM is advisory** ([ADR 0004](adr/0004-llm-advisory-only.md), [ADR 0005](adr/0005-web-ui-and-chat-agent.md)). `analyst:` and `chat:` proposals are always `ask`. Untrusted text reaches a model only through `pkg/llmsafe`.
+4. **LLM is advisory** ([ADR 0004](adr/0004-llm-advisory-only.md), [ADR 0005](adr/0005-web-ui-and-chat-agent.md), [ADR 0010](adr/0010-proactive-agent.md)). `analyst:`, `chat:` and `agent:` proposals are always `ask`. What leaves the host is labelled ([ADR 0011](adr/0011-outbound-data.md)); the analyst is the one sender `warden init` turns on. Untrusted text reaches a model only through `pkg/llmsafe`.
 5. **Protection ships as data.** New rules, packs, feeds and YARA sets are validated, backtested, start in **monitor**, and an operator promotes them. They hot-reload; a bad reload keeps the running set.
 6. **Never-touch everywhere.** Any new target kind (prefix, set, container) is checked in the daemon *and* the enforcer.
 7. **Reversible and replayable.** Every action is stored with undo info; bans expire. `warden replay` stays the main test harness.
@@ -197,6 +197,7 @@ On a `release/vX.Y.0` branch:
 - [ ] Roadmap: section header `— released as vX.Y.0`, items ✅ with PR numbers, leftovers moved (with issue numbers) to later milestones.
 - [ ] PR body lists what was verified (copy the brief's verification log).
 - [ ] Merge, tag `vX.Y.0` on `main`, let the release workflow build, sign and publish; check the release assets and checksums.
+- [ ] **While GitHub Actions is down (#168): build locally**, as for v0.3.0. Run `git tag -a vX.Y.0 -m "vX.Y.0"` on the merge commit, then `git push origin vX.Y.0`, then `GITHUB_TOKEN=$(gh auth token) goreleaser release --clean --skip=sign,sbom`. The release notes start with the "Built locally, not signed" paragraph from v0.3.0, which tells hosts with cosign how to install the `.deb` directly. Check that the assets match v0.3.0's list (archives, `.deb`, `.rpm`, `checksums.txt`, `install.sh`, the RareCloud scripts).
 
 ## Step 6: close out
 

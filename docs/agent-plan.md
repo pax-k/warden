@@ -3,8 +3,8 @@
 Status: planned (2026-11-18). Phases are marked A1…A5 (issues #105, #106, #109,
 #110, #113 in the milestones named in [Phases](#phases)).
 Replanned 2026-11-19: see [MVP plan](mvp-plan.md).
-The decision is drafted as [ADR 0010](adr/0010-proactive-agent.md)
-(proposed). It builds on [ADR 0004](adr/0004-llm-advisory-only.md),
+The decision is [ADR 0010](adr/0010-proactive-agent.md) (accepted
+2026-11-19). It builds on [ADR 0004](adr/0004-llm-advisory-only.md),
 [ADR 0005](adr/0005-web-ui-and-chat-agent.md), the
 [decision-models plan](decision-models-plan.md) (P0c, P0d, P2–P5) and the
 [Jev plan](jev-plan.md) (J0–J5), and does not replace them.

@@ -21,14 +21,18 @@ A change that breaks one of these needs an ADR first. The full list is
 - **The enforcer stays tiny** ([ADR 0002](docs/adr/0002-privilege-separation.md)).
   It re-checks never-touch, TTL caps and the caller on every request. New
   privileged or heavy work runs as a one-shot job
-  ([ADR 0006](docs/adr/0006-one-shot-jobs.md), proposed).
+  ([ADR 0006](docs/adr/0006-one-shot-jobs.md)).
 - **The LLM is advisory** ([ADR 0004](docs/adr/0004-llm-advisory-only.md),
-  [0005](docs/adr/0005-web-ui-and-chat-agent.md)). Proposals from `analyst:`
-  and `chat:` are always `ask`. Untrusted text (log lines, user agents,
+  [0005](docs/adr/0005-web-ui-and-chat-agent.md),
+  [0010](docs/adr/0010-proactive-agent.md)). Proposals from `analyst:`,
+  `chat:` and `agent:` are always `ask`. Untrusted text (log lines, user agents,
   paths) reaches a model only through `pkg/llmsafe`.
 - **Safe defaults.** New config keys default to off, monitor or dry-run.
   New rules, packs and feeds start in **monitor**; only an operator promotes
-  them. Never flip a default to enforce.
+  them. Never flip a default to enforce. One named exception
+  ([ADR 0011](docs/adr/0011-outbound-data.md)): `warden init` writes the
+  Anthropic analyst on, idle until a key is set. Every module that sends
+  data off the host declares a `sends:` label.
 - **Some limits stay hardcoded on purpose.** Don't make them configurable;
   see "Keep hardcoded" in [docs/extensibility-map.md](docs/extensibility-map.md).
 - **Never-touch is checked in both processes**, including for any new target
@@ -132,7 +136,10 @@ has `//go:build linux` and a `!linux` stub, so `make test` passes on macOS.
   them.
 - **Left to the user:** accepting ADRs, merging (unless they've said
   otherwise for this work), tagging releases, pushing, and promoting packs
-  or feeds out of monitor.
+  or feeds out of monitor. A brief's dated Autonomy decision can hand some
+  of these to an unattended run (`/phase --auto`); it names which.
+  Promoting out of monitor and flipping a default to enforce are never
+  handed over.
 
 ## Where to read more
 

@@ -75,9 +75,11 @@ them, with a "Found in `<ID>` (#PR)" line. If the milestone isn't clear, put
 them in the run log instead.
 
 Never, even in auto mode:
-- accept, amend or reject an ADR, or change its status;
+- accept, amend or reject an ADR, or change its status (only `/shape --auto`
+  may, and only for the items the brief's Autonomy line names);
 - promote a rule, pack or feed out of monitor, or flip a default to enforce;
-- tag, release or publish;
+- tag, release or publish (only the driver of an unattended goal may, and
+  only where the brief's Autonomy line grants a release);
 - force-push or push to `main`;
 - edit a shipped migration;
 - touch any host outside the local lab and containers;
@@ -154,7 +156,8 @@ files (`cmd/warden/modules.go` and CHANGELOG lines don't count; the Waves
 section says which pairs must run in order). Cap at the brief's Execution
 limit, else four. Start one session per phase with
 `mcp__ccd_session__start_session` (initiation `user_asked`, context `fresh`,
-its own worktree, prompt `/phase <ID> <milestone>`), then report the list
+its own worktree, prompt `/phase <ID> <milestone>`, plus `--auto` when this
+run has it), then report the list
 and stop. Each session runs this skill on its own and stops at its own three
 checkpoints.
 
