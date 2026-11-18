@@ -2,6 +2,7 @@ package core
 
 import (
 	"strings"
+	"time"
 
 	"github.com/pax-k/warden/pkg/module"
 )
@@ -12,15 +13,37 @@ type PackInfo struct {
 	Version     int      `json:"version"`
 	Description string   `json:"description,omitempty"`
 	References  []string `json:"references,omitempty"`
-	Mode        string   `json:"mode"`               // effective mode: monitor | enforce
-	Source      string   `json:"source"`             // file path, or builtin:<name>
-	Hash        string   `json:"hash,omitempty"`     // sha256 of the file
-	Builtin     bool     `json:"builtin,omitempty"`  // shipped inside the binary
-	UsedBy      string   `json:"used_by,omitempty"`  // module that reads a built-in data pack
-	Rules       []string `json:"rules,omitempty"`    // rule ids
-	Expires     string   `json:"expires,omitempty"`  // YYYY-MM-DD
-	Inactive    string   `json:"inactive,omitempty"` // why it is not loaded (e.g. expired)
-	Error       string   `json:"error,omitempty"`    // why it failed validation
+	Mode        string   `json:"mode"` // effective mode: monitor | enforce
+	// DeclaredMode is the mode written in the pack; Promoted is set when the
+	// operator changed it for this version (promote / demote).
+	DeclaredMode string           `json:"declared_mode,omitempty"`
+	Promoted     bool             `json:"promoted,omitempty"`
+	Backtest     *BacktestSummary `json:"backtest,omitempty"`
+	Source       string           `json:"source"`             // file path, or builtin:<name>
+	Hash         string           `json:"hash,omitempty"`     // sha256 of the file
+	Builtin      bool             `json:"builtin,omitempty"`  // shipped inside the binary
+	UsedBy       string           `json:"used_by,omitempty"`  // module that reads a built-in data pack
+	Rules        []string         `json:"rules,omitempty"`    // rule ids
+	Expires      string           `json:"expires,omitempty"`  // YYYY-MM-DD
+	Inactive     string           `json:"inactive,omitempty"` // why it is not loaded (e.g. expired)
+	Error        string           `json:"error,omitempty"`    // why it failed validation
+}
+
+// BacktestSummary is what a pack would have done over recent stored events,
+// as if it had been enforcing (full result: GET /v1/packs/{id}/backtest).
+type BacktestSummary struct {
+	At         time.Time `json:"at"`
+	Since      time.Time `json:"since"`
+	Until      time.Time `json:"until"`
+	Hash       string    `json:"hash"` // pack file hash it was run for
+	Events     int       `json:"events_scanned"`
+	Truncated  bool      `json:"truncated,omitempty"`
+	Fires      int       `json:"fires"`
+	Keys       int       `json:"distinct_keys"`
+	WouldBlock int       `json:"would_block"`
+	WouldAsk   int       `json:"would_ask"`
+	WouldDeny  int       `json:"would_deny"` // refused, e.g. never_touch: a sign the pack is too broad
+	Error      string    `json:"error,omitempty"`
 }
 
 // PackDetector is a compiled detector from a rule pack.

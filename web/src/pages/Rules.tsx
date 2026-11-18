@@ -12,6 +12,7 @@ import {
   Spinner,
   TimeAgo,
 } from "../components/kit";
+import { PacksPanel } from "../components/Packs";
 import { compactNumber } from "../lib/format";
 
 export function Rules() {
@@ -63,6 +64,7 @@ export function Rules() {
           ))}
         </Panel>
       )}
+      <PacksPanel />
       <Panel title={`Loaded rules (${rules.length})`}>
         {q.error ? (
           <ErrorNote error={q.error} />

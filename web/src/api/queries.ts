@@ -63,6 +63,13 @@ export const useRules = (since = "7d") =>
   useQuery({ queryKey: ["rules", since], queryFn: () => api.rules(since) });
 /** Rule packs and the most recent (re)loads; both refresh on "rules" updates. */
 export const usePacks = () => useQuery({ queryKey: ["rules", "packs"], queryFn: () => api.packs() });
+export const usePackBacktest = (id: string, enabled: boolean) =>
+  useQuery({ queryKey: ["rules", "backtest", id], queryFn: () => api.packBacktest(id), enabled });
+export const useSetPackMode = () =>
+  useInvalidating(
+    (a: { id: string; verb: "promote" | "demote" }) => api.setPackMode(a.id, a.verb),
+    ["rules"],
+  );
 export const useRuleReloads = (limit = 5) =>
   useQuery({ queryKey: ["rules", "reloads", limit], queryFn: () => api.ruleReloads(limit) });
 

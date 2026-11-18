@@ -86,12 +86,20 @@ func Simulate(ctx context.Context, st *store.Store, pol policy.Config, rules []t
 	if err != nil {
 		return nil, err
 	}
-	res := &Result{Since: since, Until: until, PolicyMode: pol.Mode, TopKeys: []KeyCount{}, Outcomes: []Outcome{}}
+	kind := ""
 	for _, r := range rules {
 		if r.Propose != nil {
-			res.ProposesKind = string(r.Propose.Kind)
+			kind = string(r.Propose.Kind)
 		}
 	}
+	return SimulateDetectors(ctx, st, pol, []module.Detector{d}, kind, since, until)
+}
+
+// SimulateDetectors is Simulate for fresh, already-built detectors (e.g. a
+// whole rule pack, including its path-probe patterns). The detectors must not
+// be the ones running in the engine: replaying would change their state.
+func SimulateDetectors(ctx context.Context, st *store.Store, pol policy.Config, dets []module.Detector, proposesKind string, since, until time.Time) (*Result, error) {
+	res := &Result{Since: since, Until: until, PolicyMode: pol.Mode, TopKeys: []KeyCount{}, Outcomes: []Outcome{}, ProposesKind: proposesKind}
 	// Judge proposals as enforce mode would; the daemon's real mode is
 	// reported separately.
 	pol.Mode = policy.ModeEnforce
@@ -104,13 +112,17 @@ func Simulate(ctx context.Context, st *store.Store, pol policy.Config, rules []t
 	fires := map[string]int{}
 	activeUntil := map[string]time.Time{} // target -> simulated ban expiry
 	offenses := map[string]int{}
-	err = st.ScanEvents(ctx, module.EventQuery{Since: since, Until: until}, func(ev model.Event) bool {
+	err := st.ScanEvents(ctx, module.EventQuery{Since: since, Until: until}, func(ev model.Event) bool {
 		res.Events++
 		if res.Events > maxSimEvents || ctx.Err() != nil {
 			res.Truncated = true
 			return false
 		}
-		for _, sig := range d.Observe(&ev) {
+		var sigs []model.Signal
+		for _, d := range dets {
+			sigs = append(sigs, d.Observe(&ev)...)
+		}
+		for _, sig := range sigs {
 			res.Fires++
 			fires[sig.Key]++
 			t := sig.Time

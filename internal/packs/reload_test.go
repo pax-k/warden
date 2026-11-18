@@ -24,7 +24,13 @@ import (
 func testEngine(t *testing.T) (*core.Engine, *store.Store) {
 	t.Helper()
 	ctx := context.Background()
-	cfg, err := config.Parse([]byte("host: t\nparsers: [{module: parser.sshd}]\nenforcer: {actuators: [{module: actuator.dryrun}]}\n"))
+	cfg, err := config.Parse([]byte(`host: t
+parsers: [{module: parser.sshd}]
+enforcer: {actuators: [{module: actuator.dryrun}]}
+policy:
+  mode: enforce
+  rules: [{match: {kind: block_ip, by: "rule:*", max_ttl: 24h}, decide: auto}]
+`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,6 +56,13 @@ threshold:
   - {id: changing-rule, match: {kind: auth.fail}, group_by: src_ip, count: 3, window: 1h, severity: low}
 `
 
+// newReloader waits for background backtests before the test's store closes.
+func newReloader(t *testing.T, e *core.Engine, dirs []string, st *store.Store) *Reloader {
+	r := NewReloader(e, dirs, st, slog.Default())
+	t.Cleanup(r.WaitBacktests)
+	return r
+}
+
 func innerFor(r *Reloader, name string) module.Detector {
 	for k, d := range r.cache {
 		if strings.HasPrefix(k, name+"@") {
@@ -64,7 +77,7 @@ func TestReloadKeepsStateOfUnchangedRules(t *testing.T) {
 	e, st := testEngine(t)
 	dir := t.TempDir()
 	write(t, dir, "counting.yaml", countingPack)
-	r := NewReloader(e, []string{dir}, st, slog.Default())
+	r := newReloader(t, e, []string{dir}, st)
 	if res := r.Load(ctx); len(res.Errors) != 0 || len(res.Detectors) != 2 {
 		t.Fatalf("load: %+v", res)
 	}
@@ -116,7 +129,7 @@ func TestBrokenReloadKeepsOldSet(t *testing.T) {
 	e, st := testEngine(t)
 	dir := t.TempDir()
 	write(t, dir, "counting.yaml", countingPack)
-	r := NewReloader(e, []string{dir}, st, slog.Default())
+	r := newReloader(t, e, []string{dir}, st)
 	r.Load(ctx)
 	before := len(e.RuleInfos())
 
@@ -148,7 +161,7 @@ func TestWatchReloadsOnFileChange(t *testing.T) {
 	defer cancel()
 	e, st := testEngine(t)
 	dir := t.TempDir()
-	r := NewReloader(e, []string{dir}, st, slog.Default())
+	r := newReloader(t, e, []string{dir}, st)
 	r.Debounce = 50 * time.Millisecond
 	r.Load(ctx)
 	go r.Watch(ctx)

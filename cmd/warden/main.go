@@ -9,6 +9,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -33,6 +34,7 @@ import (
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/core"
 	"github.com/pax-k/warden/internal/ctl"
+	"github.com/pax-k/warden/internal/drafts"
 	"github.com/pax-k/warden/internal/enforcer"
 	"github.com/pax-k/warden/internal/packs"
 	"github.com/pax-k/warden/internal/replay"
@@ -317,6 +319,39 @@ TAG selects a parser (sshd, nginx); without it every parser is tried.`,
 	return cmd
 }
 
+// backtestPack sends a pack file to the daemon, which replays its stored
+// events through it, and prints what the pack would have done.
+func backtestPack(cmd *cobra.Command, cfg *config.Config, file, since string) error {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	var out struct {
+		Pack   core.PackInfo `json:"pack"`
+		Result drafts.Result `json:"result"`
+	}
+	c := ctl.NewClient(cfg.CtlSocket)
+	if err := c.DoBody(cmd.Context(), "POST", "/v1/packs/backtest", url.Values{"since": {since}}, bytes.NewReader(b), &out); err != nil {
+		return err
+	}
+	r := out.Result
+	w := cmd.OutOrStdout()
+	fmt.Fprintf(w, "pack %s v%d (%s), %d rules; replayed %d events from %s to %s", out.Pack.ID, out.Pack.Version, out.Pack.Mode,
+		len(out.Pack.Rules), r.Events, r.Since.Local().Format("2006-01-02 15:04"), r.Until.Local().Format("2006-01-02 15:04"))
+	if r.Truncated {
+		fmt.Fprint(w, " (stopped early: event or time limit)")
+	}
+	fmt.Fprintf(w, "\nfired %d times for %d sources; if enforcing it would have blocked %d, asked about %d, refused %d\n",
+		r.Fires, r.Keys, r.WouldBlock, r.WouldAsk, r.WouldDeny)
+	if r.WouldDeny > 0 {
+		fmt.Fprintln(w, "  refusals usually mean never_touch addresses matched: the pack may be too broad")
+	}
+	for _, k := range r.TopKeys {
+		fmt.Fprintf(w, "  %-30s %d\n", k.Key, k.Fires)
+	}
+	return nil
+}
+
 // rulesCtl is `warden ctl rules reload|reloads`.
 func rulesCtl(client func() (*ctl.Client, error), printJSON func(*cobra.Command, any) error) *cobra.Command {
 	reload := &cobra.Command{
@@ -358,7 +393,7 @@ func rulesCtl(client func() (*ctl.Client, error), printJSON func(*cobra.Command,
 }
 
 func rulesCmd(load func() (*config.Config, error)) *cobra.Command {
-	var tag string
+	var tag, packFile, since string
 	var repeat int
 	test := &cobra.Command{
 		Use:   "test [LINE...]",
@@ -372,6 +407,9 @@ line several times, e.g. to see a "5 failures in 10m" rule fire.`,
 			cfg, err := load()
 			if err != nil {
 				return err
+			}
+			if packFile != "" {
+				return backtestPack(cmd, cfg, packFile, since)
 			}
 			lines := args
 			if len(lines) == 0 {
@@ -394,6 +432,8 @@ line several times, e.g. to see a "5 failures in 10m" rule fire.`,
 	}
 	test.Flags().StringVar(&tag, "tag", "", "parser tag (sshd, nginx); empty tries every parser")
 	test.Flags().IntVar(&repeat, "repeat", 1, "feed each line N times")
+	test.Flags().StringVar(&packFile, "pack", "", "backtest this rule pack file against the running daemon's stored events instead")
+	test.Flags().StringVar(&since, "since", "7d", "with --pack: how far back to replay (e.g. 7d, 36h)")
 	rules := &cobra.Command{Use: "rules", Short: "Work with detection rules"}
 	list := &cobra.Command{
 		Use:   "list",
