@@ -74,6 +74,38 @@ func (w *Windows) Add(key string, t time.Time, val string, weight int, eventID s
 	return sum
 }
 
+// Score returns key's current score at time t (as Add would, but without
+// recording anything). Used by sequence rules to look at the first stage when
+// the second stage arrives.
+func (w *Windows) Score(key string, t time.Time, distinct bool) int {
+	b := w.keys[key]
+	if b == nil {
+		return 0
+	}
+	cut := t.Add(-w.dur)
+	seen := map[string]bool{}
+	sum := 0
+	for _, e := range b.entries {
+		if e.t.Before(cut) {
+			continue
+		}
+		seen[e.val] = true
+		sum += e.weight
+	}
+	if distinct {
+		return len(seen)
+	}
+	return sum
+}
+
+// AddEventID appends an extra event ID to key's evidence list (e.g. the
+// second-stage event of a sequence rule) so the next Fire returns it.
+func (w *Windows) AddEventID(key, id string) {
+	if b := w.keys[key]; b != nil && id != "" && len(b.eventIDs) < 51 {
+		b.eventIDs = append(b.eventIDs, id)
+	}
+}
+
 // Fire marks key as fired at t. It returns false if the key already fired
 // within the window (cooldown) so callers emit at most one signal per window.
 // On a successful fire it returns the collected event IDs and resets the window.

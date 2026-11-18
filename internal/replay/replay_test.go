@@ -92,6 +92,28 @@ func TestGolden(t *testing.T) {
 	if _, ok := byTarget["192.0.2.10"]; ok {
 		t.Error("never_touch address with successful logins must not be actioned")
 	}
+	// P0a: 10.0.0.5 fails 6 times, then logs in: a critical, notify-only incident.
+	var compromise *model.Incident
+	for i := range res.Incidents {
+		if res.Incidents[i].Key == "src_ip:10.0.0.5" {
+			compromise = &res.Incidents[i]
+		}
+	}
+	if compromise == nil || compromise.Severity != model.SevCritical {
+		t.Fatalf("want a critical incident for 10.0.0.5, got %+v", compromise)
+	}
+	seq := 0
+	for _, s := range compromise.Signals {
+		if s.RuleID == "ssh-login-after-failures" {
+			seq++
+			if len(s.Proposes) != 0 {
+				t.Error("ssh-login-after-failures must not propose actions")
+			}
+		}
+	}
+	if seq != 1 {
+		t.Errorf("want 1 ssh-login-after-failures signal, got %d", seq)
+	}
 	if got := ttls["198.51.100.23"]; len(got) != 2 || got[0] != time.Hour || got[1] != 24*time.Hour {
 		t.Errorf("repeat offender should escalate 1h -> 24h, got %v", got)
 	}

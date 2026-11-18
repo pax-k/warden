@@ -3,7 +3,7 @@ events: 67  unparsed: 1  incidents: 7  actions: 7
 INCIDENTS
   2026-11-18 10:00:10  high      src_ip:198.51.100.23         rules=ssh-bruteforce
   2026-11-18 10:01:12  high      src_ip:203.0.113.50          rules=ssh-invalid-user-spray
-  2026-11-18 10:02:08  high      src_ip:10.0.0.5              rules=ssh-bruteforce
+  2026-11-18 10:02:08  critical  src_ip:10.0.0.5              rules=ssh-bruteforce,ssh-login-after-failures
   2026-11-18 10:05:02  medium    src_ip:198.51.100.77         rules=http-path-probe
   2026-11-18 10:06:00  medium    src_ip:198.51.100.88         rules=http-path-probe
   2026-11-18 10:07:39  medium    src_ip:198.51.100.99         rules=http-404-flood
