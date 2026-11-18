@@ -9,11 +9,18 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-// Pipeline is the stateless-to-the-caller part of the hot path: parsers and
-// detectors. The engine and `warden rules test` share it.
+// Pipeline is the stateless-to-the-caller part of the hot path: parsers,
+// enrichers and detectors (parse → enrich → detect). The engine and
+// `warden rules test` share it.
 type Pipeline struct {
 	parsers   []namedParser
+	enrichers []namedEnricher
 	detectors []namedDetector
+}
+
+type namedEnricher struct {
+	name string
+	e    module.Enricher
 }
 
 // NewPipeline provisions the configured parsers and detectors.
@@ -27,6 +34,14 @@ func NewPipeline(ctx context.Context, cfg *config.Config, deps module.Deps) (*Pi
 			continue
 		}
 		p.parsers = append(p.parsers, namedParser{s.DisplayName(), m})
+	}
+	for _, s := range cfg.Enrichers {
+		en, err := Provision[module.Enricher](ctx, s, deps)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		p.enrichers = append(p.enrichers, namedEnricher{s.DisplayName(), en})
 	}
 	for _, s := range cfg.Detectors {
 		d, err := Provision[module.Detector](ctx, s, deps)
@@ -73,6 +88,29 @@ func (p *Pipeline) Parse(r *model.RawRecord) ([]model.Event, string, int) {
 		}
 	}
 	return nil, "", errs
+}
+
+// Enrich runs every enricher on one event, in config order.
+func (p *Pipeline) Enrich(ev *model.Event) {
+	for _, en := range p.enrichers {
+		en.e.Enrich(ev)
+	}
+}
+
+// Runners returns the pipeline modules that have background work.
+func (p *Pipeline) Runners() map[string]module.Runner {
+	out := map[string]module.Runner{}
+	for _, en := range p.enrichers {
+		if r, ok := en.e.(module.Runner); ok {
+			out[en.name] = r
+		}
+	}
+	for _, d := range p.detectors {
+		if r, ok := d.d.(module.Runner); ok {
+			out[d.name] = r
+		}
+	}
+	return out
 }
 
 // Detect runs every detector on one event.

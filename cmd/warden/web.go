@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/pax-k/warden/internal/chat"
 	"github.com/pax-k/warden/internal/config"
@@ -13,6 +14,7 @@ import (
 	"github.com/pax-k/warden/internal/drafts"
 	"github.com/pax-k/warden/internal/geo"
 	"github.com/pax-k/warden/internal/web"
+	geoipenricher "github.com/pax-k/warden/modules/enricher/geoip"
 )
 
 // apiHandler is the control API plus the chat endpoints. Chat is optional: a
@@ -32,14 +34,42 @@ func apiHandler(ctx context.Context, cfg *config.Config, e *core.Engine, log *sl
 			register = svc.Register
 		}
 	}
-	var gdb *geo.DB
+	// Dashboard lookups: web.geoip_db if set, otherwise the enricher.geoip
+	// files, so the map works with just `warden geoip update`.
+	files := []string{}
 	if cfg.Web.GeoIPDB != "" {
-		db, err := geo.Open(cfg.Web.GeoIPDB)
-		if err != nil {
+		files = append(files, cfg.Web.GeoIPDB)
+	} else {
+		for _, s := range cfg.Enrichers {
+			if s.Module == "enricher.geoip" {
+				files = geoipenricher.FilesFromConfig(s.Cfg())
+				break
+			}
+		}
+	}
+	var gdb geo.Lookuper
+	if len(files) > 0 {
+		set, err := geo.OpenSet(files...)
+		switch {
+		case err != nil && set.Loaded() == 0:
 			log.Error("geoip lookups disabled", "err", err)
-		} else {
-			gdb = db
-			log.Info("geoip database loaded", "type", db.Type())
+		case set.Loaded() == 0:
+			log.Info("geoip lookups disabled until databases exist; run `warden geoip update`", "files", files)
+		default:
+			gdb = set
+			log.Info("geoip database loaded", "type", set.Type())
+			go func() { // pick up the monthly update without a restart
+				t := time.NewTicker(5 * time.Minute)
+				defer t.Stop()
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case <-t.C:
+						_, _ = set.Reload()
+					}
+				}
+			}()
 		}
 	}
 	return ctl.Handler(e, register, ds.Register, geo.Register(gdb))

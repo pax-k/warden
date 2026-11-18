@@ -1,0 +1,25 @@
+[Unit]
+Description=warden: download the DB-IP Lite GeoIP/ASN databases
+Documentation=https://github.com/pax-k/warden/blob/main/docs/install.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=warden
+Group=warden
+ExecStart=/usr/local/bin/warden geoip update --config /etc/warden/warden.yaml
+StateDirectory=warden
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+SystemCallFilter=@system-service
+ReadWritePaths=/var/lib/warden

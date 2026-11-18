@@ -118,6 +118,7 @@ type Config struct {
 	Pipeline    Pipeline      `yaml:"pipeline"`
 	Sources     []ModuleSpec  `yaml:"sources"`
 	Parsers     []ModuleSpec  `yaml:"parsers"`
+	Enrichers   []ModuleSpec  `yaml:"enrichers"`
 	Detectors   []ModuleSpec  `yaml:"detectors"`
 	Correlation Correlation   `yaml:"correlation"`
 	Policy      policy.Config `yaml:"policy"`
@@ -236,6 +237,7 @@ func (c *Config) Validate() error {
 	}
 	check("sources", c.Sources)
 	check("parsers", c.Parsers)
+	check("enrichers", c.Enrichers)
 	check("detectors", c.Detectors)
 	check("enforcer.actuators", c.Enforcer.Actuators)
 	check("auditors", c.Auditors)

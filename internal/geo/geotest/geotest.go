@@ -53,3 +53,33 @@ func Write(w io.Writer, dbType string, entries []Entry) error {
 	_, err = tree.WriteTo(w)
 	return err
 }
+
+// ASNEntry assigns a network to an autonomous system.
+type ASNEntry struct {
+	CIDR string
+	ASN  uint32
+	Org  string
+}
+
+// WriteASN builds an ASN database (GeoLite2-ASN / DB-IP ASN layout).
+func WriteASN(w io.Writer, dbType string, entries []ASNEntry) error {
+	tree, err := mmdbwriter.New(mmdbwriter.Options{DatabaseType: dbType, RecordSize: 24, IncludeReservedNetworks: true})
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		_, network, err := net.ParseCIDR(e.CIDR)
+		if err != nil {
+			return err
+		}
+		rec := mmdbtype.Map{
+			"autonomous_system_number":       mmdbtype.Uint32(e.ASN),
+			"autonomous_system_organization": mmdbtype.String(e.Org),
+		}
+		if err := tree.Insert(network, rec); err != nil {
+			return err
+		}
+	}
+	_, err = tree.WriteTo(w)
+	return err
+}
