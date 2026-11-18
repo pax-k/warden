@@ -46,7 +46,8 @@ func TestDecisionLog(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, bad := range []DecisionLabel{{Label: "x", Actor: "y"}, {IncidentID: "inc1", Actor: "y"}, {IncidentID: "inc1", Label: "x"}} {
+	for _, bad := range []DecisionLabel{{Label: "x", Actor: "y", Time: t0}, {IncidentID: "inc1", Actor: "y", Time: t0},
+		{IncidentID: "inc1", Label: "x", Time: t0}, {IncidentID: "inc1", Label: "x", Actor: "y"}} {
 		if _, err := s.SaveLabel(ctx, bad); err == nil {
 			t.Fatalf("invalid label accepted: %+v", bad)
 		}

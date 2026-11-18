@@ -685,10 +685,13 @@ func ctlCmd(load func() (*config.Config, error)) *cobra.Command {
 		func([]string) url.Values { return url.Values{"status": {status}} }, anyOut)
 	actions.Flags().StringVar(&status, "status", "", "filter by status")
 
-	var dlIncident, dlSince string
+	var dlIncident, dlSince, dlLimit string
 	decisionLog := simple("decision-log", "Show the decision log: each analyst assessment with its model, evidence hash, answers and labels", "GET", "/v1/decision-log",
-		func([]string) url.Values { return url.Values{"incident": {dlIncident}, "since": {dlSince}} }, anyOut)
+		func([]string) url.Values {
+			return url.Values{"incident": {dlIncident}, "since": {dlSince}, "limit": {dlLimit}}
+		}, anyOut)
 	decisionLog.Flags().StringVar(&dlIncident, "incident", "", "only this incident's assessments")
+	decisionLog.Flags().StringVar(&dlLimit, "limit", "", "at most this many rows, newest first (default 100, max 1000)")
 	decisionLog.Flags().StringVar(&dlSince, "since", "", "only assessments after this (RFC3339 or a duration like 24h)")
 
 	cmd.AddCommand(

@@ -170,8 +170,8 @@ func labelApplies(l DecisionLabel, d *DecisionRecord) bool {
 
 // SaveLabel stores operator feedback and returns its id.
 func (s *Store) SaveLabel(ctx context.Context, l DecisionLabel) (int64, error) {
-	if l.Label == "" || l.Actor == "" {
-		return 0, errors.New("decision label: label and actor are required")
+	if l.Label == "" || l.Actor == "" || l.Time.IsZero() {
+		return 0, errors.New("decision label: label, actor and time are required")
 	}
 	if l.DecisionID == "" && l.IncidentID == "" && l.ActionID == "" {
 		return 0, errors.New("decision label: name an assessment, an incident or an action")
