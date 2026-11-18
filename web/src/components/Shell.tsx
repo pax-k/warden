@@ -126,30 +126,30 @@ export function Shell({
       )}
       <div className="flex min-h-0 flex-1">
         <nav
-          className="flex w-[13.5rem] shrink-0 flex-col border-r border-border bg-card"
+          className="flex w-[14.5rem] shrink-0 flex-col border-r border-border bg-background"
           aria-label="Sections"
         >
-          <div className="flex h-11 items-center gap-2 border-b border-border px-3">
-            <ShieldCheck className="size-4.5 text-primary" />
-            <span className="font-semibold tracking-tight">warden</span>
+          <div className="flex h-14 items-center gap-2.5 px-4">
+            <ShieldCheck className="size-5 text-primary" strokeWidth={1.8} />
+            <span className="text-[15px] font-semibold tracking-[-0.01em]">warden</span>
             <span className="mono ml-auto truncate text-[11px] text-faint" title={s?.host}>
               {s?.host}
             </span>
           </div>
-          <ul className="flex-1 space-y-0.5 p-2">
+          <ul className="flex-1 space-y-0.5 px-3 py-2">
             {NAV.map((n) => (
               <li key={n.to}>
                 <Link
                   to={n.to}
                   activeOptions={{ exact: n.to === "/" }}
-                  className="group flex h-8 items-center gap-2 rounded-md px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  activeProps={{ className: "!bg-muted !text-foreground" }}
+                  className="group flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                  activeProps={{ className: "!bg-muted !text-foreground font-medium" }}
                 >
-                  <n.icon className="size-4" />
+                  <n.icon className="size-4 opacity-80" strokeWidth={1.8} />
                   <span>{n.label}</span>
                   {n.to === "/rules" && drafts > 0 && (
                     <span
-                      className="tnum ml-auto rounded-full bg-warn/20 px-1.5 text-[11px] font-semibold text-warn"
+                      className="tnum ml-auto rounded-full bg-warn px-1.5 text-[11px] leading-[18px] font-semibold text-background"
                       title={`${drafts} rule drafts awaiting review`}
                     >
                       {drafts}
@@ -157,7 +157,7 @@ export function Shell({
                   )}
                   {n.to === "/actions" && pending > 0 && (
                     <span
-                      className="tnum ml-auto rounded-full bg-warn/20 px-1.5 text-[11px] font-semibold text-warn"
+                      className="tnum ml-auto rounded-full bg-warn px-1.5 text-[11px] leading-[18px] font-semibold text-background"
                       title={`${pending} awaiting approval`}
                     >
                       {pending}
@@ -167,12 +167,12 @@ export function Shell({
               </li>
             ))}
           </ul>
-          <div className="space-y-1 border-t border-border p-2 text-[11px] text-faint">
+          <div className="space-y-0.5 px-3 py-3 text-[12px] text-faint">
             {chat && (
               <button
                 type="button"
                 onClick={chat.toggle}
-                className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
               >
                 <MessageSquare className="size-3.5" /> Ask warden
                 <span className="ml-auto flex gap-0.5">
@@ -184,7 +184,7 @@ export function Shell({
             <button
               type="button"
               onClick={() => setPalette(true)}
-              className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
             >
               Go to…
               <span className="ml-auto flex gap-0.5">
@@ -195,7 +195,7 @@ export function Shell({
             <button
               type="button"
               onClick={logout}
-              className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
             >
               <LogOut className="size-3.5" /> Sign out
             </button>
@@ -203,7 +203,7 @@ export function Shell({
         </nav>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-11 shrink-0 items-center gap-4 border-b border-border px-4 text-[12px]">
+          <header className="flex h-12 shrink-0 items-center gap-5 border-b border-border px-8 text-[12px]">
             <span
               className="inline-flex items-center gap-1.5"
               title={stream.connected ? "Live updates connected" : "Reconnecting to live updates"}
@@ -255,7 +255,7 @@ export function Shell({
             </span>
           </header>
           <div className="flex min-h-0 flex-1">
-            <main className="min-w-0 flex-1 overflow-auto p-4">
+            <main className="min-w-0 flex-1 overflow-auto px-8 pt-7 pb-12">
               <Outlet />
             </main>
             {chat?.open && chat.panel}

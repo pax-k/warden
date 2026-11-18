@@ -45,10 +45,7 @@ export function Rules() {
         </Button>
       </PageHeader>
       {last && !last.ok && (
-        <div
-          role="alert"
-          className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-[13px]"
-        >
+        <div role="alert" className="rounded-xl bg-destructive/10 px-4 py-3 text-[13px]">
           <p className="font-medium text-destructive">
             Rule pack reload failed (<TimeAgo time={last.time} />, {last.trigger}). The previous rules are
             still active.
@@ -150,7 +147,7 @@ export function Rules() {
                         </div>
                       )}
                       {r.yaml && (
-                        <pre className="overflow-auto rounded-md border border-border bg-background p-2 text-[11.5px] leading-relaxed">
+                        <pre className="overflow-auto rounded-lg bg-sunken p-3 text-[11.5px] leading-relaxed">
                           {r.yaml}
                         </pre>
                       )}

@@ -245,9 +245,7 @@ function EvidenceFacts({ ev }: { ev: Evidence }) {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="border-b border-border/60 last:border-0">
-      <h3 className="px-3 pt-2 pb-0.5 text-[11px] font-semibold tracking-wide text-faint uppercase">
-        {title}
-      </h3>
+      <h3 className="px-4 pt-3 pb-1 text-[12px] font-semibold text-muted-foreground">{title}</h3>
       <dl>{children}</dl>
     </section>
   );

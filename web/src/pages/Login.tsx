@@ -25,7 +25,10 @@ export function Login({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="flex h-full items-center justify-center p-6">
-      <form onSubmit={submit} className="w-full max-w-sm rounded-lg border border-border bg-card p-6">
+      <form
+        onSubmit={submit}
+        className="w-full max-w-sm rounded-2xl bg-card p-7 shadow-2xl shadow-black/40 ring-1 ring-white/5"
+      >
         <div className="mb-4 flex items-center gap-2">
           <ShieldCheck className="size-6 text-primary" />
           <h1 className="text-lg font-semibold">warden</h1>

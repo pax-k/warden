@@ -18,7 +18,7 @@ test("rejects a wrong token", async ({ page }) => {
 test("live page shows replayed activity", async ({ page }) => {
   await login(page);
   await expect(page.getByRole("img", { name: /Events over time: 67 events/ })).toBeVisible();
-  await expect(page.getByText("Top sources (24h)")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Top sources" })).toBeVisible();
   await expect(page.getByRole("link", { name: "198.51.100.99" }).first()).toBeVisible();
 });
 
@@ -135,7 +135,7 @@ test("a watch created from chat shows on the live page with notifications off", 
 
 test("the map places sources and marks blocked ones", async ({ page }) => {
   await login(page);
-  const map = page.getByRole("img", { name: /Map of \d+ source addresses/ });
+  const map = page.getByRole("region", { name: /Map of \d+ source addresses/ });
   await expect(map).toBeVisible();
   // The replayed SSH brute-forcer is blocked; the demo GeoIP database puts it in São Paulo.
   await expect(map.getByRole("button", { name: /São Paulo.*blocked/ })).toBeVisible();

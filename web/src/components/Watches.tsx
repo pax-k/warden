@@ -109,7 +109,7 @@ export function WatchById({ id }: { id: string }) {
   if (q.isLoading) return <div className="h-14 animate-pulse rounded-lg bg-muted/50" />;
   if (!w) return <Empty title="Watch deleted" />;
   return (
-    <ul className="rounded-lg border border-border bg-card">
+    <ul className="rounded-xl bg-card px-1 py-1">
       <WatchRow watch={w} />
     </ul>
   );

@@ -23,7 +23,7 @@ export function System() {
         sub="What is loaded and how it is configured. Read-only: change the config file and restart to alter it."
       />
       {dropped.length > 0 && (
-        <div role="alert" className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-warn">
+        <div role="alert" className="rounded-xl bg-warn/10 px-4 py-3 text-[#f5d77a]">
           Records were dropped because the pipeline was behind:{" "}
           {dropped.map(([k, v]) => `${k} = ${v}`).join(", ")}
         </div>

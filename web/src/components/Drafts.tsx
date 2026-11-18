@@ -124,8 +124,8 @@ export function Simulation({ result }: { result: SimResult }) {
 
 function SimStat({ label, value, sub, tone }: { label: string; value: number; sub?: string; tone?: string }) {
   return (
-    <div className="rounded-md border border-border bg-background px-2 py-1.5">
-      <div className="text-[10px] tracking-wide text-muted-foreground uppercase">{label}</div>
+    <div className="rounded-lg bg-sunken px-2.5 py-2">
+      <div className="text-[11px] text-muted-foreground">{label}</div>
       <div className={cn("tnum text-lg leading-tight font-semibold", tone, value === 0 && "text-faint")}>
         {value}
       </div>
@@ -154,7 +154,7 @@ export function DraftCard({ draft, compact }: { draft: RuleDraft; compact?: bool
   const autoBlocks = draft.result.would_block > 0 || draft.result.proposes === "block_ip";
   return (
     <article
-      className={cn("rounded-lg border bg-card px-3.5 py-3", pending ? "border-warn/40" : "border-border")}
+      className={cn("rounded-xl bg-card px-5 py-4", pending && "ring-1 ring-warn/25 ring-inset")}
       data-testid="draft-card"
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -176,7 +176,7 @@ export function DraftCard({ draft, compact }: { draft: RuleDraft; compact?: bool
       {draft.rationale && (
         <p className="mt-2 break-words whitespace-pre-wrap text-muted-foreground">{draft.rationale}</p>
       )}
-      <pre className="mt-2 overflow-auto rounded-md border border-border bg-background p-2 text-[11.5px] leading-relaxed">
+      <pre className="mt-2 overflow-auto rounded-lg bg-sunken p-3 text-[11.5px] leading-relaxed">
         {draft.yaml}
       </pre>
       {!compact && (

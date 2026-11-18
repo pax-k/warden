@@ -91,7 +91,7 @@ export function DataTable<T extends RowData>({
                   key={header.id}
                   aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
                   className={cn(
-                    "h-8 px-3 text-[11px] font-medium tracking-wide text-muted-foreground uppercase",
+                    "h-10 px-4 text-[12px] font-normal text-muted-foreground",
                     meta?.align === "right" && "text-right",
                   )}
                 >
@@ -100,7 +100,7 @@ export function DataTable<T extends RowData>({
                       type="button"
                       onClick={header.column.getToggleSortingHandler()}
                       className={cn(
-                        "inline-flex cursor-pointer items-center gap-1 uppercase hover:text-foreground",
+                        "inline-flex cursor-pointer items-center gap-1 hover:text-foreground",
                         sorted && "text-foreground",
                       )}
                     >
@@ -122,7 +122,7 @@ export function DataTable<T extends RowData>({
           <TableRow
             key={row.id}
             data-state={onOpen && i === at ? "selected" : undefined}
-            className={cn("border-border/60", onOpen && "cursor-pointer")}
+            className={cn("border-border/70 hover:bg-muted/40", onOpen && "cursor-pointer")}
             onMouseEnter={onOpen ? () => setCursor(i) : undefined}
             onClick={onOpen ? () => onOpen(row.original) : undefined}
           >
@@ -131,7 +131,7 @@ export function DataTable<T extends RowData>({
               return (
                 <TableCell
                   key={cell.id}
-                  className={cn("px-3 py-1.5", meta?.align === "right" && "text-right", meta?.className)}
+                  className={cn("px-4 py-2.5", meta?.align === "right" && "text-right", meta?.className)}
                 >
                   <table.FlexRender cell={cell} />
                 </TableCell>
