@@ -16,6 +16,7 @@ import {
   ErrorNote,
   Field,
   IpChip,
+  LabelBadges,
   PageHeader,
   Panel,
   SeverityBadge,
@@ -172,6 +173,7 @@ export function IncidentDetail({ id }: { id: string }) {
             <SeverityBadge severity={inc.severity} />
             {ip ? <IpChip addr={ip} className="text-lg" /> : <span className="mono">{inc.key}</span>}
             <StatusBadge status={inc.state} />
+            <LabelBadges labels={inc.labels} className="text-sm font-normal" />
           </span>
         }
         sub={
@@ -216,6 +218,7 @@ export function IncidentDetail({ id }: { id: string }) {
                         {s.rule_id}
                       </Link>
                       <span className="tnum text-[11px] text-faint">{s.event_ids?.length ?? 0} events</span>
+                      <LabelBadges labels={s.labels} />
                     </div>
                     <div className="mt-0.5 break-words text-muted-foreground">{s.summary}</div>
                   </div>

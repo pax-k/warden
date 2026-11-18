@@ -2,10 +2,7 @@ import type { ReactNode } from "react";
 import { useEvidence } from "../api/queries";
 import type { Evidence } from "../api/types";
 import { fullTime } from "../lib/format";
-import { Badge, cn, ErrorNote, Field, Hint, Panel, Spinner, TimeAgo } from "./kit";
-
-/** Label scales (model.Labels): confidence 1-3, spoofable 0-3. */
-export const LEVEL = ["none", "low", "medium", "high"];
+import { Badge, cn, ErrorNote, Field, Hint, LEVEL, Panel, Spinner, TimeAgo } from "./kit";
 
 /**
  * The code-computed evidence for an incident (internal/evidence): the same
