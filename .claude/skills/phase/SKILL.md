@@ -81,7 +81,8 @@ The brief's Status column lags behind GitHub, so decide from GitHub:
 
 Pick from the earliest wave that has a startable phase. Within it, follow the
 Waves section's own hints first ("land G1 and G5 first", critical paths),
-then prefer the phase whose plan section names the fewest files that open
+then prefer the phase whose plan section (its `Files:` line, where the plan
+has one) names the fewest files that open
 PRs or claimed phases also touch. If the brief's "Execution" decision says
 one phase at a time and something is claimed, pick nothing and say so.
 

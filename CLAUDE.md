@@ -113,6 +113,8 @@ has `//go:build linux` and a `!linux` stub, so `make test` passes on macOS.
 - **Milestones:** `/milestone vX.Y` follows
   [docs/milestone-blueprint.md](docs/milestone-blueprint.md). Its "Build, in
   this order" and "Tests" sections are the definition of done for a phase.
+  `/shape "<requirement>"` turns new work into a plan, phases and issues,
+  after you pick one of three strategies.
   `/phase [ID]` takes one phase end to end (the next unblocked one without
   an ID) and stops for the plan, the push and the merge.
 - **User-visible changes** go under `## Unreleased` in CHANGELOG.md in the
