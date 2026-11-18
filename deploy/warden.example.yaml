@@ -23,6 +23,7 @@ sources:
   # - name: journal-ssh
   #   module: source.journald
   #   config: { identifiers: [sshd, sshd-session] }
+  #   # fields: [UNIT, COREDUMP_EXE]       # journal fields copied into record meta for parsers
   - name: nginx
     module: source.file
     tag: nginx
@@ -44,6 +45,16 @@ parsers:
   #     time: ts
   #     time_format: unix                   # rfc3339 (default), unix, unix_ms, common, or a Go layout
   #     fields: { method: request.method, uri: request.uri, status: status, ua: request.headers.User-Agent }
+  # - name: myapp
+  #   module: parser.regex
+  #   config:
+  #     tags: [myapp]                       # or idents: [myapp] with comms: [myapp] for journald
+  #     syslog: false                       # true: strip a syslog header first
+  #     patterns:                           # first match wins; captures src_ip, user, time fill the event
+  #       - match: '^(?P<time>\S+) login failed user="(?P<user>[^"]*)" ip=(?P<src_ip>[0-9a-fA-F.:]+)$'
+  #         kind: auth.fail
+  #         time_layout: rfc3339
+  #         fields: { service: myapp }
 
 # --- Rule packs: detection shipped as files (see packs/examples/). ---
 rules:
@@ -109,6 +120,10 @@ detectors:
     config:
       threshold: 3
       window: 10m
+      # kind: http.req                    # the event kind scored (default http.req)
+      # fields: { path: path, uri: uri, status: status }
+      # key: src_ip                       # score per this field; bans are proposed only for src_ip
+      # labels: { confidence: 2, spoofable: 0, attack: [T1595.003], attack_version: v19 }
 
 correlation:
   window: 1h                   # signals for the same key within this window form one incident
