@@ -115,6 +115,21 @@ export type ActionKind = string;
 export const ActBlockIP: ActionKind = "block_ip";
 export const ActNotify: ActionKind = "notify";
 /**
+ * ActBlockSet drops a whole feed (ADR 0007): Target is the feed's name and
+ * Set carries its prefixes. Only promoted feeds propose it.
+ */
+export const ActBlockSet: ActionKind = "block_set";
+/**
+ * SetSpec is the content of a block_set: the prefixes left after never_touch
+ * and benign ranges were cut out, and their hash. Stored actions and receipts
+ * keep the hash only; the prefixes live once per hash in the store.
+ */
+export interface SetSpec {
+  hash: string;
+  prefixes?: string[];
+  count: number /* int */;
+}
+/**
  * Proposal is a suggested action. It has no effect until the policy engine decides.
  */
 export interface Proposal {
@@ -127,6 +142,10 @@ export interface Proposal {
    * Labels of the rule that proposed it, for policy rules to match.
    */
   labels?: Labels;
+  /**
+   * Set is the content of a block_set proposal.
+   */
+  set?: SetSpec;
 }
 /**
  * Verdict is the policy outcome for a proposal.
@@ -173,6 +192,7 @@ export interface Action {
   by: string;
   status: 'pending' | 'applied' | 'dryrun' | 'denied' | 'rejected' | 'reverted' | 'expired' | 'failed';
   created: string /* RFC3339 */;
+  set?: SetSpec;
 }
 /**
  * Receipt records an applied action and how to undo it.
@@ -184,6 +204,7 @@ export interface Receipt {
   applied: string /* RFC3339 */;
   expires: string /* RFC3339 */;
   undo?: unknown;
+  set?: SetSpec;
 }
 /**
  * Assessment is the analyst's view of an incident.

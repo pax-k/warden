@@ -227,14 +227,14 @@ func (e *Engine) reconcile(ctx context.Context) error {
 		e.active[activeKey(p.Kind, p.Target)] = p.Created.Add(pendingHold)
 	}
 	e.mu.Unlock()
-	return e.enf.Reconcile(ctx, rs)
+	return e.enf.Reconcile(ctx, e.fillFeedReceipts(ctx, rs))
 }
 
 // housekeeping runs periodic maintenance.
 func (e *Engine) housekeeping(ctx context.Context) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
-	lastPrune, lastReconcile := time.Time{}, time.Now()
+	lastPrune, lastReconcile, lastFeeds := time.Time{}, time.Now(), time.Now()
 	for {
 		select {
 		case <-ctx.Done():
@@ -268,7 +268,12 @@ func (e *Engine) housekeeping(ctx context.Context) {
 			if n, err := e.store.Prune(ctx, now.Add(-e.cfg.Pipeline.Retention)); err == nil && n > 0 {
 				e.log.Info("pruned events", "count", n)
 			}
+			e.pruneFeedSets(ctx, now)
 			lastPrune = now
+		}
+		if time.Since(lastFeeds) > 5*time.Minute {
+			e.syncFeeds(ctx)
+			lastFeeds = time.Now()
 		}
 		// Periodically re-push state in case the enforcer restarted or rules were flushed.
 		if time.Since(lastReconcile) > 15*time.Minute {

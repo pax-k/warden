@@ -5,6 +5,7 @@ import type {
   BacktestSummary,
   ConfigView,
   EventsPage,
+  FeedStatus,
   Findings,
   GeoInfo,
   Health,
@@ -115,6 +116,9 @@ export const api = {
     get<{ summary: BacktestSummary; result?: SimResult }>(`/v1/packs/${encodeURIComponent(id)}/backtest`),
   setPackMode: (id: string, verb: "promote" | "demote") =>
     request<PackInfo>("POST", `/v1/packs/${encodeURIComponent(id)}/${verb}`),
+  feeds: () => get<FeedStatus[]>("/v1/feeds"),
+  setFeedMode: (name: string, verb: "promote" | "demote") =>
+    request<FeedStatus>("POST", `/v1/feeds/${encodeURIComponent(name)}/${verb}`),
   ruleReloads: (limit = 10) => get<RuleReload[]>("/v1/rules/reloads", { limit: String(limit) }),
   reloadRules: () => request<RuleReload>("POST", "/v1/rules/reload"),
   ip: (addr: string) => get<IpSummary>(`/v1/ips/${encodeURIComponent(addr)}`),

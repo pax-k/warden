@@ -25,7 +25,7 @@ func writeJSON(w http.ResponseWriter, v any, err error) {
 	if err != nil {
 		code := http.StatusInternalServerError
 		switch {
-		case errors.Is(err, store.ErrNotFound):
+		case errors.Is(err, store.ErrNotFound), errors.Is(err, core.ErrNoFeed):
 			code = http.StatusNotFound
 		case errors.Is(err, core.ErrNotPending), errors.Is(err, core.ErrConflict):
 			code = http.StatusConflict
@@ -123,6 +123,18 @@ func eventQuery(r *http.Request, now time.Time, defSince time.Duration) (module.
 
 func registerExtra(mux *http.ServeMux, e *core.Engine) {
 	st := e.Store()
+
+	// Feed sets (ADR 0007). Promotion is an operator action; the chat agent
+	// has no tool for it.
+	mux.HandleFunc("GET /v1/feeds", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, emptyIfNil(e.Feeds()), nil)
+	})
+	for _, m := range []struct{ verb, mode string }{{"promote", core.FeedEnforce}, {"demote", core.FeedMonitor}} {
+		mux.HandleFunc("POST /v1/feeds/{name}/"+m.verb, func(w http.ResponseWriter, r *http.Request) {
+			v, err := e.SetFeedMode(r.Context(), r.PathValue("name"), m.mode)
+			writeJSON(w, v, err)
+		})
+	}
 
 	mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
 		q, err := eventQuery(r, e.Now(), 0)

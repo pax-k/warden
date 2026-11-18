@@ -322,6 +322,46 @@ config. Each local copy's metadata records a SHA-256 of its content.
 fires `intel-drop-listed`, and two failed SSH logins from any listed address
 fire `intel-listed-ssh-bruteforce` (instead of five).
 
+## Feed sets: dropping whole lists
+
+A list in `enricher.iplist` can also be dropped in the firewall before any of
+its addresses does anything on this host ([ADR 0007](adr/0007-feed-derived-blocking.md)).
+Mark it with `block_set: true`:
+
+```yaml
+- module: enricher.iplist
+  config:
+    lists:
+      - spamhaus-drop
+      - { name: feodo, block_set: true }
+```
+
+- **It starts in monitor mode.** Nothing is dropped. `warden ctl feeds` and the
+  Rules page show how many of its prefixes would be dropped and how many stored
+  events of the last 24 hours came from them.
+- **You promote it.** `warden ctl feeds promote feodo` (or the Rules page). The
+  enforcer then drops the list's addresses in `table inet warden`, sets
+  `feeds4` / `feeds6`, and every new download replaces the set in one atomic
+  step. `warden ctl feeds demote feodo` removes it. The promotion is kept for
+  the list's name and URL; a different URL starts in monitor again. The chat
+  agent and the analyst cannot promote feeds.
+- **What is never dropped.** Ranges overlapping `never_touch` and the bundled
+  warninglists (CDNs, crawlers, research scanners) are cut out first, in the
+  daemon and again in the enforcer, which refuses a set that overlaps its own
+  `never_touch`.
+- **Expiry.** A set lives three refresh intervals and is renewed on each
+  download. A list that stops updating expires; the enforcer removes it even
+  if the daemon is down.
+- **Caps** come from the enforcer's config, so a poisoned feed or a compromised
+  daemon can block at most this much:
+
+  ```yaml
+  enforcer:
+    feeds: { max_sets: 8, max_prefixes_per_set: 100000, max_prefixes: 200000 }
+  ```
+
+Global `policy.mode: dryrun` records promoted feeds as dry-run too.
+
 ## Rule packs
 
 New detection can ship as a file instead of a release. A rule pack is one
