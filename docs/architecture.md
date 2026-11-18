@@ -149,8 +149,10 @@ incidents + operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
 - **Feed sets** (`block_set`, shipped) start in monitor, check never-touch by
   prefix overlap in both processes, are swapped atomically into nftables
   interval sets, and expire with their feed.
-- **One-shot jobs** and the planned flows marked above (osquery, YARA,
-  sightings, TAXII / OpenCTI / MISP) are not built yet.
+- **Shipped in v0.3:** TAXII 2.1 / OpenCTI / MISP indicators as intel list
+  formats (`taxii`, `misp`; I5) and sightings out to MISP or STIX files
+  (`notifier.sighting`; I6). **One-shot jobs**, osquery, YARA and sightings
+  through OpenCTI's API (I6b) are not built yet.
 
 ## Deployment model and SIEM / SOAR / EDR
 
@@ -170,7 +172,9 @@ EDR  ─ findings:write ─► untrusted events ─► correlation
 Shipped (X3): the integrations listener (`internal/integrations`,
 `integrations.listen`, loopback or TLS) with scoped, hashed, rate-limited keys
 and the two write routes, and the decisions stream for proxy bouncers (X1,
-`GET /v1/decisions/stream`, CrowdSec LAPI v1 subset). Planned: exporters (X2).
+`GET /v1/decisions/stream`, CrowdSec LAPI v1 subset), and SIEM exporters (X2:
+OCSF 1.3 over `exporter.otlp`, `exporter.http` and `exporter.syslog`, at least
+once from a store outbox). Planned: opt-in raw event export (X2b).
 
 ## Planned: kernel sensor and prevention
 
@@ -229,3 +233,10 @@ browser ──HTTP (loopback, session cookie)──▶ internal/web ──▶ co
   happened live) and reports what policy would decide for each proposal. An
   approved draft is attached to the running pipeline and written to
   `data_dir/rules.d/`.
+- **Planned: proactive agent and scorer.** The [agent plan](agent-plan.md)
+  ([ADR 0010](adr/0010-proactive-agent.md), proposed) moves the analyst and
+  chat onto one `internal/agent` with code-triggered jobs that fill an
+  operator inbox, with the same authority as today. The [Jev plan](jev-plan.md)
+  adds a `module.Scorer` between evidence and the LLM: typed questions with
+  calibrated probabilities, no IPs or raw lines in its input, and no say over
+  enforcement until `warden eval` and a new ADR.

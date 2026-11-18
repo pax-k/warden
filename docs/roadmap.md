@@ -121,24 +121,33 @@ Goal: consume and contribute threat intelligence without letting a feed ban
 anything the operator has not promoted.
 
 Merged to `main` (unreleased, see [CHANGELOG](../CHANGELOG.md) and the
-[milestone brief](milestones/v0.3-threat-intel.md)): I4, I11, I12, I13
-(without `intel.vulnx` and Ubuntu data), X3, X1, keyed sources (#44) and the
-CRS corpus (#47). Still to come: X2, Sigma import, I5, I6.
+[milestone brief](milestones/v0.3-threat-intel.md)): every phase below, and
+the milestone demo (`make demo-v0.3`, PR #103). Still to come: the v0.3.0
+release. Open follow-ups split from shipped phases, still in the v0.3
+milestone: I13c (#78, optional `intel.vulnx` behind `cve_info`), X2b (#86,
+opt-in raw event export) and I6b (#98, sightings straight to OpenCTI's API;
+its mark-benign part needs P0d #4 from v0.4).
 
 - ✅ **I4** (#42, PR #75) Feed-driven set blocking: action kind `block_set` (list id, content
   hash, expiry) loaded into an nftables interval set by atomic swap;
   never-touch checked by **prefix overlap** in daemon and enforcer; size caps;
   feeds start in monitor ("would have dropped N") and the operator promotes
   them. [ADR 0007](adr/0007-feed-derived-blocking.md).
-- **I5** (#43) Indicator consumers: `enricher.taxii` (TAXII 2.1 polling),
+- ✅ **I5** (#43, PR #97) Indicator consumers: `enricher.taxii` (TAXII 2.1 polling),
   `enricher.opencti` (resumable SSE live stream; honours `valid_until`,
   decay and revocation), `enricher.misp` (feeds / events, `to_ids` IP
   attributes). Only the STIX IP-equality pattern is used. `warden intel pull-rules`
   turns Sigma/YARA indicators into a draft pack for normal review.
-- **I6** (#45) `notifier.sighting` (OpenCTI, MISP, STIX file): sightings for
+  *As shipped:* list formats `taxii` (TAXII 2.1 collections, also how OpenCTI
+  serves indicators) and `misp` (attribute restSearch) in the intel list
+  registry rather than separate enrichers; `pull-rules` converts Sigma
+  indicators.
+- ✅ **I6** (#45, PR #99) `notifier.sighting` (OpenCTI, MISP, STIX file): sightings for
   incidents, negative / false-positive sightings when the operator rejects,
   unbans or marks benign. Opt-in; sends only key, counts, times and rule ids.
-- **Sigma import** (#46): `warden rules import sigma`, an offline converter for
+  *As shipped:* MISP and STIX 2.1 files (OpenCTI's STIX import); the OpenCTI
+  API target and mark-benign sightings are I6b (#98).
+- ✅ **Sigma import** (#46, PR #88): `warden rules import sigma`, an offline converter for
   `product: linux` (sshd, auth, syslog) and `category: webserver`, with a
   field-mapping file. Output is a normal pack (tests, backtest, monitor).
 - ✅ **I11** (#64, PR #74) `enricher.cdncheck`: ProjectDiscovery cdncheck's CDN / WAF / cloud
@@ -167,11 +176,14 @@ CRS corpus (#47). Still to come: X2, Sigma import, I5, I6.
   wire-compatible with the CrowdSec bouncer API subset so existing nginx /
   Traefik / Caddy / HAProxy / Cloudflare bouncers block in the proxy. Own
   listener, loopback by default. [ADR 0008](adr/0008-deployment-model-and-integrations.md).
-- **X2** (#49) `Exporter` module kind for SIEMs: store cursor (at least once,
+- ✅ **X2** (#49, PR #87) `Exporter` module kind for SIEMs: store cursor (at least once,
   never blocks the pipeline), OCSF with an ECS mapping; `exporter.otlp`,
   `exporter.http` (Splunk HEC, Elastic bulk, Sentinel presets),
   `exporter.syslog` (RFC 5424 / CEF). Incidents, decisions, findings and bans by
   default; raw events opt-in.
+  *As shipped:* incidents, actions and audit findings as OCSF 1.3 through
+  `exporter.otlp`, `exporter.http` and `exporter.syslog`, at least once from a
+  store outbox; raw event export is X2b (#86).
 - ✅ **X3** (#50, PR #82) Scoped integration keys (`decisions:read`, `proposals:write`,
   `findings:write`), separate from the operator login token. SOAR proposals
   are attributed to `soar:<key>` and are `ask` unless a policy rule matches
@@ -179,7 +191,7 @@ CRS corpus (#47). Still to come: X2, Sigma import, I5, I6.
   served on `integrations.listen`; `decisions:read` serves X1's decisions stream.
 - ✅ Keyed reputation sources (#44, PR #80): ThreatFox, AbuseIPDB with the operator's
   own key, through `warden intel update` like the built-in lists.
-- **S1** ([SpiderFoot plan](spiderfoot-plan.md)) More lists without a key:
+- ✅ **S1** (#114, ec55260; [SpiderFoot plan](spiderfoot-plan.md)) More lists without a key:
   `cins-army`, `et-compromised`, `greensnow`; `intel.count` (independent
   providers) and the `intel-corroborated` rule; `tor-exits` as the
   `net.anon=tor` label, not a listing.
@@ -207,16 +219,16 @@ CRS corpus (#47). Still to come: X2, Sigma import, I5, I6.
   configures the agent's model provider (A1).
 - More parsers (#51): postfix (SASL auth as `service: smtp`) and generic JSON
   application logs with a field mapping.
-- **J1** (no issue yet) `scorer.jev` in shadow mode: a new `module.Scorer` kind
+- **J1** (#104) `scorer.jev` in shadow mode: a new `module.Scorer` kind
   answers five typed questions about the incident's evidence (no IP, no raw
   lines); answers go to the decision log and the web UI and change nothing.
   [Jev plan](jev-plan.md). P0c and P0d are its J0; P2 measures it (J2).
-- **A1** (no issue yet) Agent core: `internal/agent` jobs on the
+- **A1** (#105) Agent core: `internal/agent` jobs on the
   `internal/chat` tool loop, run log, inbox page and store, the analyst moved
   over as the Investigate job, a daily Briefing job, the `proactive` level,
   `warden ctl agent`. [Agent plan](agent-plan.md),
   [ADR 0010](adr/0010-proactive-agent.md) (proposed).
-- **A2** (no issue yet) Agent tools computed in code (`timeline`,
+- **A2** (#106) Agent tools computed in code (`timeline`,
   `related_keys`, `rule_stats`, `retro_hunt`, `simulate_rule`), bounded
   follow-ups, read-only audit runs, notes, `raise`, watches with TTL; the
   Compromise follow-up job.
@@ -272,17 +284,17 @@ entries and units — and tie it back to the traffic that caused it.
   executables in writable dirs, executable anonymous memory outside JITs,
   `LD_PRELOAD`) and runs YARA over those regions; findings correlate with web
   and SSH incidents; it never kills or dumps.
-- **J3** (no issue yet) Cascade: the LLM runs only when Jev is uncertain or
+- **J3** (#107) Cascade: the LLM runs only when Jev is uncertain or
   disagrees with the rules; `urgency` can bring a notification forward.
   [Jev plan](jev-plan.md).
-- **J4** (no issue yet) Disagreement as review items: possible false positive
+- **J4** (#108) Disagreement as review items: possible false positive
   of an automatic action, monitor rule ready for promotion, likely miss.
   Nothing is reverted automatically.
-- **A3** (no issue yet) Agent jobs: detection engineering (weekly rule review,
+- **A3** (#109) Agent jobs: detection engineering (weekly rule review,
   narrower and gap-filling drafts, promote/demote suggestions) and
   false-positive review (narrower drafts, never allowlists).
   [Agent plan](agent-plan.md).
-- **A4** (no issue yet) Agent jobs: posture × traffic (audit, YARA and osquery
+- **A4** (#110) Agent jobs: posture × traffic (audit, YARA and osquery
   findings linked to live probing), intel retro-hunt on KEV and feed updates,
   health triage.
 
@@ -302,10 +314,13 @@ entries and units — and tie it back to the traffic that caused it.
 - **P5** (#9) Pilot report: share reaching a model, attacks no rule caught, wrong
   actions, added latency; funnel view in the web UI. Rollout watch → learn →
   act.
-- **J5** (no issue yet) Confidence bands from the scorer in `policy.Match`,
+- **J5** (#111) Confidence bands from the scorer in `policy.Match`,
   choosing among actions a rule already proposed; part of P4 and its ADR.
   [Jev plan](jev-plan.md).
-- **A5** (no issue yet) Agent `act` level: narrow automatic actions for
+- **J6** (#112) Unknown User-Agents and paths classified into warden's closed
+  class sets, plus an injection check; cached, asynchronous, evidence only.
+  [Jev plan](jev-plan.md).
+- **A5** (#113) Agent `act` level: narrow automatic actions for
   rule-proposed targets only, after `warden eval` numbers and the same new
   ADR. [Agent plan](agent-plan.md).
 - The analyst drafts rules into the review queue (#56); the chat agent already

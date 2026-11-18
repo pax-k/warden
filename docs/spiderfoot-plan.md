@@ -1,6 +1,6 @@
 # Plan: what warden can take from SpiderFoot
 
-Status: S1 built (branch `v0.3/s1-lists`); S2–S7 proposed, no issues yet. Phases are marked S1…S7.
+Status: S1 merged for v0.3 (ec55260, #114); S2–S7 proposed, not scheduled, no issues yet. Phases are marked S1…S7.
 They build on the [integrations plan](integrations-plan.md) (I3, I4, I6, I7, I10),
 the [ProjectDiscovery plan](projectdiscovery-plan.md) (I11, I14, I15) and
 [ADR 0006](adr/0006-one-shot-jobs.md). Sources were read from

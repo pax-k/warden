@@ -1,6 +1,6 @@
 # Plan: learning from YARA, OpenCTI, osquery and friends
 
-Status: I1–I3 shipped in v0.2.0 (2026-11-18, #38–#40); I4 merged for v0.3 (#75); I5–I10 planned. Phases are marked I1…I10. They extend the
+Status: I1–I3 shipped in v0.2.0 (2026-11-18, #38–#40); I4, I5, I6 and Sigma import merged for v0.3 (#75, #97, #99, #88), with follow-up I6b (#98); I7–I10 planned. Phases are marked I1…I10. They extend the
 [rule packs plan](rule-packs-plan.md) (R…) and the
 [decision-models plan](decision-models-plan.md) (P…), and do not replace them.
 ProjectDiscovery tools (cdncheck, Nuclei, vulnx) have their own plan,

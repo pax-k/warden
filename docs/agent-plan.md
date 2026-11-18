@@ -1,6 +1,7 @@
 # Plan: a proactive agent that works an inbox
 
-Status: proposed, not scheduled. No issues yet. Phases are marked A1…A5.
+Status: planned (2026-11-18). Phases are marked A1…A5 (issues #105, #106, #109,
+#110, #113 in the milestones named in [Phases](#phases)).
 The decision is drafted as [ADR 0010](adr/0010-proactive-agent.md)
 (proposed). It builds on [ADR 0004](adr/0004-llm-advisory-only.md),
 [ADR 0005](adr/0005-web-ui-and-chat-agent.md), the
@@ -241,9 +242,9 @@ actions; approvals from chat-ops buttons; per-user accounts.
 
 | Milestone | Phases |
 |---|---|
-| v0.4 Adaptive | A1, A2 (with J0–J2) |
-| v0.5 Files and host state | A3, A4 |
-| v0.6 Autonomous agent | A5 |
+| v0.4 Adaptive | A1 #105, A2 #106 (with J0–J2) |
+| v0.5 Files and host state | A3 #109, A4 #110 |
+| v0.6 Autonomous agent | A5 #113 |
 
 ## Out of scope
 
