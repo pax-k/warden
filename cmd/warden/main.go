@@ -9,6 +9,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -22,6 +23,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -32,7 +34,9 @@ import (
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/core"
 	"github.com/pax-k/warden/internal/ctl"
+	"github.com/pax-k/warden/internal/drafts"
 	"github.com/pax-k/warden/internal/enforcer"
+	"github.com/pax-k/warden/internal/packs"
 	"github.com/pax-k/warden/internal/replay"
 	"github.com/pax-k/warden/internal/rulestest"
 	"github.com/pax-k/warden/internal/store"
@@ -63,7 +67,7 @@ func rootCmd() *cobra.Command {
 	root.PersistentFlags().StringVarP(&cfgPath, "config", "c", "/etc/warden/warden.yaml", "config file")
 	load := func() (*config.Config, error) { return config.Load(cfgPath) }
 
-	root.AddCommand(daemonCmd(load), enforcerCmd(load), replayCmd(&cfgPath), rulesCmd(load), auditCmd(load), checkCmd(load), modulesCmd(), ctlCmd(load))
+	root.AddCommand(daemonCmd(load), enforcerCmd(load), replayCmd(&cfgPath), rulesCmd(load), geoipCmd(load), auditCmd(load), checkCmd(load), modulesCmd(), ctlCmd(load))
 	return root
 }
 
@@ -134,12 +138,30 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// Rule packs: at startup each pack loads or fails on its own, so a
+			// bad pack never stops the daemon (see `warden rules list`). Later
+			// reloads (file change, SIGHUP, `warden ctl rules reload`) are all
+			// or nothing and keep the running set on any error.
+			reloader := packs.NewReloader(e, cfg.Rules.Dirs, st, log.With("component", "packs"))
+			pr := reloader.Load(ctx)
+			for _, err := range pr.Errors {
+				log.Error("rule pack not loaded", "err", err)
+			}
+			if len(pr.Errors) > 0 && cfg.Rules.OnError == "fail" {
+				return fmt.Errorf("rules.on_error is fail and %d rule pack(s) failed to load: %w", len(pr.Errors), errors.Join(pr.Errors...))
+			}
+			log.Info("rule packs loaded", "detectors", len(pr.Detectors))
+			go func() {
+				if err := reloader.Watch(ctx); err != nil {
+					log.Error("rule pack watcher stopped; reload with SIGHUP or `warden ctl rules reload`", "err", err)
+				}
+			}()
 
 			ln, err := enforcer.Listen(cfg.CtlSocket, cfg.Enforcer.SocketGroup)
 			if err != nil {
 				return fmt.Errorf("ctl socket: %w", err)
 			}
-			api := apiHandler(ctx, cfg, e, log, filepath.Join(cfg.DataDir, "rules.d"))
+			api := apiHandler(ctx, cfg, e, log, filepath.Join(cfg.DataDir, "rules.d"), reloader.Register(st))
 			ctlSrv := &http.Server{Handler: api, ReadHeaderTimeout: 10 * time.Second}
 			go func() { _ = ctlSrv.Serve(ln) }()
 			defer ctlSrv.Close()
@@ -177,9 +199,10 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 					nc, err := load()
 					if err != nil {
 						log.Error("reload failed; keeping current policy", "err", err)
-						continue
+					} else {
+						e.ReloadPolicy(nc.Policy)
 					}
-					e.ReloadPolicy(nc.Policy)
+					_, _ = reloader.Reload(ctx, packs.TriggerSignal) // logs its own errors
 				}
 			}()
 
@@ -299,8 +322,81 @@ TAG selects a parser (sshd, nginx); without it every parser is tried.`,
 	return cmd
 }
 
+// backtestPack sends a pack file to the daemon, which replays its stored
+// events through it, and prints what the pack would have done.
+func backtestPack(cmd *cobra.Command, cfg *config.Config, file, since string) error {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	var out struct {
+		Pack   core.PackInfo `json:"pack"`
+		Result drafts.Result `json:"result"`
+	}
+	c := ctl.NewClient(cfg.CtlSocket)
+	if err := c.DoBody(cmd.Context(), "POST", "/v1/packs/backtest", url.Values{"since": {since}}, bytes.NewReader(b), &out); err != nil {
+		return err
+	}
+	r := out.Result
+	w := cmd.OutOrStdout()
+	fmt.Fprintf(w, "pack %s v%d (%s), %d rules; replayed %d events from %s to %s", out.Pack.ID, out.Pack.Version, out.Pack.Mode,
+		len(out.Pack.Rules), r.Events, r.Since.Local().Format("2006-01-02 15:04"), r.Until.Local().Format("2006-01-02 15:04"))
+	if r.Truncated {
+		fmt.Fprint(w, " (stopped early: event or time limit)")
+	}
+	fmt.Fprintf(w, "\nfired %d times for %d sources; if enforcing it would have blocked %d, asked about %d, refused %d\n",
+		r.Fires, r.Keys, r.WouldBlock, r.WouldAsk, r.WouldDeny)
+	if r.WouldDeny > 0 {
+		fmt.Fprintln(w, "  refusals usually mean never_touch addresses matched: the pack may be too broad")
+	}
+	for _, k := range r.TopKeys {
+		fmt.Fprintf(w, "  %-30s %d\n", k.Key, k.Fires)
+	}
+	return nil
+}
+
+// rulesCtl is `warden ctl rules reload|reloads`.
+func rulesCtl(client func() (*ctl.Client, error), printJSON func(*cobra.Command, any) error) *cobra.Command {
+	reload := &cobra.Command{
+		Use:   "reload",
+		Short: "Reload rule packs now (all or nothing: on any error the running set is kept)",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := client()
+			if err != nil {
+				return err
+			}
+			var rec map[string]any
+			err = c.Do(cmd.Context(), "POST", "/v1/rules/reload", nil, &rec)
+			if rec != nil {
+				_ = printJSON(cmd, rec)
+			}
+			return err
+		},
+	}
+	var limit int
+	reloads := &cobra.Command{
+		Use:   "reloads",
+		Short: "Show recent rule-pack loads and reloads",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := client()
+			if err != nil {
+				return err
+			}
+			var v any
+			if err := c.Do(cmd.Context(), "GET", "/v1/rules/reloads", url.Values{"limit": {strconv.Itoa(limit)}}, &v); err != nil {
+				return err
+			}
+			return printJSON(cmd, v)
+		},
+	}
+	reloads.Flags().IntVar(&limit, "limit", 10, "how many")
+	c := &cobra.Command{Use: "rules", Short: "Rule packs on a running daemon"}
+	c.AddCommand(reload, reloads)
+	return c
+}
+
 func rulesCmd(load func() (*config.Config, error)) *cobra.Command {
-	var tag string
+	var tag, packFile, since string
 	var repeat int
 	test := &cobra.Command{
 		Use:   "test [LINE...]",
@@ -314,6 +410,9 @@ line several times, e.g. to see a "5 failures in 10m" rule fire.`,
 			cfg, err := load()
 			if err != nil {
 				return err
+			}
+			if packFile != "" {
+				return backtestPack(cmd, cfg, packFile, since)
 			}
 			lines := args
 			if len(lines) == 0 {
@@ -336,8 +435,21 @@ line several times, e.g. to see a "5 failures in 10m" rule fire.`,
 	}
 	test.Flags().StringVar(&tag, "tag", "", "parser tag (sshd, nginx); empty tries every parser")
 	test.Flags().IntVar(&repeat, "repeat", 1, "feed each line N times")
+	test.Flags().StringVar(&packFile, "pack", "", "backtest this rule pack file against the running daemon's stored events instead")
+	test.Flags().StringVar(&since, "since", "7d", "with --pack: how far back to replay (e.g. 7d, 36h)")
 	rules := &cobra.Command{Use: "rules", Short: "Work with detection rules"}
-	rules.AddCommand(test)
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "List rule packs and rules: version, mode, source file, and why a pack did not load",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := load()
+			if err != nil {
+				return err
+			}
+			return rulestest.List(cmd.Context(), cfg, cmd.OutOrStdout())
+		},
+	}
+	rules.AddCommand(test, list)
 	return rules
 }
 
@@ -489,6 +601,8 @@ func ctlCmd(load func() (*config.Config, error)) *cobra.Command {
 		simple("unban IP", "Remove all active bans for an IP", "DELETE", "/v1/bans/{}", nil, anyOut),
 		simple("audit", "Run an audit now (via the daemon) and show the result", "POST", "/v1/audit", nil, anyOut),
 		simple("findings", "Show the latest audit findings", "GET", "/v1/findings", nil, anyOut),
+		simple("health", "Show the health of each component (enforcer, events, analyst, rules)", "GET", "/v1/health", nil, anyOut),
+		rulesCtl(client, printJSON),
 	)
 	return cmd
 }

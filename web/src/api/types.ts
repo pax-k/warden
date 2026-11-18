@@ -10,7 +10,17 @@ import type { AuditSummary, Rate, WatchStatus } from "./gen/core";
 import type { Action, Event, Finding, Incident, Receipt, Severity } from "./gen/model";
 import type { ActionRow, Bucket, SourceStat } from "./gen/store";
 
-export type { AuditResult, AuditSummary, Rate, RuleStatus, Status } from "./gen/core";
+export type {
+  AuditResult,
+  AuditSummary,
+  BacktestSummary,
+  Health,
+  HealthItem,
+  PackInfo,
+  Rate,
+  RuleStatus,
+  Status,
+} from "./gen/core";
 export type { Outcome as SimOutcome, Result as SimResult } from "./gen/drafts";
 export type {
   Action,
@@ -24,7 +34,15 @@ export type {
   Signal,
   Verdict,
 } from "./gen/model";
-export type { ActionRow, Bucket, Conversation, RuleDraft, SourceStat, WatchQuery } from "./gen/store";
+export type {
+  ActionRow,
+  Bucket,
+  Conversation,
+  RuleDraft,
+  RuleReload,
+  SourceStat,
+  WatchQuery,
+} from "./gen/store";
 
 export type ActionStatus = Action["status"];
 export type IncidentState = Incident["state"];
@@ -68,6 +86,9 @@ export interface GeoInfo {
   city?: string;
   lat?: number;
   lon?: number;
+  /** Autonomous system number and its owner, when an ASN database is loaded. */
+  asn?: number;
+  org?: string;
 }
 
 export interface IpSummary {
@@ -125,4 +146,4 @@ export type Update =
   | { type: "action"; time: string; data: Action }
   | { type: "rate"; time: string; data: Rate }
   | { type: "audit"; time: string; data: AuditSummary }
-  | { type: "bans_changed" | "rules" | "lagged" | "watch"; time: string; data?: unknown };
+  | { type: "bans_changed" | "rules" | "lagged" | "watch" | "health"; time: string; data?: unknown };

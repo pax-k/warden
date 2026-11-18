@@ -168,6 +168,19 @@ export type Source =
 export type Parser = 
     Module;
 /**
+ * Enricher adds facts to events between parsing and detection (e.g.
+ * geo.country). It runs on the hot path: Enrich must be fast and must not do
+ * I/O. It may add or set Fields entries but must not change other fields.
+ */
+export type Enricher = 
+    Module;
+/**
+ * Runner is implemented by modules with background work, such as reloading
+ * a data file. The engine calls Run once after provisioning, in its own
+ * goroutine, and cancels ctx on shutdown.
+ */
+export type Runner = any;
+/**
  * Detector observes events and emits signals. Observe is called from a single
  * goroutine, so detectors may keep unsynchronized state, but must be fast.
  */
@@ -230,6 +243,18 @@ export interface RuleInfo {
    * YAML is the rule definition, when the detector has one.
    */
   yaml?: string;
+  /**
+   * Pack, PackVersion and Source identify the rule pack the rule comes from
+   * (empty for rules from detector config, rule_files or approved drafts).
+   */
+  pack?: string;
+  pack_version?: number /* int */;
+  source?: string;
+  /**
+   * Mode is "monitor" (decides but never executes) or "enforce"; empty
+   * means enforce.
+   */
+  mode?: string;
 }
 /**
  * RuleLister is optionally implemented by detectors that can describe their rules.

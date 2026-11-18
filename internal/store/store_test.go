@@ -44,6 +44,18 @@ func TestStoreRoundTrip(t *testing.T) {
 	if err := s.SaveAction(ctx, a, "rule 0", r); err != nil {
 		t.Fatal(err)
 	}
+	// A later save with a new decision replaces it (approve, retry outcome…).
+	a2 := a
+	a2.Status = model.ActionApplied
+	if err := s.SaveAction(ctx, a2, "rule 0; approved by operator", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, rec, _ := s.GetAction(ctx, a.ID); rec == nil {
+		t.Fatal("receipt lost on update")
+	}
+	if rows, _ := s.ListActions(ctx, "", 10); rows[0].Decision != "rule 0; approved by operator" {
+		t.Fatalf("decision not updated: %q", rows[0].Decision)
+	}
 	if rs, _ := s.ActiveReceipts(ctx, now); len(rs) != 1 {
 		t.Fatalf("want 1 active receipt, got %d", len(rs))
 	}
@@ -72,5 +84,20 @@ func TestStoreRoundTrip(t *testing.T) {
 	}
 	if v, ok, _ := s.GetState(ctx, "k"); !ok || v != "v" {
 		t.Fatal("state round trip")
+	}
+}
+
+func TestFlushAfterCloseReturns(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "w.db"), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	done := make(chan struct{})
+	go func() { s.Flush(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Flush blocked after Close")
 	}
 }

@@ -26,7 +26,7 @@ packages:
 
   - path: github.com/pax-k/warden/internal/store
     output_path: web/src/api/gen/store.ts
-    include_files: [store.go, store_web.go, store_chat.go, store_drafts.go, store_watches.go]
+    include_files: [store.go, store_web.go, store_chat.go, store_drafts.go, store_watches.go, store_rules.go]
     frontmatter: |
       import type { Result as SimResult } from "./drafts";
       import type { Action, Receipt, Severity } from "./model";
@@ -38,7 +38,7 @@ packages:
 
   - path: github.com/pax-k/warden/internal/core
     output_path: web/src/api/gen/core.ts
-    include_files: [bus.go, status.go, watch.go, audit.go]
+    include_files: [bus.go, status.go, watch.go, audit.go, packs.go, health.go]
     frontmatter: |
       import type { Finding } from "./model";
       import type { RuleInfo } from "./module";

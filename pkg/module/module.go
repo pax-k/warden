@@ -60,6 +60,21 @@ type Parser interface {
 	Parse(r *model.RawRecord) ([]model.Event, error)
 }
 
+// Enricher adds facts to events between parsing and detection (e.g.
+// geo.country). It runs on the hot path: Enrich must be fast and must not do
+// I/O. It may add or set Fields entries but must not change other fields.
+type Enricher interface {
+	Module
+	Enrich(e *model.Event)
+}
+
+// Runner is implemented by modules with background work, such as reloading
+// a data file. The engine calls Run once after provisioning, in its own
+// goroutine, and cancels ctx on shutdown.
+type Runner interface {
+	Run(ctx context.Context) error
+}
+
 // Detector observes events and emits signals. Observe is called from a single
 // goroutine, so detectors may keep unsynchronized state, but must be fast.
 type Detector interface {
@@ -85,6 +100,11 @@ type Toolbox interface {
 	ActiveBans(ctx context.Context) ([]model.Receipt, error)
 	PastIncidents(ctx context.Context, key string, limit int) ([]model.Incident, error)
 	HostFacts(ctx context.Context) (map[string]string, error)
+	// Evidence returns warden's own, code-computed facts about the incident
+	// (counts, success after failures, path and User-Agent classes, network
+	// owner, ban state) as indented JSON. Models should judge these facts
+	// rather than recount raw log lines.
+	Evidence(ctx context.Context, inc *model.Incident) (string, error)
 }
 
 // EventQuery filters stored events.
@@ -117,6 +137,14 @@ type RuleInfo struct {
 	Proposes model.ActionKind `json:"proposes,omitempty"`
 	// YAML is the rule definition, when the detector has one.
 	YAML string `json:"yaml,omitempty"`
+	// Pack, PackVersion and Source identify the rule pack the rule comes from
+	// (empty for rules from detector config, rule_files or approved drafts).
+	Pack        string `json:"pack,omitempty"`
+	PackVersion int    `json:"pack_version,omitempty"`
+	Source      string `json:"source,omitempty"`
+	// Mode is "monitor" (decides but never executes) or "enforce"; empty
+	// means enforce.
+	Mode string `json:"mode,omitempty"`
 }
 
 // RuleLister is optionally implemented by detectors that can describe their rules.

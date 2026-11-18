@@ -95,6 +95,21 @@ export interface RuleDraft {
 }
 
 //////////
+// source: store_rules.go
+
+/**
+ * RuleReload records one load or reload of the rule packs.
+ */
+export interface RuleReload {
+  id: string;
+  time: string /* RFC3339 */;
+  trigger: string; // startup, file change, SIGHUP, api, expiry
+  ok: boolean; // false: the previous rule set was kept
+  error?: string;
+  packs: unknown; // the packs seen, with version, hash and any error
+}
+
+//////////
 // source: store_watches.go
 
 /**

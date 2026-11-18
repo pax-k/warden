@@ -118,6 +118,7 @@ export interface Decision {
  */
 export type ActionStatus = string;
 export const ActionPending: ActionStatus = "pending"; // waiting for approval
+export const ActionQueued: ActionStatus = "queued"; // enforcer unreachable; retried until it answers or the queue times out
 export const ActionApplied: ActionStatus = "applied";
 export const ActionDryRun: ActionStatus = "dryrun";
 export const ActionDenied: ActionStatus = "denied";
@@ -160,6 +161,11 @@ export interface Assessment {
   confidence: number /* float64 */;
   summary: string;
   proposals?: Proposal[];
+  /**
+   * EvidenceHash identifies the evidence the assessment was made on; the
+   * analyst skips an incident whose evidence has not changed since.
+   */
+  evidence_hash?: string;
 }
 /**
  * Finding is one audit result.

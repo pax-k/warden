@@ -55,6 +55,10 @@ export const UpdateRules = "rules"; // Data: nil (rule set or drafts changed)
 /**
  * Update types published on the bus.
  */
+export const UpdateHealth = "health"; // Data: Health (a component's state changed)
+/**
+ * Update types published on the bus.
+ */
 export const UpdateLagged = "lagged"; // Data: nil (subscriber missed updates; re-fetch)
 /**
  * Update is one live notification for UI subscribers.
@@ -86,6 +90,97 @@ export interface Rate {
  * falls behind loses updates and is told so with a single UpdateLagged.
  */
 export interface Bus {
+}
+
+//////////
+// source: health.go
+
+/**
+ * Health statuses, from good to bad.
+ */
+export const HealthOK = "ok";
+/**
+ * Health statuses, from good to bad.
+ */
+export const HealthOff = "off"; // not configured
+/**
+ * Health statuses, from good to bad.
+ */
+export const HealthWarn = "warn";
+/**
+ * Health statuses, from good to bad.
+ */
+export const HealthFail = "fail";
+/**
+ * HealthItem is one component's state.
+ */
+export interface HealthItem {
+  component: string;
+  status: string;
+  reason?: string;
+  since?: string /* RFC3339 */;
+}
+/**
+ * Health is the daemon's overall state: the worst component wins.
+ */
+export interface Health {
+  status: string;
+  time: string /* RFC3339 */;
+  items: HealthItem[];
+}
+
+//////////
+// source: packs.go
+
+/**
+ * PackInfo describes one rule pack as loaded (or not) for status and UI.
+ */
+export interface PackInfo {
+  id: string;
+  version: number /* int */;
+  description?: string;
+  references?: string[];
+  mode: string; // effective mode: monitor | enforce
+  /**
+   * DeclaredMode is the mode written in the pack; Promoted is set when the
+   * operator changed it for this version (promote / demote).
+   */
+  declared_mode?: string;
+  promoted?: boolean;
+  backtest?: BacktestSummary;
+  source: string; // file path, or builtin:<name>
+  hash?: string; // sha256 of the file
+  builtin?: boolean; // shipped inside the binary
+  used_by?: string; // module that reads a built-in data pack
+  rules?: string[]; // rule ids
+  expires?: string; // YYYY-MM-DD
+  inactive?: string; // why it is not loaded (e.g. expired)
+  error?: string; // why it failed validation
+}
+/**
+ * BacktestSummary is what a pack would have done over recent stored events,
+ * as if it had been enforcing (full result: GET /v1/packs/{id}/backtest).
+ */
+export interface BacktestSummary {
+  at: string /* RFC3339 */;
+  since: string /* RFC3339 */;
+  until: string /* RFC3339 */;
+  hash: string; // pack file hash it was run for
+  events_scanned: number /* int */;
+  truncated?: boolean;
+  fires: number /* int */;
+  distinct_keys: number /* int */;
+  would_block: number /* int */;
+  would_ask: number /* int */;
+  would_deny: number /* int */; // refused, e.g. never_touch: a sign the pack is too broad
+  error?: string;
+}
+/**
+ * PackDetector is a compiled detector from a rule pack.
+ */
+export interface PackDetector {
+  Name: string;
+  Detector: any /* module.Detector */;
 }
 
 //////////

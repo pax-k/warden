@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pax-k/warden/modules/parser/uaclass"
 	"github.com/pax-k/warden/pkg/clock"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
@@ -50,10 +51,17 @@ var reCombined = regexp.MustCompile(`^(\S+) \S+ (\S+) \[([^\]]+)\] "((?:[^"\\]|\
 const timeLocal = "02/Jan/2006:15:04:05 -0700"
 
 func (p *Parser) Parse(r *model.RawRecord) ([]model.Event, error) {
-	m := reCombined.FindStringSubmatch(r.Line)
-	if m == nil {
+	idx := reCombined.FindStringSubmatchIndex(r.Line)
+	if idx == nil {
 		return nil, nil
 	}
+	m := make([]string, len(idx)/2)
+	for i := range m {
+		if idx[2*i] >= 0 {
+			m[i] = r.Line[idx[2*i]:idx[2*i+1]]
+		}
+	}
+	hasUA := idx[2*8] >= 0 // combined format; plain common log format has no UA
 	addr, err := netip.ParseAddr(m[1])
 	if err != nil {
 		return nil, nil
@@ -72,6 +80,9 @@ func (p *Parser) Parse(r *model.RawRecord) ([]model.Event, error) {
 	}
 	if m[2] != "-" {
 		ev.User = m[2]
+	}
+	if hasUA {
+		ev.Fields["ua_class"] = uaclass.Classify(m[8])
 	}
 	req := m[4]
 	if parts := strings.SplitN(req, " ", 3); len(parts) == 3 {

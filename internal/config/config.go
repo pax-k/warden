@@ -47,6 +47,20 @@ type Enforcer struct {
 	Actuators   []ModuleSpec `yaml:"actuators"`
 	// Embedded runs the enforcer inside the daemon process (development only).
 	Embedded bool `yaml:"embedded"`
+	// OnUnreachable is what happens to automatic actions when the enforcer
+	// can't be reached: "queue" (default) retries them until it answers or
+	// QueueTimeout passes; "drop" fails them at once. Both alert.
+	OnUnreachable string        `yaml:"on_unreachable"`
+	QueueSize     int           `yaml:"queue_size"`
+	QueueTimeout  time.Duration `yaml:"queue_timeout"`
+}
+
+// Store configures event storage alarms.
+type Store struct {
+	// DropAlert raises an alert when at least this many events were dropped
+	// (store or source queues full) within DropWindow. 0 disables.
+	DropAlert  int           `yaml:"drop_alert"`
+	DropWindow time.Duration `yaml:"drop_window"`
 }
 
 type Pipeline struct {
@@ -109,6 +123,17 @@ type Web struct {
 	GeoIPDB string `yaml:"geoip_db"`
 }
 
+// Rules configures rule packs.
+type Rules struct {
+	// Dirs hold the operator's rule packs (*.yaml), e.g. /etc/warden/rules.d.
+	// Packs here may declare mode: enforce; otherwise they start in monitor.
+	Dirs []string `yaml:"dirs"`
+	// OnError is what a pack that fails to load does at startup: "keep"
+	// (default: log, alert, load the others) or "fail" (refuse to start).
+	// Reloads always keep the running set on error.
+	OnError string `yaml:"on_error"`
+}
+
 // Config is the whole file.
 type Config struct {
 	Host        string        `yaml:"host"`
@@ -118,7 +143,10 @@ type Config struct {
 	Pipeline    Pipeline      `yaml:"pipeline"`
 	Sources     []ModuleSpec  `yaml:"sources"`
 	Parsers     []ModuleSpec  `yaml:"parsers"`
+	Enrichers   []ModuleSpec  `yaml:"enrichers"`
 	Detectors   []ModuleSpec  `yaml:"detectors"`
+	Rules       Rules         `yaml:"rules"`
+	Store       Store         `yaml:"store"`
 	Correlation Correlation   `yaml:"correlation"`
 	Policy      policy.Config `yaml:"policy"`
 	Enforcer    Enforcer      `yaml:"enforcer"`
@@ -148,6 +176,7 @@ func Parse(b []byte) (*Config, error) {
 	c := &Config{
 		Analyst:   Analyst{MinSeverity: model.SevHigh},
 		Reporting: Reporting{AlertMinSeverity: model.SevHigh},
+		Store:     Store{DropAlert: 100},
 	}
 	if err := yaml.Unmarshal(b, c); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
@@ -183,6 +212,21 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Enforcer.Socket == "" {
 		c.Enforcer.Socket = "/run/warden/enforcer.sock"
+	}
+	if c.Enforcer.OnUnreachable == "" {
+		c.Enforcer.OnUnreachable = "queue"
+	}
+	if c.Enforcer.QueueSize == 0 {
+		c.Enforcer.QueueSize = 100
+	}
+	if c.Enforcer.QueueTimeout == 0 {
+		c.Enforcer.QueueTimeout = 15 * time.Minute
+	}
+	if c.Rules.OnError == "" {
+		c.Rules.OnError = "keep"
+	}
+	if c.Store.DropWindow == 0 {
+		c.Store.DropWindow = 5 * time.Minute
 	}
 	if c.Analyst.MaxConcurrent == 0 {
 		c.Analyst.MaxConcurrent = 2
@@ -236,6 +280,7 @@ func (c *Config) Validate() error {
 	}
 	check("sources", c.Sources)
 	check("parsers", c.Parsers)
+	check("enrichers", c.Enrichers)
 	check("detectors", c.Detectors)
 	check("enforcer.actuators", c.Enforcer.Actuators)
 	check("auditors", c.Auditors)
@@ -245,6 +290,12 @@ func (c *Config) Validate() error {
 	}
 	if c.Chat.Enabled {
 		check("chat", []ModuleSpec{c.Chat.ModuleSpec})
+	}
+	if c.Enforcer.OnUnreachable != "queue" && c.Enforcer.OnUnreachable != "drop" {
+		errs = append(errs, errors.New("enforcer.on_unreachable: must be queue or drop"))
+	}
+	if c.Rules.OnError != "keep" && c.Rules.OnError != "fail" {
+		errs = append(errs, errors.New("rules.on_error: must be keep or fail"))
 	}
 	if len(c.Enforcer.Actuators) == 0 {
 		errs = append(errs, errors.New("enforcer.actuators: at least one actuator is required (use actuator.dryrun)"))

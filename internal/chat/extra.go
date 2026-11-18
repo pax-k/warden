@@ -29,13 +29,14 @@ func (s *Service) SetWatches(w WatchCreator) { s.watches = w }
 const ruleFormat = `A rule is YAML with these fields:
   id: lowercase-with-dashes, unique
   description: one sentence
-  match: {field: glob, ...}      # all must match; fields: kind, src_ip, user, source, plus parser fields such as status, path, method, ua (see raw events)
+  match: {field: glob, ...}      # all must match; globs: * matches anything (also /), ? one char; "a|b" matches either; fields: kind, src_ip, user, source, plus parser fields such as status, path, method, ua, ua_class (scanner|tool|bot|browser|empty|other), service, and when GeoIP is on geo.country, geo.asn, geo.org, geo.hosting ("true") (see raw events)
   group_by: src_ip               # count per value of this field
   distinct: user                 # optional: count distinct values of this field instead of events
   count: 10                      # fire when the count reaches this within the window
   window: 5m
   severity: low | medium | high | critical
-  propose: {kind: block_ip, ttl: 1h}   # optional; omit to alert only. ttl 0 lets policy escalation choose.`
+  propose: {kind: block_ip, ttl: 1h}   # optional; omit to alert only. ttl 0 lets policy escalation choose.
+  then: {match: {field: glob}}   # optional: sequence rule. Fires only when an event matching then.match arrives for a key that already has count matching events within the window (e.g. kind: auth.ok after auth.fail). The then event is not counted.`
 
 // extraTools are the rule-draft and watch tools. Like propose_block they only
 // create records for the operator; they never change what warden does.

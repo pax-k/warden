@@ -31,8 +31,10 @@ export function Ip({ addr }: { addr: string }) {
   const unban = useUnban();
   const now = useNow();
   const ask = useAsk();
-  const geo = useGeo([addr]).data?.results[addr];
+  const geoQ = useGeo([addr]).data;
+  const geo = geoQ?.results[addr];
   const place = geo ? [geo.city, geo.country_name ?? geo.country].filter(Boolean).join(", ") : "";
+  const network = geo?.asn ? `AS${geo.asn}${geo.org ? ` ${geo.org}` : ""}` : "";
   const d = q.data;
   if (q.error) return <ErrorNote error={q.error} />;
   if (!d) return <Spinner />;
@@ -44,6 +46,11 @@ export function Ip({ addr }: { addr: string }) {
           <span className="flex items-baseline gap-2">
             <span className="mono">{d.addr}</span>
             {place && <span className="text-[13px] font-normal text-muted-foreground">{place}</span>}
+            {network && (
+              <span className="text-[13px] font-normal text-muted-foreground" title={geoQ?.attribution}>
+                {network}
+              </span>
+            )}
           </span>
         }
         sub={

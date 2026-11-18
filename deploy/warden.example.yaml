@@ -30,6 +30,25 @@ parsers:
   - module: parser.sshd
   - module: parser.nginx
 
+# --- Rule packs: detection shipped as files (see packs/examples/). ---
+rules:
+  dirs: [/etc/warden/rules.d]   # each *.yaml pack loads or fails on its own; new packs start in monitor mode
+  on_error: keep                # keep (load the other packs) | fail (refuse to start) when a pack fails at startup
+
+store:
+  drop_alert: 100               # alert when this many events are dropped within drop_window (0: off)
+  drop_window: 5m
+
+# --- Enrichers: add facts to events between parsing and detection. ---
+enrichers:
+  # Country, network owner (ASN) and a hosting-provider flag for public source
+  # addresses (geo.country, geo.asn, geo.org, geo.hosting, geo.provider).
+  # Run `warden geoip update` once (and monthly: deploy/systemd/warden-geoip.timer);
+  # it starts without the files and picks them up when they appear.
+  # IP geolocation by DB-IP (https://db-ip.com), CC BY 4.0.
+  - module: enricher.geoip
+    # config: { dir: /var/lib/warden/geoip }
+
 detectors:
   - module: detector.threshold
     config:
@@ -67,6 +86,9 @@ enforcer:
   socket_group: warden         # daemon user's group; socket is 0660
   allowed_uids: []             # optionally restrict by peer uid (SO_PEERCRED) in addition to the group
   embedded: false              # true runs it in-process (development only)
+  on_unreachable: queue        # queue (retry automatic actions until queue_timeout) | drop
+  queue_size: 100
+  queue_timeout: 15m
   actuators:
     - module: actuator.nftables   # use actuator.dryrun on non-Linux / for testing
 
@@ -118,7 +140,7 @@ web:
   token_env: WARDEN_WEB_TOKEN  # login token, at least 16 characters; set it in warden.env
   # allow_remote: false        # true only behind a TLS-terminating reverse proxy
   # hosts: [warden.example.com]  # extra Host header values to accept (the proxy's name)
-  # geoip_db: /var/lib/warden/GeoLite2-City.mmdb  # optional: countries, and a map with a City-level database
+  # geoip_db: /var/lib/warden/GeoLite2-City.mmdb  # optional: a City-level database enables the map; default: the enricher.geoip files
 
 # --- Chat agent in the dashboard (optional, off by default). It reads warden's
 # state and can propose blocks, draft rules and create watches; every proposal

@@ -3,17 +3,22 @@ package rulestest
 import (
 	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/pax-k/warden/internal/config"
+	"github.com/pax-k/warden/internal/geo/geotest"
 	"github.com/pax-k/warden/pkg/model"
 
 	_ "github.com/pax-k/warden/modules/actuator/dryrun"
 	_ "github.com/pax-k/warden/modules/detector/pathprobe"
 	_ "github.com/pax-k/warden/modules/detector/threshold"
+	_ "github.com/pax-k/warden/modules/enricher/geoip"
 	_ "github.com/pax-k/warden/modules/parser/nginx"
 	_ "github.com/pax-k/warden/modules/parser/sshd"
 )
@@ -79,5 +84,48 @@ func TestTagRouting(t *testing.T) {
 	res, _ = Run(context.Background(), cfg, []string{line}, Options{Tag: "sshd"})
 	if len(res[0].Events) != 0 {
 		t.Fatal("sshd tag should not parse an nginx line")
+	}
+}
+
+func TestScannerUAFiresOnFirstRequest(t *testing.T) {
+	cfg := loadCfg(t)
+	line := `203.0.113.66 - - [18/Nov/2026:10:05:01 +0000] "GET /index.php?id=1%27 HTTP/1.1" 200 512 "-" "sqlmap/1.7.11#stable (https://sqlmap.org)"`
+	res, err := Run(context.Background(), cfg, []string{line}, Options{Tag: "nginx"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := res[0]
+	if r.Events[0].Fields["ua_class"] != "scanner" || len(r.Fired) != 1 || r.Fired[0].Signal.RuleID != "http-scanner-ua" ||
+		r.Fired[0].AtRepeat != 1 || r.Fired[0].Decisions[0].Verdict != model.VerdictAuto {
+		t.Fatalf("want http-scanner-ua to fire on the first request with an auto block, got %+v", r)
+	}
+}
+
+// GeoIP enrichment runs between parse and detect, so rules can match geo.*.
+func TestGeoRuleThroughPipeline(t *testing.T) {
+	cfg := loadCfg(t)
+	dir := t.TempDir()
+	c, _ := os.Create(filepath.Join(dir, "dbip-country-lite.mmdb"))
+	_ = geotest.Write(c, "DBIP-Country-Lite", []geotest.Entry{{CIDR: "198.51.100.0/24", Country: "RU"}, {CIDR: "203.0.113.0/24", Country: "DE"}})
+	c.Close()
+	var n yaml.Node
+	_ = yaml.Unmarshal([]byte("dir: "+dir), &n)
+	cfg.Enrichers = []config.ModuleSpec{{Module: "enricher.geoip", Config: *n.Content[0]}}
+	var rn yaml.Node
+	_ = yaml.Unmarshal([]byte(`rules: [{id: geo-ssh, match: {kind: auth.fail, geo.country: "CN|RU"}, group_by: src_ip, count: 1, window: 1m, severity: medium}]`), &rn)
+	cfg.Detectors = append(cfg.Detectors, config.ModuleSpec{Name: "geo", Module: "detector.threshold", Config: *rn.Content[0]})
+
+	res, err := Run(context.Background(), cfg, []string{
+		"Nov 18 10:00:01 web1 sshd[1]: Failed password for root from 198.51.100.23 port 4 ssh2",
+		"Nov 18 10:00:02 web1 sshd[1]: Failed password for root from 203.0.113.23 port 4 ssh2",
+	}, Options{Now: time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res[0].Events[0].Fields["geo.country"] != "RU" || len(res[0].Fired) != 1 || res[0].Fired[0].Signal.RuleID != "geo-ssh" {
+		t.Fatalf("RU source: %+v", res[0])
+	}
+	if res[1].Events[0].Fields["geo.country"] != "DE" || len(res[1].Fired) != 0 {
+		t.Fatalf("DE source must not fire: %+v", res[1])
 	}
 }

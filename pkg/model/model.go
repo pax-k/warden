@@ -135,6 +135,7 @@ type ActionStatus string
 
 const (
 	ActionPending  ActionStatus = "pending" // waiting for approval
+	ActionQueued   ActionStatus = "queued"  // enforcer unreachable; retried until it answers or the queue times out
 	ActionApplied  ActionStatus = "applied"
 	ActionDryRun   ActionStatus = "dryrun"
 	ActionDenied   ActionStatus = "denied"
@@ -175,6 +176,9 @@ type Assessment struct {
 	Confidence float64    `json:"confidence"`
 	Summary    string     `json:"summary"`
 	Proposals  []Proposal `json:"proposals,omitempty"`
+	// EvidenceHash identifies the evidence the assessment was made on; the
+	// analyst skips an incident whose evidence has not changed since.
+	EvidenceHash string `json:"evidence_hash,omitempty"`
 }
 
 // Finding is one audit result.

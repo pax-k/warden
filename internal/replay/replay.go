@@ -4,6 +4,7 @@ package replay
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/core"
 	"github.com/pax-k/warden/internal/enforcer"
+	"github.com/pax-k/warden/internal/packs"
 	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/modules/actuator/dryrun"
 	"github.com/pax-k/warden/modules/source/replay"
@@ -96,6 +98,9 @@ func Run(ctx context.Context, cfg *config.Config, inputs []Input, opt Options) (
 	e, err := core.New(ctx, cfg, core.Options{Log: log, Store: st, Enforcer: enf, Replay: true, Sources: srcs, DisableNotifiers: true, ReplayStart: opt.Now})
 	if err != nil {
 		return nil, err
+	}
+	if pr := packs.Apply(e, cfg.Rules.Dirs, time.Now()); len(pr.Errors) > 0 {
+		return nil, errors.Join(pr.Errors...)
 	}
 	clk.e.Store(e)
 	if err := e.Run(ctx); err != nil {

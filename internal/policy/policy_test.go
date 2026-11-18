@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -85,5 +86,24 @@ func TestChatProposalsNeverAuto(t *testing.T) {
 		if d := c.Decide(p, State{}); d.Verdict != want {
 			t.Errorf("by=%s: verdict %s, want %s (%s)", by, d.Verdict, want, d.Reason)
 		}
+	}
+}
+
+func TestMonitorMode(t *testing.T) {
+	c := cfg(t, ModeEnforce)
+	p := model.Proposal{Kind: model.ActBlockIP, Target: "198.51.100.1", By: "rule:new-pack-rule"}
+	d := c.Decide(p, State{Monitor: true})
+	if d.Verdict != model.VerdictDryRun || !strings.Contains(d.Reason, "monitor") {
+		t.Fatalf("monitor rule must dry-run: %+v", d)
+	}
+	// A monitor rule whose verdict would be "ask" must not create approvals either.
+	p.By = "manual:x"
+	if d := c.Decide(p, State{Monitor: true}); d.Verdict != model.VerdictDryRun {
+		t.Fatalf("monitor ask must dry-run: %+v", d)
+	}
+	// never_touch still wins.
+	p.Target = "10.0.0.1"
+	if d := c.Decide(p, State{Monitor: true}); d.Verdict != model.VerdictDeny {
+		t.Fatalf("never_touch must deny in monitor too: %+v", d)
 	}
 }

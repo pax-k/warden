@@ -2,15 +2,19 @@ import type {
   Action,
   ActionRow,
   AuditResult,
+  BacktestSummary,
   ConfigView,
   EventsPage,
   Findings,
   GeoInfo,
+  Health,
   Histogram,
   Incident,
   IpSummary,
+  PackInfo,
   Receipt,
   RuleDraft,
+  RuleReload,
   RuleStatus,
   SimResult,
   Status,
@@ -105,6 +109,14 @@ export const api = {
   findings: () => get<Findings>("/v1/findings"),
   runAudit: () => request<AuditResult>("POST", "/v1/audit"),
   rules: (since?: string) => get<RuleStatus[]>("/v1/rules", { since }),
+  health: () => get<Health>("/v1/health"),
+  packs: () => get<PackInfo[]>("/v1/packs"),
+  packBacktest: (id: string) =>
+    get<{ summary: BacktestSummary; result?: SimResult }>(`/v1/packs/${encodeURIComponent(id)}/backtest`),
+  setPackMode: (id: string, verb: "promote" | "demote") =>
+    request<PackInfo>("POST", `/v1/packs/${encodeURIComponent(id)}/${verb}`),
+  ruleReloads: (limit = 10) => get<RuleReload[]>("/v1/rules/reloads", { limit: String(limit) }),
+  reloadRules: () => request<RuleReload>("POST", "/v1/rules/reload"),
   ip: (addr: string) => get<IpSummary>(`/v1/ips/${encodeURIComponent(addr)}`),
 
   drafts: (status?: string) => get<RuleDraft[]>("/v1/drafts", { status }),
@@ -117,9 +129,12 @@ export const api = {
     request<RuleDraft>("POST", `/v1/drafts/${encodeURIComponent(id)}/${verb}`),
 
   geo: (ips: string[]) =>
-    get<{ enabled: boolean; database?: string; results: Record<string, GeoInfo> }>("/v1/geo", {
-      ips: ips.join(","),
-    }),
+    get<{ enabled: boolean; database?: string; attribution?: string; results: Record<string, GeoInfo> }>(
+      "/v1/geo",
+      {
+        ips: ips.join(","),
+      },
+    ),
 
   watches: () => get<Watch[]>("/v1/watches"),
   createWatch: (body: {

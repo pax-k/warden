@@ -4,9 +4,12 @@ package pathprobe
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/pax-k/warden/modules/detector/internal/window"
 	"github.com/pax-k/warden/pkg/model"
@@ -21,16 +24,23 @@ type Pattern struct {
 	Weight   int    `yaml:"weight"`
 }
 
-// DefaultPatterns cover common scanners. Weight 3+ means "one hit is enough"
-// with the default threshold.
-var DefaultPatterns = []Pattern{
-	{"/.env", 2}, {"/.git/", 2}, {"/.aws/", 2}, {"/.ssh/", 3}, {"/.htpasswd", 2},
-	{"/wp-login.php", 1}, {"/wp-admin", 1}, {"/xmlrpc.php", 1}, {"/wp-config", 2},
-	{"/phpmyadmin", 1}, {"/pma/", 1}, {"/adminer", 1}, {"/phpinfo", 1},
-	{"/vendor/phpunit", 3}, {"/cgi-bin/", 1}, {"/boaform", 2}, {"/hnap1", 2},
-	{"/actuator/", 1}, {"/server-status", 1}, {"/.ds_store", 1}, {"/config.json", 1},
-	{"../", 3}, {"..%2f", 3}, {"/etc/passwd", 3}, {"/proc/self", 3},
-	{"<script", 2}, {"union select", 3}, {"${jndi:", 3}, {"/shell", 1},
+// PackYAML is the built-in "pathprobe-defaults" rule pack DefaultPatterns come from.
+//
+//go:embed pack.yaml
+var PackYAML []byte
+
+// DefaultPatterns cover common scanners (read from PackYAML). Weight 3+ means
+// "one hit is enough" with the default threshold.
+var DefaultPatterns = mustLoadDefaults()
+
+func mustLoadDefaults() []Pattern {
+	var p struct {
+		Patterns []Pattern `yaml:"pathprobe"`
+	}
+	if err := yaml.Unmarshal(PackYAML, &p); err != nil || len(p.Patterns) == 0 {
+		panic(fmt.Sprintf("pathprobe: built-in pack is invalid: %v", err))
+	}
+	return p.Patterns
 }
 
 type config struct {
@@ -44,11 +54,57 @@ type config struct {
 }
 
 type Detector struct {
-	cfg config
-	win *window.Windows
+	cfg    config
+	ruleID string
+	win    *window.Windows
 }
 
+// RuleID is the rule id of the configured detector.pathprobe.
 const RuleID = "http-path-probe"
+
+// Options configure a detector built with New.
+type Options struct {
+	Threshold int
+	Window    time.Duration
+	Severity  model.Severity
+	BlockTTL  time.Duration
+	NoPropose bool
+}
+
+// New builds a path-probe detector for the given patterns under its own rule
+// id (used for rule packs). Zero options take the defaults (threshold 3,
+// window 10m, severity medium).
+func New(ruleID string, patterns []Pattern, o Options) (*Detector, error) {
+	if ruleID == "" || len(patterns) == 0 {
+		return nil, fmt.Errorf("pathprobe: rule id and patterns are required")
+	}
+	cfg := config{Patterns: append([]Pattern{}, patterns...), Threshold: o.Threshold, Window: o.Window,
+		Severity: o.Severity, BlockTTL: o.BlockTTL, NoPropose: o.NoPropose}
+	if cfg.Threshold == 0 {
+		cfg.Threshold = 3
+	}
+	if cfg.Window == 0 {
+		cfg.Window = 10 * time.Minute
+	}
+	if cfg.Severity == 0 {
+		cfg.Severity = model.SevMedium
+	}
+	d := &Detector{ruleID: ruleID}
+	return d, d.setup(cfg)
+}
+
+// ValidatePatterns checks patterns as New and Provision would.
+func ValidatePatterns(ps []Pattern) error {
+	for i, p := range ps {
+		if strings.TrimSpace(p.Contains) == "" {
+			return fmt.Errorf("pathprobe pattern %d: contains is empty", i)
+		}
+		if p.Weight < 0 {
+			return fmt.Errorf("pathprobe pattern %q: weight must be >= 0", p.Contains)
+		}
+	}
+	return nil
+}
 
 func (d *Detector) Provision(_ context.Context, _ module.Deps, c module.Config) error {
 	cfg := config{Threshold: 3, Window: 10 * time.Minute, Severity: model.SevMedium}
@@ -59,6 +115,14 @@ func (d *Detector) Provision(_ context.Context, _ module.Deps, c module.Config) 
 		cfg.Patterns = append([]Pattern{}, DefaultPatterns...)
 	}
 	cfg.Patterns = append(cfg.Patterns, cfg.ExtraPatterns...)
+	d.ruleID = RuleID
+	return d.setup(cfg)
+}
+
+func (d *Detector) setup(cfg config) error {
+	if err := ValidatePatterns(cfg.Patterns); err != nil {
+		return err
+	}
 	for i := range cfg.Patterns {
 		cfg.Patterns[i].Contains = strings.ToLower(cfg.Patterns[i].Contains)
 		if cfg.Patterns[i].Weight <= 0 {
@@ -102,14 +166,14 @@ func (d *Detector) Observe(e *model.Event) []model.Signal {
 	s := model.Signal{
 		ID:       model.NewID(e.Time),
 		Time:     e.Time,
-		RuleID:   RuleID,
+		RuleID:   d.ruleID,
 		Severity: d.cfg.Severity,
 		Key:      "src_ip:" + key,
-		Summary:  fmt.Sprintf("%s: probe score %d from %s within %s (last match %q)", RuleID, score, key, d.cfg.Window, hit),
+		Summary:  fmt.Sprintf("%s: probe score %d from %s within %s (last match %q)", d.ruleID, score, key, d.cfg.Window, hit),
 		EventIDs: ids,
 	}
 	if !d.cfg.NoPropose {
-		s.Proposes = []model.Proposal{{Kind: model.ActBlockIP, Target: key, TTL: d.cfg.BlockTTL, Reason: s.Summary, By: "rule:" + RuleID}}
+		s.Proposes = []model.Proposal{{Kind: model.ActBlockIP, Target: key, TTL: d.cfg.BlockTTL, Reason: s.Summary, By: "rule:" + d.ruleID}}
 	}
 	return []model.Signal{s}
 }
@@ -117,7 +181,7 @@ func (d *Detector) Observe(e *model.Event) []model.Signal {
 // Rules implements module.RuleLister.
 func (d *Detector) Rules() []module.RuleInfo {
 	info := module.RuleInfo{
-		ID: RuleID, Severity: d.cfg.Severity,
+		ID: d.ruleID, Severity: d.cfg.Severity,
 		Description: "Requests for paths that only scanners ask for (.env, .git, wp-login, traversal, …)",
 		Summary:     fmt.Sprintf("probe score %d per src_ip within %s (%d patterns)", d.cfg.Threshold, d.cfg.Window, len(d.cfg.Patterns)),
 	}

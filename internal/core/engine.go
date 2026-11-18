@@ -89,6 +89,22 @@ type Engine struct {
 	// extra holds detectors added at runtime (approved rule drafts). It is
 	// replaced wholesale, never mutated, so the hot path reads it lock-free.
 	extra atomic.Pointer[[]namedDetector]
+	// packs are the compiled rule packs (swapped as a whole on reload) and
+	// ruleModes their rules' modes (rule id -> monitor|enforce).
+	packs     atomic.Pointer[[]namedDetector]
+	ruleModes atomic.Pointer[map[string]string]
+	packInfo  atomic.Pointer[[]PackInfo]
+
+	// failure handling (failures.go, health.go)
+	enfTrack    *trackedEnforcer
+	queue       *retryQueue
+	dropMu      sync.Mutex
+	dropSamples []dropSample
+	dropRecent  uint64
+	alertMu     sync.Mutex
+	alerted     map[string]time.Time
+	healthMu    sync.Mutex
+	healthFns   map[string]func() HealthItem
 
 	mu     sync.Mutex // guards corr, active and action decisions
 	corr   *correlate.Correlator
@@ -124,11 +140,15 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		log = slog.Default()
 	}
 	e := &Engine{
-		cfg: cfg, log: log, store: opt.Store, enf: opt.Enforcer, pol: &cfg.Policy,
+		cfg: cfg, log: log, store: opt.Store, pol: &cfg.Policy,
+		enfTrack: &trackedEnforcer{inner: opt.Enforcer}, queue: &retryQueue{max: cfg.Enforcer.QueueSize},
+		alerted: map[string]time.Time{}, healthFns: map[string]func() HealthItem{},
 		Metrics: metrics.New(), replay: opt.Replay, version: opt.Version,
 		corr: correlate.New(cfg.Correlation.Window), active: map[string]time.Time{},
 		bus: newBus(),
 	}
+	e.enf = e.enfTrack
+	e.Metrics.Gauge("warden_enforcer_queue_depth", func() float64 { return float64(e.queue.len()) })
 	if opt.Replay {
 		// Start at wall-clock now (so syslog year inference matches recent
 		// logs); process() then follows event timestamps.
@@ -259,7 +279,16 @@ func (e *Engine) Run(ctx context.Context) error {
 	})
 
 	if !e.replay {
+		for name, r := range e.pipe.Runners() {
+			g.Go(func() error {
+				if err := r.Run(gctx); err != nil && gctx.Err() == nil {
+					e.log.Error("module background task stopped", "module", name, "err", err)
+				}
+				return nil // a module's background task never stops the defender
+			})
+		}
 		g.Go(func() error { e.housekeeping(gctx); return nil })
+		g.Go(func() error { e.failureLoop(gctx); return nil })
 		g.Go(func() error { e.auditLoop(gctx); return nil })
 		g.Go(func() error { e.digestLoop(gctx); return nil })
 		g.Go(func() error { e.rateLoop(gctx); return nil })
@@ -323,12 +352,18 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 		if e.fake != nil {
 			e.fake.Jump(ev.Time)
 		}
+		e.pipe.Enrich(ev) // before storing, so stored events carry the facts
 		e.store.AppendEvent(*ev)
 		e.publish(UpdateEvent, *ev)
 		e.Metrics.Inc(fmt.Sprintf(`warden_events_total{kind=%q}`, ev.Kind))
 		sigs := e.pipe.Detect(ev)
 		if extra := e.extra.Load(); extra != nil {
 			for _, d := range *extra {
+				sigs = append(sigs, d.d.Observe(ev)...)
+			}
+		}
+		if packs := e.packs.Load(); packs != nil {
+			for _, d := range *packs {
 				sigs = append(sigs, d.d.Observe(ev)...)
 			}
 		}
