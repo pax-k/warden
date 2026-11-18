@@ -28,10 +28,10 @@ import (
 )
 
 const (
-	cookieName      = "warden_session"
-	sessionTTL      = 12 * time.Hour
-	minTokenLen     = 16
-	maxBodyBytes    = 1 << 20
+	cookieName   = "warden_session"
+	sessionTTL   = 12 * time.Hour
+	minTokenLen  = 16
+	maxBodyBytes = 1 << 20
 	// Failed token checks (logins and Bearer requests) per loginFailWindow:
 	// per client address, and across all clients so many addresses cannot
 	// guess in parallel. One noisy client no longer locks everyone out.
@@ -68,7 +68,7 @@ type Server struct {
 	now    func() time.Time
 
 	mu       sync.Mutex
-	sessions map[string]time.Time // id -> expiry
+	sessions map[string]time.Time   // id -> expiry
 	fails    map[string][]time.Time // client address -> recent failures
 	allFails []time.Time
 }

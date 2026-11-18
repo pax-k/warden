@@ -111,10 +111,10 @@ type Engine struct {
 	// stoppedSources: source name -> when its Run returned before shutdown.
 	stoppedSources sync.Map
 	inject         injector // integration findings into the raw queue
-	exporters   []*namedExporter
-	feedsMu     sync.Mutex
-	feeds       map[string]FeedStatus
-	feedSyncMu  sync.Mutex // one feed sync at a time
+	exporters      []*namedExporter
+	feedsMu        sync.Mutex
+	feeds          map[string]FeedStatus
+	feedSyncMu     sync.Mutex // one feed sync at a time
 
 	mu     sync.Mutex // guards corr, active and action decisions
 	corr   *correlate.Correlator

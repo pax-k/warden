@@ -108,9 +108,9 @@ func TestHostileUserNames(t *testing.T) {
 	// line with one real "<address> port <n>" names that address.
 	for msg, ip := range map[string]string{
 		"Invalid user x from 203.0.113.7 from 198.51.100.9 port 5555":             "198.51.100.9",
-		"Failed password for invalid user from from 198.51.100.9 port 5555 ssh2": "198.51.100.9",
-		"Invalid user port 22 from 198.51.100.9 port 5555":                         "198.51.100.9",
-		"Failed password for invalid user a b c from 198.51.100.9 port 5555 ssh2":  "198.51.100.9",
+		"Failed password for invalid user from from 198.51.100.9 port 5555 ssh2":  "198.51.100.9",
+		"Invalid user port 22 from 198.51.100.9 port 5555":                        "198.51.100.9",
+		"Failed password for invalid user a b c from 198.51.100.9 port 5555 ssh2": "198.51.100.9",
 	} {
 		evs, _ := p.Parse(&model.RawRecord{Line: msg, Meta: map[string]string{"ident": "sshd"}})
 		if len(evs) != 1 || evs[0].SrcIP.String() != ip {

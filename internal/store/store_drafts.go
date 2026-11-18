@@ -18,12 +18,12 @@ const (
 
 // RuleDraft is a proposed detection rule awaiting the operator's review.
 type RuleDraft struct {
-	ID        string          `json:"id"`
-	RuleID    string          `json:"rule_id"`
-	YAML      string          `json:"yaml"`
-	Rationale string          `json:"rationale,omitempty"`
-	By        string          `json:"by"`
-	Status    string          `json:"status" tstype:"'draft' | 'approved' | 'rejected' | 'retired'"`
+	ID        string `json:"id"`
+	RuleID    string `json:"rule_id"`
+	YAML      string `json:"yaml"`
+	Rationale string `json:"rationale,omitempty"`
+	By        string `json:"by"`
+	Status    string `json:"status" tstype:"'draft' | 'approved' | 'rejected' | 'retired'"`
 	// Mode is how an approved draft runs: "monitor" (decides, never
 	// executes) until the operator promotes it to "enforce".
 	Mode    string          `json:"mode" tstype:"'monitor' | 'enforce'"`
