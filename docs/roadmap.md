@@ -209,6 +209,12 @@ v0.4: I13c (#78), X2b (#86) and I6b (#98).
 
 ### v0.4 Adaptive
 
+Goal: adapt to each host. Learn its normal traffic, record every model
+decision with the operator's labels and measure models against them before
+they get more say, and catch runtime exploits from crashes and traffic shape
+instead of one signature per CVE. Models stay advisory throughout.
+Execution plan: [milestone brief](milestones/v0.4-adaptive.md).
+
 - Follow-ups from v0.3:
   - **I6b** (#98) sightings straight to OpenCTI's API, and mark-benign
     sightings once P0d (#4) lands.
