@@ -68,6 +68,9 @@ export function System() {
               <span className="mono">{c.data_dir}</span>
             </Field>
             <Field label="Event retention">{formatDuration(c.pipeline.retention)}</Field>
+            <Field label="Pipeline queue">
+              <span className="tnum">{c.pipeline.queue_size}</span> records per stage
+            </Field>
             <Field label="Correlation window">{formatDuration(c.correlation_window)}</Field>
             <Field label="Stored">
               {compactNumber(s.counts.events ?? 0)} events, {s.counts.incidents ?? 0} incidents
@@ -124,6 +127,7 @@ export function System() {
           <dl>
             <Mods label="Sources" items={c.sources} />
             <Mods label="Parsers" items={c.parsers} />
+            <Mods label="Enrichers" items={c.enrichers} />
             <Mods label="Detectors" items={c.detectors} />
             <Mods label="Actuators" items={c.actuators} />
             <Mods label="Auditors" items={c.auditors} />
@@ -134,6 +138,47 @@ export function System() {
                   <span className="mono">{c.analyst.module}</span>, {c.analyst.min_severity}+ incidents,{" "}
                   {c.analyst.daily_budget} calls/day
                 </span>
+              ) : (
+                <span className="text-faint">off</span>
+              )}
+            </Field>
+          </dl>
+        </Panel>
+
+        <Panel title="Enforcement and reporting">
+          <dl>
+            <Field label="Enforcer">
+              {c.enforcer.embedded ? "embedded (development only)" : "separate process"}
+            </Field>
+            <Field label="If unreachable">
+              {c.enforcer.on_unreachable === "drop"
+                ? "drop automatic actions at once (and alert)"
+                : `queue automatic actions and retry (up to ${c.enforcer.queue_size}, for ${formatDuration(c.enforcer.queue_timeout)})`}
+            </Field>
+            <Field label="Rule pack errors">
+              {c.rules.on_error === "fail" ? (
+                <span>refuse to start when a pack fails to load</span>
+              ) : (
+                <span>keep: log, alert and load the other packs</span>
+              )}
+              {c.rules.dirs.length > 0 && (
+                <div className="mono text-[11px] text-faint">{c.rules.dirs.join(", ")}</div>
+              )}
+            </Field>
+            <Field label="Host audit">
+              {c.audit.every > 0 ? (
+                `every ${formatDuration(c.audit.every)}`
+              ) : (
+                <span className="text-faint">on demand</span>
+              )}
+              {c.audit.summarize && (
+                <span className="text-muted-foreground">, summarized by the analyst</span>
+              )}
+            </Field>
+            <Field label="Alerts">{c.reporting.alert_min_severity} and above</Field>
+            <Field label="Digest">
+              {c.reporting.digest_every > 0 ? (
+                `every ${formatDuration(c.reporting.digest_every)}`
               ) : (
                 <span className="text-faint">off</span>
               )}

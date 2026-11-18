@@ -176,6 +176,14 @@ func TestAPI(t *testing.T) {
 		if code := get(t, srv, "/v1/config", &cfgView); code != 200 || cfgView["policy"] == nil {
 			t.Fatalf("config: %d %v", code, cfgView)
 		}
+		for _, k := range []string{"enrichers", "enforcer", "rules", "pipeline", "audit", "reporting"} {
+			if cfgView[k] == nil {
+				t.Errorf("config view has no %q", k)
+			}
+		}
+		if enf, _ := cfgView["enforcer"].(map[string]any); enf["on_unreachable"] != "queue" {
+			t.Errorf("enforcer.on_unreachable = %v, want the default queue", enf["on_unreachable"])
+		}
 		// Empty lists are [] rather than null, so clients can iterate blindly.
 		resp, err := http.Get(srv.URL + "/v1/incidents?key=src_ip:203.0.113.250")
 		if err != nil {

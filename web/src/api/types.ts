@@ -159,10 +159,18 @@ export interface ConfigView {
   };
   sources: ModuleView[];
   parsers: ModuleView[];
+  enrichers: ModuleView[];
   detectors: ModuleView[];
   auditors: ModuleView[];
   notifiers: ModuleView[];
   actuators: ModuleView[];
+  enforcer: {
+    embedded: boolean;
+    on_unreachable: "queue" | "drop";
+    queue_size: number;
+    queue_timeout: number;
+  };
+  rules: { dirs: string[]; on_error: "keep" | "fail" };
   analyst: { enabled: boolean; module: string; min_severity: Severity; daily_budget: number };
   audit: { every: number; summarize: boolean };
   reporting: { alert_min_severity: Severity; digest_every: number };
