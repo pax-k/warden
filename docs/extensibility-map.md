@@ -41,7 +41,8 @@ so a change needs code in a shared package. **Mixed**: some of each.
 
 | Item | Status | Where the hardcoding is | Seam (effort) |
 |---|---|---|---|
-| `source.file` | Configurable | Line framing only, 64 KiB cap; meta holds only `path` ([file.go:28,161](../modules/source/file/file.go)) | `framing: line\|json\|multiline` (S) |
+| `source.file` | Configurable | Line framing only, 64 KiB cap; meta holds only `path` ([file.go:28,161](../modules/source/file/file.go)) | `framing: line\|json\|multiline` (S); D7 (#158): globs, `format: line\|docker-json\|cri`, fields from the path |
+| Push intake (syslog, HTTP log batches) | **Missing** | Every source reads files or the journal; an ingress controller or an edge can't send logs in | `source.syslog` (D8, #159); `POST /v1/logs` with `logs:write` (D9, #161) |
 | `source.journald` | Mixed | Fixed set of journal fields; shells out to `journalctl` ([journald.go:70-77,106](../modules/source/journald/journald.go)) | `fields:` list copied into Meta (S) |
 | Parser routing | Mixed | First parser that returns events wins; untagged records try every parser ([pipeline.go:69-94](../internal/core/pipeline.go)) | Explicit `parser:` on the source spec (S) |
 | `parser.sshd` | Hardcoded | Regexes compiled in Go ([sshd.go:51-56](../modules/parser/sshd/sshd.go)) | Port to a generic parser's YAML pattern set (M) |
@@ -130,7 +131,9 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | sshd baseline | Hardcoded | if-chain; parses the file rather than `sshd -T` ([auditor/sshd/sshd.go:98-115](../modules/auditor/sshd/sshd.go)) | Table-driven checks (S); `sshd -T` mode (M) |
 | Listeners | Configurable | TCP only | Add UDP (S) |
 | Setup log discovery | Hardcoded | nginx/apache paths only ([setup/detect.go:53-56](../internal/setup/detect.go)) | Data file; add Caddy and Traefik (S); H1's service catalogue ([host coverage plan](host-coverage-plan.md)) |
-| Service manager | **systemd only** | [doctor.go:145-165,252](../internal/setup/doctor.go); groups `adm systemd-journal` ([system.go:158](../internal/setup/system.go)) | `ServiceManager` on `setup.System` (M); OpenRC units (M) |
+| Service manager | **systemd only** | [doctor.go:145-165,252](../internal/setup/doctor.go); groups `adm systemd-journal` ([system.go:158](../internal/setup/system.go)) | `ServiceManager` on `setup.System` (M); OpenRC units (M); D10 (#163) |
+| Host root | Mixed | `proc_root` in listeners and sysctl only ([listeners.go:25](../modules/auditor/listeners/listeners.go), [sysctl.go:45](../modules/auditor/sysctl/sysctl.go)); the other auditors read `/` | `host_root:` as `module.Deps.HostRoot` (S); D7 (#158) |
+| Platform detection | **Missing** | doctor assumes it runs where traffic arrives; its nftables check only lists tables ([nft_linux.go:9-17](../internal/setup/nft_linux.go)) | Platform facts, capability probes and target profiles as data (M); D6 (#157) |
 | Web UI | Configurable at build time | `ui` build tag embeds it | `web.assets_dir` to serve an external UI (S) |
 
 ### Build and release
