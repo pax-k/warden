@@ -6,11 +6,13 @@
 // (response envelopes built from maps). Durations are nanoseconds; times are
 // RFC3339 strings; severities are names.
 
-import type { AuditSummary, Rate, WatchStatus } from "./gen/core";
+import type { AuditNote, AuditSummary, Rate, WatchStatus } from "./gen/core";
+import type { Evidence } from "./gen/evidence";
 import type { Action, Event, Finding, Incident, Receipt, Severity } from "./gen/model";
 import type { ActionRow, Bucket, SourceStat } from "./gen/store";
 
 export type {
+  AuditNote,
   AuditResult,
   AuditSummary,
   BacktestSummary,
@@ -24,11 +26,20 @@ export type {
 } from "./gen/core";
 export type { Outcome as SimOutcome, Result as SimResult } from "./gen/drafts";
 export type {
+  Evidence,
+  HistoryFacts,
+  IncidentFacts,
+  IntelFacts,
+  NetworkFacts,
+  SourceFacts,
+} from "./gen/evidence";
+export type {
   Action,
   Assessment,
   Event,
   Finding,
   Incident,
+  Labels,
   Proposal,
   Receipt,
   Severity,
@@ -60,6 +71,17 @@ export interface Findings {
   previous_run_id?: string;
   added?: Finding[];
   resolved?: Finding[];
+  /** The analyst's summary of this run (audit.summarize), when there is one. */
+  summary?: AuditNote;
+}
+
+/** GET /v1/incidents/{id}/evidence (ctl.EvidenceView). */
+export interface EvidenceView {
+  evidence: Evidence;
+  /** Identifies these facts; the analyst skips an incident whose hash is unchanged. */
+  hash: string;
+  /** Hash of the evidence the current assessment was made on, if any. */
+  assessed_hash?: string;
 }
 
 export interface EventsPage {
@@ -108,10 +130,19 @@ export interface ModuleView {
   tag?: string;
 }
 
+/** A policy rule with every matcher (internal/ctl policyRuleView). Empty matches anything. */
 export interface PolicyRule {
   kind?: string;
   by?: string;
   max_ttl?: number;
+  /** Comparison on the proposing rule's labels.confidence, e.g. ">=2". */
+  confidence?: string;
+  /** Comparison on labels.spoofable, e.g. "<2". */
+  spoofable?: string;
+  /** Glob over ATT&CK technique ids, e.g. "T1110*". */
+  attack?: string;
+  /** Glob over the target's CDN/WAF edge, "kind:provider". */
+  edge?: string;
   decide: string;
 }
 
@@ -131,10 +162,18 @@ export interface ConfigView {
   };
   sources: ModuleView[];
   parsers: ModuleView[];
+  enrichers: ModuleView[];
   detectors: ModuleView[];
   auditors: ModuleView[];
   notifiers: ModuleView[];
   actuators: ModuleView[];
+  enforcer: {
+    embedded: boolean;
+    on_unreachable: "queue" | "drop";
+    queue_size: number;
+    queue_timeout: number;
+  };
+  rules: { dirs: string[]; on_error: "keep" | "fail" };
   analyst: { enabled: boolean; module: string; min_severity: Severity; daily_budget: number };
   audit: { every: number; summarize: boolean };
   reporting: { alert_min_severity: Severity; digest_every: number };

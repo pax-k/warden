@@ -1,8 +1,18 @@
 import { useState } from "react";
-import { usePackBacktest, usePacks, useSetPackMode } from "../api/queries";
+import { useNow, usePackBacktest, usePacks, useSetPackMode } from "../api/queries";
 import type { PackInfo } from "../api/types";
 import { Simulation } from "./Drafts";
-import { Badge, Button, ErrorNote, Panel, Spinner, TimeAgo } from "./kit";
+import { Badge, Button, cn, ErrorNote, Hint, Panel, Spinner, TimeAgo } from "./kit";
+
+/** Warn this many days before a pack stops loading. */
+const EXPIRY_WARN_DAYS = 14;
+
+/** Whole days until a pack stops loading ("expires" is inclusive, UTC), or undefined. */
+function daysLeft(expires: string | undefined, now: number): number | undefined {
+  const t = expires ? Date.parse(`${expires}T00:00:00Z`) : Number.NaN;
+  if (Number.isNaN(t)) return undefined;
+  return Math.ceil((t + 86_400_000 - now) / 86_400_000);
+}
 
 /** Operator rule packs: mode, what each would have blocked, and Promote. */
 export function PacksPanel() {
@@ -76,6 +86,7 @@ function PackRow({ pack: p }: { pack: PackInfo }) {
         )}
       </div>
       {p.description && <p className="mt-0.5 text-muted-foreground">{p.description}</p>}
+      <PackMeta pack={p} />
       {p.error && <p className="mono mt-1 whitespace-pre-wrap break-words text-destructive">{p.error}</p>}
       {p.inactive && <p className="mt-1 text-muted-foreground">{p.inactive}</p>}
       {loaded && (
@@ -122,6 +133,52 @@ function PackRow({ pack: p }: { pack: PackInfo }) {
         <p className="mt-1 text-faint">
           Rules: <span className="mono">{p.rules.join(", ")}</span>
         </p>
+      )}
+    </div>
+  );
+}
+
+/** Expiry (with a warning when close), the file hash and the pack's references. */
+function PackMeta({ pack: p }: { pack: PackInfo }) {
+  const now = useNow(60_000);
+  const left = daysLeft(p.expires, now);
+  const refs = p.references ?? [];
+  if (!p.expires && !p.hash && refs.length === 0) return null;
+  return (
+    <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-faint">
+      {p.expires && (
+        <span
+          className={cn(
+            left !== undefined && left <= 0 && "text-destructive",
+            left !== undefined && left > 0 && left <= EXPIRY_WARN_DAYS && "font-medium text-warn",
+          )}
+        >
+          {left !== undefined && left <= 0
+            ? `expired ${p.expires}`
+            : `expires ${p.expires}${left !== undefined && left <= EXPIRY_WARN_DAYS ? ` (in ${left} day${left === 1 ? "" : "s"})` : ""}`}
+        </span>
+      )}
+      {p.hash && (
+        <Hint text={`sha256 ${p.hash}`}>
+          <span className="mono">sha256:{p.hash.slice(0, 12)}</span>
+        </Hint>
+      )}
+      {refs.map((r) =>
+        /^https?:\/\//.test(r) ? (
+          <a
+            key={r}
+            href={r}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="truncate text-primary hover:underline"
+          >
+            {r.replace(/^https?:\/\//, "")}
+          </a>
+        ) : (
+          <span key={r} className="truncate">
+            {r}
+          </span>
+        ),
       )}
     </div>
   );

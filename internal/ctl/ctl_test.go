@@ -154,6 +154,16 @@ func TestAPI(t *testing.T) {
 			t.Fatal("10.0.0.5 is in never_touch and should be reported as protected")
 		}
 
+		var evv ctl.EvidenceView
+		if code := get(t, srv, "/v1/incidents/"+ip.Incidents[0].ID+"/evidence", &evv); code != 200 || evv.Hash == "" ||
+			evv.Evidence == nil || evv.Evidence.Source == nil || evv.Evidence.Source.FailedLogins == "" ||
+			len(evv.Evidence.Incident.Rules) == 0 {
+			t.Fatalf("evidence: %d %+v", code, evv)
+		}
+		if code := get(t, srv, "/v1/incidents/nope/evidence", nil); code != 404 {
+			t.Fatalf("evidence for a missing incident = %d, want 404", code)
+		}
+
 		var row store.ActionRow
 		if code := get(t, srv, "/v1/actions/"+ip.Actions[0].ID, &row); code != 200 || row.ID != ip.Actions[0].ID {
 			t.Fatalf("action by id: %d", code)
@@ -165,6 +175,14 @@ func TestAPI(t *testing.T) {
 		var cfgView map[string]any
 		if code := get(t, srv, "/v1/config", &cfgView); code != 200 || cfgView["policy"] == nil {
 			t.Fatalf("config: %d %v", code, cfgView)
+		}
+		for _, k := range []string{"enrichers", "enforcer", "rules", "pipeline", "audit", "reporting"} {
+			if cfgView[k] == nil {
+				t.Errorf("config view has no %q", k)
+			}
+		}
+		if enf, _ := cfgView["enforcer"].(map[string]any); enf["on_unreachable"] != "queue" {
+			t.Errorf("enforcer.on_unreachable = %v, want the default queue", enf["on_unreachable"])
 		}
 		// Empty lists are [] rather than null, so clients can iterate blindly.
 		resp, err := http.Get(srv.URL + "/v1/incidents?key=src_ip:203.0.113.250")

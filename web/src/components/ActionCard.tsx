@@ -1,9 +1,11 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, Clock, X } from "lucide-react";
+import { api } from "../api/client";
 import { useApprove, useNow, useReject, useStatus } from "../api/queries";
-import type { ActionRow } from "../api/types";
+import type { ActionRow, Labels } from "../api/types";
 import { countdown, formatDuration, splitBy } from "../lib/format";
-import { Button, cn, IpChip, StatusBadge, TimeAgo } from "./kit";
+import { Button, cn, IpChip, LabelBadges, StatusBadge, TimeAgo } from "./kit";
 
 const byLabel: Record<string, string> = {
   rule: "Rule",
@@ -11,6 +13,26 @@ const byLabel: Record<string, string> = {
   chat: "Chat agent",
   operator: "Operator",
 };
+
+/**
+ * The labels of the rule that proposed an action. Actions do not store them;
+ * the proposal does, on its incident's signals (shared cache with the incident
+ * page).
+ */
+function useProposalLabels(a: ActionRow): Labels | undefined {
+  const inc = useQuery({
+    queryKey: ["incident", a.incident_id ?? ""],
+    queryFn: () => api.incident(a.incident_id ?? ""),
+    enabled: !!a.incident_id && a.by.startsWith("rule:"),
+    staleTime: 60_000,
+  });
+  for (const s of inc.data?.signals ?? []) {
+    for (const p of s.proposes ?? []) {
+      if (p.kind === a.kind && p.target === a.target && p.by === a.by && p.labels) return p.labels;
+    }
+  }
+  return undefined;
+}
 
 /**
  * One proposed or decided action. Everything shown comes from the stored
@@ -26,6 +48,7 @@ export function ActionCard({ action, compact }: { action: ActionRow; compact?: b
   const pending = action.status === "pending";
   const dry = status.data?.mode === "dryrun";
   const err = approve.error ?? reject.error;
+  const labels = useProposalLabels(action);
 
   return (
     <article
@@ -55,6 +78,14 @@ export function ActionCard({ action, compact }: { action: ActionRow; compact?: b
           {byLabel[byKind] ?? byKind}
           {byName && <span className="mono text-muted-foreground"> {byName}</span>}
         </dd>
+        {labels && (
+          <>
+            <dt className="text-muted-foreground">Labels</dt>
+            <dd>
+              <LabelBadges labels={labels} />
+            </dd>
+          </>
+        )}
         <dt className="text-muted-foreground">Reason</dt>
         <dd className="break-words whitespace-pre-wrap">{action.reason || "—"}</dd>
         <dt className="text-muted-foreground">Policy</dt>

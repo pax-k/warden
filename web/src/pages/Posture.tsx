@@ -58,6 +58,18 @@ export function Posture() {
         ))}
       </div>
 
+      {data?.summary && (
+        <Panel
+          title="Analyst summary"
+          actions={<span className="mono text-[11px] font-normal text-faint">{data.summary.by}</span>}
+        >
+          {/* Model-written text: rendered as plain text, never as markup. */}
+          <p className="px-3 py-2 break-words whitespace-pre-wrap text-muted-foreground">
+            {data.summary.summary}
+          </p>
+        </Panel>
+      )}
+
       {(data?.added?.length || data?.resolved?.length) && (
         <Panel title="Changed since the previous audit" bodyClassName="grid gap-3 p-3 md:grid-cols-2">
           <ChangeList title="New" tone="text-warn" items={data?.added ?? []} />

@@ -7,6 +7,7 @@ import { type Event, type Incident, SEVERITIES, type Severity } from "../api/typ
 import { ActionCard } from "../components/ActionCard";
 import { useAsk } from "../components/chat-context";
 import { columnHelper, DataTable } from "../components/DataTable";
+import { EvidencePanel } from "../components/Evidence";
 import {
   Button,
   Choice,
@@ -15,6 +16,7 @@ import {
   ErrorNote,
   Field,
   IpChip,
+  LabelBadges,
   PageHeader,
   Panel,
   SeverityBadge,
@@ -147,8 +149,8 @@ export function IncidentDetail({ id }: { id: string }) {
   const inc = q.data;
   const ids = (inc?.signals ?? []).flatMap((s) => s.event_ids ?? []);
   const ip = inc ? ipFromKey(inc.key) : undefined;
-  // Evidence: the events of this source around the incident.
-  const evidence = useQuery({
+  // Log lines: the raw events of this source around the incident.
+  const lines = useQuery({
     queryKey: ["incident-events", id, ip],
     enabled: !!inc && !!ip,
     queryFn: () =>
@@ -171,6 +173,7 @@ export function IncidentDetail({ id }: { id: string }) {
             <SeverityBadge severity={inc.severity} />
             {ip ? <IpChip addr={ip} className="text-lg" /> : <span className="mono">{inc.key}</span>}
             <StatusBadge status={inc.state} />
+            <LabelBadges labels={inc.labels} className="text-sm font-normal" />
           </span>
         }
         sub={
@@ -215,6 +218,7 @@ export function IncidentDetail({ id }: { id: string }) {
                         {s.rule_id}
                       </Link>
                       <span className="tnum text-[11px] text-faint">{s.event_ids?.length ?? 0} events</span>
+                      <LabelBadges labels={s.labels} />
                     </div>
                     <div className="mt-0.5 break-words text-muted-foreground">{s.summary}</div>
                   </div>
@@ -222,13 +226,13 @@ export function IncidentDetail({ id }: { id: string }) {
               ))}
             </ol>
           </Panel>
-          <Panel title="Evidence" bodyClassName="max-h-[28rem] overflow-auto">
+          <Panel title="Log lines" bodyClassName="max-h-[28rem] overflow-auto">
             {!ip ? (
               <Empty title="No source address">This incident is not keyed by an address.</Empty>
-            ) : evidence.isLoading ? (
+            ) : lines.isLoading ? (
               <Spinner />
             ) : (
-              <EventLines events={evidence.data?.events ?? []} cited={cited} />
+              <EventLines events={lines.data?.events ?? []} cited={cited} />
             )}
           </Panel>
         </div>
@@ -247,6 +251,7 @@ export function IncidentDetail({ id }: { id: string }) {
               </Field>
             </dl>
           </Panel>
+          <EvidencePanel id={inc.id} />
           <Panel title="Analyst">
             {inc.assessment ? (
               <div className="space-y-1.5 p-3">

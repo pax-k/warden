@@ -63,3 +63,10 @@ packages:
     output_path: web/src/api/gen/chat.ts
     include_files: [service.go, tools.go]
     type_mappings: *common
+
+  - path: github.com/pax-k/warden/internal/evidence
+    output_path: web/src/api/gen/evidence.ts
+    include_files: [evidence.go]
+    type_mappings:
+      <<: *common
+      time.Hour: "3_600_000_000_000 /* time.Hour, ns */"

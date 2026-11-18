@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pax-k/warden/internal/core"
+	"github.com/pax-k/warden/internal/evidence"
 	"github.com/pax-k/warden/internal/report"
 	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/pkg/model"
@@ -59,6 +60,25 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 		v, err := st.GetIncident(r.Context(), r.PathValue("id"))
 		write(w, v, err)
 	})
+	// The code-computed facts the analyst judges (internal/evidence), so the
+	// operator sees the same view. Built on request; never stored.
+	mux.HandleFunc("GET /v1/incidents/{id}/evidence", func(w http.ResponseWriter, r *http.Request) {
+		inc, err := st.GetIncident(r.Context(), r.PathValue("id"))
+		if err != nil {
+			write(w, nil, err)
+			return
+		}
+		ev, err := evidence.Build(r.Context(), st, inc, e.Now(), e.Protected)
+		if err != nil {
+			write(w, nil, err)
+			return
+		}
+		out := EvidenceView{Evidence: ev, Hash: ev.Hash}
+		if a := inc.Assessment; a != nil {
+			out.AssessedHash = a.EvidenceHash
+		}
+		write(w, out, nil)
+	})
 	mux.HandleFunc("GET /v1/actions", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		v, err := st.FindActions(r.Context(), store.ActionFilter{Status: model.ActionStatus(q.Get("status")),
@@ -96,6 +116,10 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 			return
 		}
 		out := map[string]any{"run_id": run, "findings": emptyIfNil(fs)}
+		// The analyst's summary, only when it belongs to this run.
+		if n, err := e.LastAuditNote(r.Context()); err == nil && n != nil && run != "" && n.RunID == run {
+			out["summary"] = n
+		}
 		if run != "" {
 			if prevRun, prev, err := st.LatestFindings(r.Context(), run); err == nil && prevRun != "" {
 				added, resolved := report.DiffFindings(prev, fs)
@@ -105,6 +129,17 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 		write(w, out, nil)
 	})
 	return mux
+}
+
+// EvidenceView is the response of GET /v1/incidents/{id}/evidence.
+type EvidenceView struct {
+	Evidence *evidence.Evidence `json:"evidence"`
+	// Hash identifies these facts; the analyst skips an incident whose
+	// evidence hash has not changed since its last assessment.
+	Hash string `json:"hash"`
+	// AssessedHash is the hash of the evidence the current assessment was
+	// made on, when there is one.
+	AssessedHash string `json:"assessed_hash,omitempty"`
 }
 
 // Client calls the control API over a unix socket.

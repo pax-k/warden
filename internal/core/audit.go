@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"time"
@@ -18,6 +19,31 @@ type AuditResult struct {
 	Resolved []model.Finding `json:"resolved"`
 	Summary  string          `json:"summary,omitempty"`
 	Report   model.Report    `json:"-"`
+}
+
+// AuditNote is the analyst's summary of an audit run, kept (in the store's
+// state table) so the dashboard can show it with that run's findings.
+type AuditNote struct {
+	RunID   string    `json:"run_id"`
+	Summary string    `json:"summary"`
+	By      string    `json:"by"` // analyst module
+	Time    time.Time `json:"time"`
+}
+
+const auditNoteKey = "core.audit_summary"
+
+// LastAuditNote returns the summary of the most recent audit run that had
+// one, or nil.
+func (e *Engine) LastAuditNote(ctx context.Context) (*AuditNote, error) {
+	v, ok, err := e.store.GetState(ctx, auditNoteKey)
+	if err != nil || !ok {
+		return nil, err
+	}
+	var n AuditNote
+	if err := json.Unmarshal([]byte(v), &n); err != nil {
+		return nil, err
+	}
+	return &n, nil
 }
 
 // RunAudit runs all auditors, stores the findings, diffs against the previous
@@ -62,6 +88,10 @@ func (e *Engine) RunAudit(ctx context.Context) (*AuditResult, error) {
 			e.log.Warn("audit summary failed", "err", err)
 		} else {
 			res.Summary = s
+			b, _ := json.Marshal(AuditNote{RunID: runID, Summary: s, By: e.cfg.Analyst.Module, Time: now})
+			if err := e.store.SetState(ctx, auditNoteKey, string(b)); err != nil {
+				e.log.Warn("audit summary: save", "err", err)
+			}
 		}
 	}
 	res.Report = report.Audit(e.cfg.Host, now, all, added, resolved, res.Summary)

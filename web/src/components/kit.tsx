@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useNow } from "../api/queries";
-import type { ActionStatus, IncidentState, Severity } from "../api/types";
+import type { ActionStatus, IncidentState, Labels, Severity } from "../api/types";
 import { fullTime, relativeTime } from "../lib/format";
 
 export { cn };
@@ -117,6 +117,7 @@ export function SeverityBadge({ severity }: { severity: Severity }) {
 
 const statusClass: Record<ActionStatus | IncidentState, string> = {
   pending: "text-warn border-warn/40 bg-warn/10",
+  queued: "text-sev-medium border-sev-medium/40 bg-sev-medium/10",
   applied: "text-destructive border-destructive/40 bg-destructive/10",
   dryrun: "text-sev-low border-sev-low/40 bg-sev-low/10",
   denied: "text-muted-foreground border-input bg-muted",
@@ -136,6 +137,66 @@ const statusLabel: Partial<Record<ActionStatus | IncidentState, string>> = {
 
 export function StatusBadge({ status }: { status: ActionStatus | IncidentState }) {
   return <Badge className={statusClass[status]}>{statusLabel[status] ?? status}</Badge>;
+}
+
+/** Label scales (model.Labels): confidence 1-3, spoofable 0-3. */
+export const LEVEL = ["none", "low", "medium", "high"];
+
+/** The MITRE ATT&CK page of a technique id: T1110.001 -> techniques/T1110/001/. */
+export function attackURL(id: string): string {
+  return `https://attack.mitre.org/techniques/${id.replace(".", "/")}/`;
+}
+
+/**
+ * A rule's labels (model.Labels): how far a fire can be trusted, how easily
+ * its key can be forged, and the ATT&CK techniques and CVEs it is about.
+ * Policy rules can match all of these.
+ */
+export function LabelBadges({ labels, className }: { labels?: Labels; className?: string }) {
+  if (!labels) return null;
+  const { confidence: conf = 0, spoofable: spoof = 0, attack = [], cve = [] } = labels;
+  if (!conf && !spoof && attack.length === 0 && cve.length === 0) return null;
+  return (
+    <span className={cn("inline-flex flex-wrap items-center gap-1", className)}>
+      {conf > 0 && (
+        <Hint text="Rule confidence that a fire is a real attack (labels.confidence, 1-3).">
+          <span>
+            <Badge className={cn(conf >= 3 ? "border-ok/40 bg-ok/10 text-ok" : "text-muted-foreground")}>
+              conf {LEVEL[conf] ?? conf}
+            </Badge>
+          </span>
+        </Hint>
+      )}
+      {spoof > 0 && (
+        <Hint text="How easily the key can be forged or framed (labels.spoofable, 0-3).">
+          <span>
+            <Badge
+              className={cn(spoof >= 2 ? "border-warn/40 bg-warn/10 text-warn" : "text-muted-foreground")}
+            >
+              spoofable {LEVEL[spoof] ?? spoof}
+            </Badge>
+          </span>
+        </Hint>
+      )}
+      {attack.map((id) => (
+        <a
+          key={id}
+          href={attackURL(id)}
+          target="_blank"
+          rel="noreferrer noopener"
+          title={`MITRE ATT&CK ${id}${labels.attack_version ? ` (${labels.attack_version})` : ""}`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Badge className="mono text-muted-foreground hover:text-primary">{id}</Badge>
+        </a>
+      ))}
+      {cve.map((id) => (
+        <Badge key={id} className="mono text-muted-foreground">
+          {id}
+        </Badge>
+      ))}
+    </span>
+  );
 }
 
 /** An address that links to its page. Never rendered as HTML: log-derived. */
