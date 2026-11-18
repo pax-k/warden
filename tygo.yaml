@@ -67,6 +67,9 @@ packages:
   - path: github.com/pax-k/warden/internal/evidence
     output_path: web/src/api/gen/evidence.ts
     include_files: [evidence.go]
+    frontmatter: |
+      import type { CVEFact } from "./model";
     type_mappings:
       <<: *common
+      model.CVEFact: CVEFact
       time.Hour: "3_600_000_000_000 /* time.Hour, ns */"
