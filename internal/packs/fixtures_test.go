@@ -25,6 +25,8 @@ func TestShippedFixtures(t *testing.T) {
 	sets := Builtin()
 	files, _ := filepath.Glob("../../rules/*.yaml")
 	examples, _ := filepath.Glob("../../packs/examples/*.yaml")
+	shipped, _ := filepath.Glob("../../packs/*.yaml")
+	files = append(files, shipped...)
 	for _, f := range append(files, examples...) {
 		p, err := LoadAny(f)
 		if err != nil {

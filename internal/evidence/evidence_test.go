@@ -155,7 +155,7 @@ func TestIntelAndLabels(t *testing.T) {
 	st.AppendEvent(ev(ip, model.KindHTTPRequest, "", 2*time.Minute, map[string]string{"status": "200", "intel.lists": "blocklist-de,spamhaus-drop", "intel.confidence": "3", "intel.benign": "googlebot"}))
 	st.Flush()
 	inc := incident("src_ip:"+ip+"|user:x", "intel-drop-listed")
-	inc.Labels = &model.Labels{Confidence: 3, Attack: []string{"T1595", "T1190"}}
+	inc.Labels = &model.Labels{Confidence: 3, Attack: []string{"T1595", "T1190"}, CVE: []string{"CVE-2099-2", "CVE-2099-1"}}
 	e, err := Build(ctx, st, inc, t0.Add(31*time.Minute), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +166,7 @@ func TestIntelAndLabels(t *testing.T) {
 	if e.Source == nil {
 		t.Fatal("a multi-field key with src_ip should still get source facts")
 	}
-	if e.Incident.Confidence != 3 || strings.Join(e.Incident.Attack, ",") != "T1190,T1595" {
+	if e.Incident.Confidence != 3 || strings.Join(e.Incident.Attack, ",") != "T1190,T1595" || strings.Join(e.Incident.CVE, ",") != "CVE-2099-1,CVE-2099-2" {
 		t.Fatalf("labels: %+v", e.Incident)
 	}
 }

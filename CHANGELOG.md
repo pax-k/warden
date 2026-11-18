@@ -27,6 +27,15 @@
   stored. List metadata records a SHA-256 of the content.
 
 ### Rules
+- `nuclei-cves`, a shipped pack (in `/usr/share/warden/packs`, added to
+  `rules.dirs` by `warden init`; monitor mode): 3,046 path-probe patterns for
+  2,569 CVEs generated from nuclei-templates v10.5.1 (MIT) by the new offline
+  `warden packs gen nuclei`. CVE ids travel as `labels.cve`;
+  `nuclei-cves-cve-probe-answered` (critical) fires when a CVE path is
+  answered 2xx. `detector.pathprobe` now matches all patterns in one pass
+  (Aho-Corasick) and takes `cve` / `ref` per pattern.
+- Rules in monitor mode no longer send alerts or reach the analyst; their
+  incidents are still recorded.
 - `make corpus` adds OWASP CRS regression traffic (v4.30.0, attacks and near
   misses apart) and a crawl of a real WordPress as a benign corpus. `go test`
   now fails if the default rules raise any signal on the benign crawl.

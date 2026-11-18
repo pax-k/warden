@@ -379,7 +379,9 @@ warden rules test --repeat 3 '<a log line>'   # what the pack's rules do with it
 - Each pack is checked on its own: a syntax error, an unknown field or a rule
   id that is already in use fails that pack only, and the others still load.
 - A pack starts in **monitor** mode: it decides as if enforcing but only
-  records dry-run decisions (`warden ctl actions --status dryrun`).
+  records dry-run decisions (`warden ctl actions --status dryrun`). Its
+  incidents are recorded but send no alerts and are not sent to the
+  analyst until the pack is promoted.
 - When a pack loads (or its file changes), warden **backtests** it against
   the last 7 days of stored events and shows on the dashboard's Rules page
   what it would have blocked, for how many sources, and whether it would have
@@ -389,6 +391,15 @@ warden rules test --repeat 3 '<a log line>'   # what the pack's rules do with it
   promotion holds for that pack version; a new version starts in its declared
   mode again. Writing `mode: enforce` in a pack you put in `rules.dirs` works
   too. The chat agent can draft rules but cannot promote packs.
+- **Shipped packs** live in `/usr/share/warden/packs` (replaced on upgrade);
+  `warden init` adds that directory to `rules.dirs`. Today it holds
+  `nuclei-cves`: the literal paths of about 3,000 Nuclei CVE templates, each
+  labelled with its CVE ids. A probe scores like any path probe (weight 3 for
+  templates tagged KEV), and `nuclei-cves-cve-probe-answered` (critical)
+  fires when the server answers such a path with 2xx, meaning this host may
+  run the vulnerable software. It ships in monitor mode: look at what it would
+  have done on the Rules page, then promote it. Regenerate it from a newer
+  templates release with `warden packs gen nuclei` (see the rules reference).
 - Before deploying a pack, check it against what this server has seen:
   `warden rules test --pack my-pack.yaml --since 7d`.
 - Packs past their `expires` date stop loading.

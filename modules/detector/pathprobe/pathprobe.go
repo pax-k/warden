@@ -22,6 +22,11 @@ func init() { module.Register("detector.pathprobe", func() module.Module { retur
 type Pattern struct {
 	Contains string `yaml:"contains"`
 	Weight   int    `yaml:"weight"`
+	// CVE and Ref name what the path probes for (packs generated from
+	// Nuclei templates: CVE ids and template ids). A CVE pattern answered
+	// with 2xx also raises <pack>-cve-probe-answered.
+	CVE []string `yaml:"cve,omitempty"`
+	Ref []string `yaml:"ref,omitempty"`
 }
 
 // PackYAML is the built-in "pathprobe-defaults" rule pack DefaultPatterns come from.
@@ -54,9 +59,17 @@ type config struct {
 }
 
 type Detector struct {
-	cfg    config
-	ruleID string
-	win    *window.Windows
+	cfg      config
+	ruleID   string
+	win      *window.Windows
+	match    *matcher
+	hasCVE   bool
+	answered map[string]time.Time // key|pattern -> last cve-probe-answered signal
+}
+
+// AnsweredRuleID is the rule id of the signal for a CVE probe answered 2xx.
+func AnsweredRuleID(ruleID string) string {
+	return strings.TrimSuffix(ruleID, "-path-probe") + "-cve-probe-answered"
 }
 
 // RuleID is the rule id of the configured detector.pathprobe.
@@ -134,6 +147,15 @@ func (d *Detector) setup(cfg config) error {
 	}
 	d.cfg = cfg
 	d.win = window.New(cfg.Window, 0)
+	keys := make([]string, len(cfg.Patterns))
+	for i, p := range cfg.Patterns {
+		keys[i] = p.Contains
+		if len(p.CVE) > 0 {
+			d.hasCVE = true
+		}
+	}
+	d.match = newMatcher(keys)
+	d.answered = map[string]time.Time{}
 	return nil
 }
 
@@ -141,18 +163,42 @@ func (d *Detector) Observe(e *model.Event) []model.Signal {
 	if e.Kind != model.KindHTTPRequest || !e.SrcIP.IsValid() {
 		return nil
 	}
-	p := e.Fields["path"]
-	uri := strings.ToLower(e.Fields["uri"])
 	weight, hit := 0, ""
-	for _, pat := range d.cfg.Patterns {
-		if strings.Contains(p, pat.Contains) || strings.Contains(uri, pat.Contains) {
-			if pat.Weight > weight {
+	var cves []string
+	var cveHit string // longest CVE pattern found in the path itself
+	seen := map[int]bool{}
+	visit := func(inPath bool) func(int) {
+		return func(i int) {
+			pat := &d.cfg.Patterns[i]
+			if len(pat.CVE) > 0 && inPath && len(pat.Contains) > len(cveHit) {
+				cveHit = pat.Contains
+			}
+			if seen[i] {
+				return
+			}
+			seen[i] = true
+			if pat.Weight > weight || (pat.Weight == weight && pat.Contains > hit) {
 				weight, hit = pat.Weight, pat.Contains
 			}
+			cves = append(cves, pat.CVE...)
 		}
 	}
+	d.match.find(e.Fields["path"], visit(true))
+	d.match.find(strings.ToLower(e.Fields["uri"]), visit(false))
 	if weight == 0 {
 		return nil
+	}
+	var out []model.Signal
+	labels := probeLabels
+	if len(cves) > 0 {
+		l := *probeLabels
+		l.CVE = (&model.Labels{}).Merge(&model.Labels{CVE: cves}).CVE
+		labels = &l
+		// Answered only counts for the path itself: a payload in the query
+		// string of a page that exists says nothing about the software.
+		if cveHit != "" && answered(e.Fields["status"]) {
+			out = append(out, d.answeredSignal(e, cveHit, labels)...)
+		}
 	}
 	// Weight-1 patterns name software a site may really run (/wp-login.php,
 	// /wp-admin, /xmlrpc.php, /cgi-bin/…). On a site that runs it they are
@@ -165,11 +211,11 @@ func (d *Detector) Observe(e *model.Event) []model.Signal {
 	key := e.SrcIP.String()
 	score := d.win.Add(key, e.Time, hit, weight, e.ID, false)
 	if score < d.cfg.Threshold {
-		return nil
+		return out
 	}
 	ids, ok := d.win.Fire(key, e.Time)
 	if !ok {
-		return nil
+		return out
 	}
 	s := model.Signal{
 		ID:       model.NewID(e.Time),
@@ -179,12 +225,43 @@ func (d *Detector) Observe(e *model.Event) []model.Signal {
 		Key:      "src_ip:" + key,
 		Summary:  fmt.Sprintf("%s: probe score %d from %s within %s (last match %q)", d.ruleID, score, key, d.cfg.Window, hit),
 		EventIDs: ids,
-		Labels:   probeLabels,
+		Labels:   labels,
 	}
 	if !d.cfg.NoPropose {
-		s.Proposes = []model.Proposal{{Kind: model.ActBlockIP, Target: key, TTL: d.cfg.BlockTTL, Reason: s.Summary, By: "rule:" + d.ruleID, Labels: probeLabels}}
+		s.Proposes = []model.Proposal{{Kind: model.ActBlockIP, Target: key, TTL: d.cfg.BlockTTL, Reason: s.Summary, By: "rule:" + d.ruleID, Labels: labels}}
 	}
-	return []model.Signal{s}
+	return append(out, s)
+}
+
+// answeredSignal: a CVE probe the server answered with 2xx means the host may
+// run the vulnerable software, so the operator should look now. Critical,
+// notify only (the requester is handled by the path-probe score). At most
+// once per source and pattern per window.
+func (d *Detector) answeredSignal(e *model.Event, pattern string, labels *model.Labels) []model.Signal {
+	key := e.SrcIP.String()
+	k := key + "|" + pattern
+	if last, ok := d.answered[k]; ok && e.Time.Sub(last) < d.cfg.Window {
+		return nil
+	}
+	if len(d.answered) > 10000 {
+		for kk, t := range d.answered {
+			if e.Time.Sub(t) >= d.cfg.Window {
+				delete(d.answered, kk)
+			}
+		}
+	}
+	d.answered[k] = e.Time
+	rid := AnsweredRuleID(d.ruleID)
+	return []model.Signal{{
+		ID:       model.NewID(e.Time),
+		Time:     e.Time,
+		RuleID:   rid,
+		Severity: model.SevCritical,
+		Key:      "src_ip:" + key,
+		Summary:  fmt.Sprintf("%s: %s answered %s to a probe for %s (%q)", rid, key, e.Fields["status"], strings.Join(labels.CVE, ", "), pattern),
+		EventIDs: []string{e.ID},
+		Labels:   labels,
+	}}
 }
 
 // Rules implements module.RuleLister.
@@ -197,7 +274,15 @@ func (d *Detector) Rules() []module.RuleInfo {
 	if !d.cfg.NoPropose {
 		info.Proposes = model.ActBlockIP
 	}
-	return []module.RuleInfo{info}
+	out := []module.RuleInfo{info}
+	if d.hasCVE {
+		out = append(out, module.RuleInfo{
+			ID: AnsweredRuleID(d.ruleID), Severity: model.SevCritical,
+			Description: "A probe for a known CVE path that the server answered 2xx: the host may run the vulnerable software",
+			Summary:     "CVE path-probe pattern and status 2xx, per src_ip and pattern within " + d.cfg.Window.String(),
+		})
+	}
+	return out
 }
 
 // answered reports whether an HTTP status means the resource exists (2xx, 3xx).

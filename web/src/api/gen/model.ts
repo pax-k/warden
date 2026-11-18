@@ -81,6 +81,11 @@ export interface Labels {
    * AttackVersion is the ATT&CK release the IDs refer to, e.g. "v19".
    */
   attack_version: string;
+  /**
+   * CVE lists the vulnerabilities the matched request probed for, e.g.
+   * CVE-2021-41773 (path-probe patterns generated from Nuclei templates).
+   */
+  cve: string[];
 }
 /**
  * IncidentState is the lifecycle of an incident. The tstype tag on

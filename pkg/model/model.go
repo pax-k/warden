@@ -86,6 +86,9 @@ type Labels struct {
 	Attack []string `json:"attack,omitempty" yaml:"attack"`
 	// AttackVersion is the ATT&CK release the IDs refer to, e.g. "v19".
 	AttackVersion string `json:"attack_version,omitempty" yaml:"attack_version"`
+	// CVE lists the vulnerabilities the matched request probed for, e.g.
+	// CVE-2021-41773 (path-probe patterns generated from Nuclei templates).
+	CVE []string `json:"cve,omitempty" yaml:"cve"`
 }
 
 // Merge combines labels for an incident: the highest confidence and
@@ -97,6 +100,7 @@ func (l *Labels) Merge(o *Labels) *Labels {
 	if l == nil {
 		c := *o
 		c.Attack = append([]string(nil), o.Attack...)
+		c.CVE = append([]string(nil), o.CVE...)
 		return &c
 	}
 	out := *l
@@ -113,7 +117,23 @@ func (l *Labels) Merge(o *Labels) *Labels {
 	if out.AttackVersion == "" {
 		out.AttackVersion = o.AttackVersion
 	}
+	out.CVE = union(l.CVE, o.CVE)
 	return &out
+}
+
+func union(a, b []string) []string {
+	if len(a)+len(b) == 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, x := range append(append([]string(nil), a...), b...) {
+		if !seen[x] {
+			seen[x] = true
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // IncidentState is the lifecycle of an incident. The tstype tag on

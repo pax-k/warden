@@ -39,8 +39,12 @@ func replayCorpus(t *testing.T, name string) corpusStats {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cves, err := LoadAny("../../packs/nuclei-cves.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var dets []module.Detector
-	for _, p := range append(Builtin(), http) {
+	for _, p := range append(Builtin(), http, cves) {
 		ds, err := fixtureDetectors(p)
 		if err != nil {
 			t.Fatal(err)

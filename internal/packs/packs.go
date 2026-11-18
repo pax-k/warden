@@ -153,6 +153,12 @@ func (p *Pack) RuleIDs() []string {
 	}
 	if len(p.PathProbe) > 0 {
 		ids = append(ids, PathProbeRuleID(p.Meta.ID))
+		for _, pat := range p.PathProbe {
+			if len(pat.CVE) > 0 {
+				ids = append(ids, pathprobe.AnsweredRuleID(PathProbeRuleID(p.Meta.ID)))
+				break
+			}
+		}
 	}
 	return ids
 }

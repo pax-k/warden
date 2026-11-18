@@ -95,7 +95,9 @@ parsers:
   - module: parser.nginx
 
 rules:
-  dirs: [/etc/warden/rules.d]   # your own packs; new packs start in monitor mode
+  # your own packs, and packs shipped with warden (nuclei-cves: CVE probe
+  # paths); new packs start in monitor mode
+  dirs: [/etc/warden/rules.d, /usr/share/warden/packs]
   on_error: keep
 
 enrichers:
