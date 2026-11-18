@@ -30,6 +30,9 @@ type response struct {
 	OK      bool           `json:"ok"`
 	Error   string         `json:"error,omitempty"`
 	Receipt *model.Receipt `json:"receipt,omitempty"`
+	// Epoch identifies this enforcer process (ping only). A new value tells
+	// the daemon the enforcer restarted and needs a reconcile.
+	Epoch string `json:"epoch,omitempty"`
 }
 
 // maxRequest fits the largest feed sets the default caps allow (block_set
@@ -60,7 +63,11 @@ type Server struct {
 	AllowedUIDs []uint32 // in addition to root; empty = rely on socket permissions
 
 	checkPeer func(net.Conn, []uint32) error // tests replace it
+	epoch     string
 }
+
+// processEpoch is fixed for the life of this process.
+var processEpoch = strconv.FormatInt(time.Now().UnixNano(), 36)
 
 // DefaultAllowedUIDs returns the uids the enforcer accepts besides root. An
 // explicit list wins. Otherwise it is the daemon user's uid, so being in the
@@ -199,7 +206,11 @@ func (s *Server) handle(ctx context.Context, c net.Conn, sem chan struct{}) {
 func (s *Server) dispatch(ctx context.Context, req request) response {
 	switch req.Method {
 	case "ping":
-		return response{OK: true}
+		epoch := s.epoch
+		if epoch == "" {
+			epoch = processEpoch
+		}
+		return response{OK: true, Epoch: epoch}
 	case "apply":
 		if req.Action == nil {
 			return response{Error: "missing action"}
@@ -286,8 +297,15 @@ func (c *Client) call(ctx context.Context, req request) (response, error) {
 }
 
 func (c *Client) Ping(ctx context.Context) error {
-	_, err := c.call(ctx, request{Method: "ping"})
+	_, err := c.Epoch(ctx)
 	return err
+}
+
+// Epoch pings the enforcer and returns its process epoch ("" from an older
+// enforcer).
+func (c *Client) Epoch(ctx context.Context) (string, error) {
+	resp, err := c.call(ctx, request{Method: "ping"})
+	return resp.Epoch, err
 }
 
 func (c *Client) Apply(ctx context.Context, a model.Action) (model.Receipt, error) {

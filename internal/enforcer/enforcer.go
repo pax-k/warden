@@ -221,6 +221,20 @@ func (l *Local) Revert(ctx context.Context, r model.Receipt) error {
 	return nil
 }
 
+// FlushFeeds empties feed sets left in the kernel by a previous enforcer. It
+// runs once at startup: their receipts died with that process, so nothing
+// would ever expire them. The daemon restores current feeds by reconciling
+// as soon as it sees the new epoch. Bans keep their kernel timeouts.
+func (l *Local) FlushFeeds(ctx context.Context) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f, ok := l.actuators[model.ActBlockSet].(interface{ FlushFeeds(context.Context) error })
+	if !ok {
+		return nil
+	}
+	return f.FlushFeeds(ctx)
+}
+
 // Run removes feed sets whose time is up, so a feed that stops updating, or
 // a daemon that stops, never leaves a stale set behind (bans expire in the
 // kernel on their own).

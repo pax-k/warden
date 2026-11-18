@@ -258,6 +258,9 @@ func enforcerCmd(load func() (*config.Config, error)) *cobra.Command {
 				return err
 			}
 			local.SetFeedCaps(enforcer.FeedCaps(cfg.Enforcer.Feeds))
+			if err := local.FlushFeeds(ctx); err != nil {
+				log.Error("flush feed sets left by a previous enforcer", "err", err)
+			}
 			go local.Run(ctx) // expires feed sets even if the daemon is gone
 			ln, err := enforcer.ListenPrivileged(cfg.Enforcer.Socket, cfg.Enforcer.SocketGroup)
 			if err != nil {
