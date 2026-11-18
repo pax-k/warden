@@ -37,6 +37,7 @@ type Store struct {
 	dropped  atomic.Uint64
 	wg       sync.WaitGroup
 	flushReq chan chan struct{}
+	stopped  chan struct{} // closed when the writer has exited
 }
 
 // Options for Open.
@@ -54,7 +55,7 @@ func Open(path string, opt Options) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(4)
-	s := &Store{db: db, evCh: make(chan model.Event, 4096), lossless: opt.Lossless, flushReq: make(chan chan struct{})}
+	s := &Store{db: db, evCh: make(chan model.Event, 4096), lossless: opt.Lossless, flushReq: make(chan chan struct{}), stopped: make(chan struct{})}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
@@ -128,12 +129,16 @@ func (s *Store) AppendEvent(e model.Event) {
 // Flush waits until all queued events are written.
 func (s *Store) Flush() {
 	done := make(chan struct{})
-	s.flushReq <- done
-	<-done
+	select {
+	case s.flushReq <- done:
+		<-done
+	case <-s.stopped: // closed: nothing left to flush
+	}
 }
 
 func (s *Store) writer() {
 	defer s.wg.Done()
+	defer close(s.stopped)
 	const maxBatch = 512
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
