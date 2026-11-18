@@ -271,6 +271,7 @@ warden scan exposure (nuclei job) ─► findings over ctl socket ────�
 | Milestone | Phases | Depends on |
 |---|---|---|
 | v0.3 Threat intel | I11 #64, I12 #65, I13 #66 | I11: I3's `warden intel update` and `internal/intel` (shipped in v0.2.0, #40); I12: I1 labels; I2 corpus and fixtures; I13's evidence needs I12's `cve` labels |
+| v0.4 Adaptive | I13c #78 (optional vulnx behind `cve_info`) | G4 #131 (chat tool registry); I13's `cve_info` |
 | v0.5 Files and host state | I14 #67 | ADR 0006 and its amendment; `auditor.listeners` |
 | v0.7 eBPF | R9 uses I11's data for `trusted_proxies: [cdn:…]` | I11 |
 | v1.0 Fleet | I15 #68 | warden-hub |

@@ -20,7 +20,7 @@ milestone up from it without reading old threads.
 | What | Where | Role |
 |---|---|---|
 | Milestones and their goals | [roadmap.md](roadmap.md) | the list; one `### vX.Y Name` section each |
-| Phase design (the "why" and "how") | `docs/*-plan.md`: [decision-models](decision-models-plan.md) (P), [rule-packs](rule-packs-plan.md) (R), [integrations](integrations-plan.md) (I1–I10), [projectdiscovery](projectdiscovery-plan.md) (I11–I15), [SpiderFoot](spiderfoot-plan.md) (S), [prevention](prevention-plan.md) (K), [runtime exploits](runtime-exploits-plan.md) (E), [Jev](jev-plan.md) (J), [agent](agent-plan.md) (A), [distribution](distribution-plan.md) (D) | source of truth for scope |
+| Phase design (the "why" and "how") | `docs/*-plan.md`: [decision-models](decision-models-plan.md) (P), [rule-packs](rule-packs-plan.md) (R), [integrations](integrations-plan.md) (I1–I10), [projectdiscovery](projectdiscovery-plan.md) (I11–I15), [SpiderFoot](spiderfoot-plan.md) (S), [prevention](prevention-plan.md) (K), [runtime exploits](runtime-exploits-plan.md) (E), [Jev](jev-plan.md) (J), [agent](agent-plan.md) (A), [distribution](distribution-plan.md) (D), [host coverage](host-coverage-plan.md) (H), [storage audit](storage-audit.md) (T) | source of truth for scope |
 | What is hardcoded, and when each seam lands | [extensibility-map.md](extensibility-map.md) (G) | check before a phase adds a format, provider, action kind or pack section |
 | Hard decisions | [docs/adr/](adr/) | must be **accepted** before code that depends on them merges |
 | Invariants and module system | [architecture.md](architecture.md), [failure-modes.md](failure-modes.md) | checked by every PR |
@@ -36,7 +36,7 @@ titles, commit subjects and the roadmap.
 A PR that breaks one of these needs an ADR first, not a review comment.
 
 1. **Pure Go, no cgo** ([ADR 0003](adr/0003-no-cgo.md)). `CGO_ENABLED=0` builds for linux amd64 and arm64.
-2. **Unprivileged daemon, tiny root enforcer** ([ADR 0002](adr/0002-privilege-separation.md)). The enforcer re-checks never-touch, TTL caps and the caller on every request. New privileged or heavy work is a one-shot job ([ADR 0006](adr/0006-one-shot-jobs.md)).
+2. **Unprivileged daemon, tiny root enforcer** ([ADR 0002](adr/0002-privilege-separation.md)). The enforcer re-checks never-touch, TTL caps and the caller on every request. New privileged or heavy work is a one-shot job ([ADR 0006](adr/0006-one-shot-jobs.md), proposed).
 3. **Proposals, not commands.** Detectors, the analyst, chat, feeds and integrations propose; `policy.Decide` decides; only the enforcer acts. Nothing new bypasses policy.
 4. **LLM is advisory** ([ADR 0004](adr/0004-llm-advisory-only.md), [ADR 0005](adr/0005-web-ui-and-chat-agent.md)). `analyst:` and `chat:` proposals are always `ask`. Untrusted text reaches a model only through `pkg/llmsafe`.
 5. **Protection ships as data.** New rules, packs, feeds and YARA sets are validated, backtested, start in **monitor**, and an operator promotes them. They hot-reload; a bad reload keeps the running set.
