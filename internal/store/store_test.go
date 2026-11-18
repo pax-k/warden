@@ -47,8 +47,18 @@ func TestStoreRoundTrip(t *testing.T) {
 	if rs, _ := s.ActiveReceipts(ctx, now); len(rs) != 1 {
 		t.Fatalf("want 1 active receipt, got %d", len(rs))
 	}
-	if n, _ := s.Offenses(ctx, model.ActBlockIP, ip.String()); n != 1 {
+	if n, _ := s.Offenses(ctx, model.ActBlockIP, ip.String(), false); n != 1 {
 		t.Fatalf("offenses = %d", n)
+	}
+	dr := model.Action{ID: model.NewID(now), Kind: model.ActBlockIP, Target: ip.String(), TTL: time.Hour, Status: model.ActionDryRun, Created: now}
+	if err := s.SaveAction(ctx, dr, "dryrun", nil); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := s.Offenses(ctx, model.ActBlockIP, ip.String(), false); n != 1 {
+		t.Fatalf("dry-run must not count when excluded, offenses = %d", n)
+	}
+	if n, _ := s.Offenses(ctx, model.ActBlockIP, ip.String(), true); n != 2 {
+		t.Fatalf("dry-run must count when included, offenses = %d", n)
 	}
 	if n, _ := s.ExpireActions(ctx, now.Add(2*time.Hour)); n != 1 {
 		t.Fatalf("expired = %d", n)

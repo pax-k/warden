@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -398,15 +399,20 @@ func (s *Store) listActions(ctx context.Context, where string, args ...any) ([]A
 	return out, rows.Err()
 }
 
-// Offenses counts previous applied/dry-run/expired actions of kind on target.
-func (s *Store) Offenses(ctx context.Context, kind model.ActionKind, target string) (int, error) {
+// Offenses counts previous enforced actions (applied, later expired or
+// reverted) of kind on target. With includeDryRun, dry-run decisions count too
+// (so dry-run mode previews realistic escalation).
+func (s *Store) Offenses(ctx context.Context, kind model.ActionKind, target string, includeDryRun bool) (int, error) {
+	statuses := []any{string(model.ActionApplied), string(model.ActionExpired), string(model.ActionReverted)}
+	if includeDryRun {
+		statuses = append(statuses, string(model.ActionDryRun))
+	}
+	q := `SELECT COUNT(*) FROM actions WHERE kind=? AND target=? AND status IN (?` + strings.Repeat(",?", len(statuses)-1) + `)`
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM actions WHERE kind=? AND target=? AND status IN (?,?,?,?)`,
-		string(kind), target, string(model.ActionApplied), string(model.ActionDryRun), string(model.ActionExpired), string(model.ActionReverted)).Scan(&n)
+	err := s.db.QueryRowContext(ctx, q, append([]any{string(kind), target}, statuses...)...).Scan(&n)
 	return n, err
 }
 
-// RecentAutoActions counts actions applied since t (for rate limiting).
 func (s *Store) RecentAutoActions(ctx context.Context, since time.Time) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM actions WHERE created>=? AND status IN (?,?,?)`,

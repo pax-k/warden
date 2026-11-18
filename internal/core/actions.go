@@ -38,7 +38,9 @@ func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model
 	if until, ok := e.active[key]; ok && until.After(now) {
 		return model.Action{}, false
 	}
-	offenses, err := e.store.Offenses(ctx, p.Kind, p.Target)
+	// Dry-run decisions only escalate while still in dry-run, so switching to
+	// enforce starts every attacker at the first ban step.
+	offenses, err := e.store.Offenses(ctx, p.Kind, p.Target, e.pol.Mode == policy.ModeDryRun)
 	if err != nil {
 		e.log.Error("offenses lookup", "err", err)
 	}

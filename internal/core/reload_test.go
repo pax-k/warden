@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/pkg/model"
@@ -45,8 +46,15 @@ func TestDryRunToEnforceReload(t *testing.T) {
 	}
 
 	attack(0)
-	if rows, _ := st.ListActions(ctx, model.ActionDryRun, 10); len(rows) != 1 {
-		t.Fatalf("want 1 dryrun action, got %d", len(rows))
+	// Seed a second, older dry-run decision: without the fix this history
+	// would escalate the first enforced ban to 7 days and require approval.
+	prev := model.Action{ID: model.NewID(time.Now().Add(-2 * time.Hour)), Kind: model.ActBlockIP, Target: "198.51.100.9",
+		TTL: time.Hour, Status: model.ActionDryRun, Created: time.Now().Add(-2 * time.Hour)}
+	if err := st.SaveAction(ctx, prev, "seeded", nil); err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := st.ListActions(ctx, model.ActionDryRun, 10); len(rows) != 2 {
+		t.Fatalf("want 2 dryrun actions, got %d", len(rows))
 	}
 
 	enforce, err := config.Parse([]byte(dryrunYAML))
@@ -60,5 +68,9 @@ func TestDryRunToEnforceReload(t *testing.T) {
 	if _, ok := act.Active()["198.51.100.9"]; !ok {
 		rows, _ := st.ListActions(ctx, "", 10)
 		t.Fatalf("attacker not blocked after switching to enforce; actions: %+v", rows)
+	}
+	// Dry-run history must not escalate the first real ban.
+	if rows, _ := st.ListActions(ctx, model.ActionApplied, 1); rows[0].TTL != time.Hour {
+		t.Fatalf("first enforced ban should be 1h, got %s", rows[0].TTL)
 	}
 }
