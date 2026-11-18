@@ -1,0 +1,39 @@
+# Example rule pack. Copy into /etc/warden/rules.d/ and adapt.
+#
+# A pack ships detection as data: metadata plus rules for detector.threshold
+# and patterns for detector.pathprobe. It is validated on its own (an error
+# fails this pack only) and starts in monitor mode: it decides as usual but
+# only records what it would have done, until you set `mode: enforce`.
+pack:
+  id: example-cms-cve
+  version: 1
+  description: Example - requests for a vulnerable template renderer in a fictional CMS
+  references:
+    - https://example.org/advisories/2026-0001
+  mode: monitor            # monitor (default) | enforce
+  expires: 2027-12-31      # optional: the pack stops loading after this date
+
+threshold:
+  # One request to the vulnerable endpoint with a template payload is enough.
+  - id: example-cms-render-payload
+    description: Template payload sent to the CMS renderer
+    match: { kind: http.req, path: "*/cms/render*", uri: "*{{*" }
+    group_by: src_ip
+    count: 1
+    window: 10m
+    severity: high
+    propose: { kind: block_ip }
+
+  # Probing the endpoint repeatedly without a payload: lower severity.
+  - id: example-cms-render-probing
+    match: { kind: http.req, path: "*/cms/render*", status: "4??|5??" }
+    group_by: src_ip
+    count: 5
+    window: 10m
+    severity: medium
+    propose: { kind: block_ip }
+
+# Extra path-probe patterns, scored like the built-in ones (weight 3 = one hit).
+pathprobe:
+  - { contains: "/cms/render?tpl=", weight: 2 }
+  - { contains: "{{constructor", weight: 3 }

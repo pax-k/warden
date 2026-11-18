@@ -158,6 +158,9 @@ type State struct {
 	Offenses int
 	// RecentActions is how many auto actions were applied within RateLimit.Per.
 	RecentActions int
+	// Monitor is set when the proposing rule is in monitor mode (a rule pack
+	// that has not been promoted): it decides as usual but never executes.
+	Monitor bool
 }
 
 // Decide returns the decision for one proposal.
@@ -222,12 +225,18 @@ func (c *Config) Decide(p model.Proposal, st State) model.Decision {
 		}
 	}
 
-	// 5. Rate limit auto actions.
+	// 5. Monitor mode: a rule that has not proved itself yet records what it
+	// would have done. never_touch and the other refusals above still win.
+	if st.Monitor && d.Verdict != model.VerdictDeny {
+		d.Verdict, d.Reason = model.VerdictDryRun, d.Reason+"; rule in monitor mode"
+	}
+
+	// 6. Rate limit auto actions.
 	if d.Verdict == model.VerdictAuto && st.RecentActions >= c.RateLimit.MaxActions {
 		d.Verdict, d.Reason = model.VerdictDryRun, d.Reason+"; rate limit exceeded"
 	}
 
-	// 6. Global dry-run mode: nothing executes.
+	// 7. Global dry-run mode: nothing executes.
 	if c.Mode == ModeDryRun && d.Verdict != model.VerdictDeny {
 		d.Verdict, d.Reason = model.VerdictDryRun, d.Reason+"; mode=dryrun"
 	}

@@ -7,7 +7,13 @@
 // "claims to be a browser", not "is a person".
 package uaclass
 
-import "strings"
+import (
+	_ "embed"
+	"fmt"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
 
 // Classes, in the order they are checked.
 const (
@@ -21,32 +27,28 @@ const (
 
 // Class lists the markers for one class.
 type Class struct {
-	Name    string
-	Markers []string // lower-case substrings
+	Name    string   `yaml:"name"`
+	Markers []string `yaml:"markers"` // lower-case substrings
 }
 
 // Default is the built-in table. Keep markers specific: a too-short marker
 // (e.g. "bot") would misfile scanners that mention it.
-var Default = []Class{
-	{Scanner, []string{
-		"sqlmap", "nikto", "nuclei", "projectdiscovery", "zgrab", "masscan", "zmap", "nmap scripting engine", "nmap",
-		"wpscan", "dirbuster", "gobuster", "dirb/", "ffuf", "fuzz faster u fool", "feroxbuster", "wfuzz", "acunetix", "nessus",
-		"openvas", "qualys", "netsparker", "burp", "whatweb", "jaeles", "arachni", "w3af", "skipfish",
-		"commix", "xsstrike", "hydra", "censysinspect", "expanse", "l9scan", "leakix", "internet-measurement",
-	}},
-	{Tool, []string{
-		"curl/", "wget/", "python-requests", "python-urllib", "python-httpx", "python/", "aiohttp", "go-http-client",
-		"java/", "okhttp", "apache-httpclient", "libwww-perl", "lwp::", "node-fetch", "axios/", "undici",
-		"httpie", "powershell", "winhttp", "scrapy", "guzzlehttp", "ruby", "php/", "rust-reqwest", "reqwest/",
-	}},
-	{Bot, []string{
-		"googlebot", "google-inspectiontool", "bingbot", "duckduckbot", "yandexbot", "baiduspider", "applebot",
-		"facebookexternalhit", "twitterbot", "slackbot", "discordbot", "linkedinbot", "telegrambot", "whatsapp",
-		"ahrefsbot", "semrushbot", "mj12bot", "dotbot", "petalbot", "bytespider", "gptbot", "chatgpt-user",
-		"claudebot", "claude-web", "ccbot", "amazonbot", "perplexitybot", "uptimerobot", "pingdom",
-		"bot/", "bot;", "crawler", "spider",
-	}},
-	{Browser, []string{"mozilla/5.0", "opera/"}},
+// PackYAML is the built-in "ua-classes" rule pack the Default table comes from.
+//
+//go:embed pack.yaml
+var PackYAML []byte
+
+// Default is the built-in table, read from PackYAML.
+var Default = mustLoadDefault()
+
+func mustLoadDefault() []Class {
+	var p struct {
+		Classes []Class `yaml:"ua_classes"`
+	}
+	if err := yaml.Unmarshal(PackYAML, &p); err != nil || len(p.Classes) == 0 {
+		panic(fmt.Sprintf("uaclass: built-in pack is invalid: %v", err))
+	}
+	return p.Classes
 }
 
 // Classifier classifies User-Agent strings with a table.

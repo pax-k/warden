@@ -123,7 +123,11 @@ func (e *Engine) Protected(addr netip.Addr) bool {
 // RuleInfos lists every loaded rule, including detectors added at runtime.
 func (e *Engine) RuleInfos() []module.RuleInfo {
 	infos := e.pipe.Rules()
-	if p := e.extra.Load(); p != nil {
+	groups := []*[]namedDetector{e.extra.Load(), e.packs.Load()}
+	for _, p := range groups {
+		if p == nil {
+			continue
+		}
 		for _, d := range *p {
 			if rl, ok := d.d.(module.RuleLister); ok {
 				for _, r := range rl.Rules() {

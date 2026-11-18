@@ -218,3 +218,24 @@ severity: critical`))
 		t.Fatalf("plain rule YAML mentions then:\n%s", b)
 	}
 }
+
+func TestGlobSpansSlashes(t *testing.T) {
+	for _, tt := range []struct {
+		pat, v string
+		want   bool
+	}{
+		{"*/foo/render*", "/x/foo/render", true},
+		{"*/foo/render*", "/a/b/foo/render?x", true},
+		{"/api/*", "/api/v1/users", true},
+		{"/api/?", "/api/x", true},
+		{"/api/?", "/api/xy", false},
+		{"4??", "404", true},
+		{"*.php", "/wp/login.php", true},
+		{"[ab]*", "b/c", true},
+		{"/admin", "/admin/x", false},
+	} {
+		if got := globMatch(tt.pat, tt.v); got != tt.want {
+			t.Errorf("globMatch(%q, %q) = %v, want %v", tt.pat, tt.v, got, tt.want)
+		}
+	}
+}

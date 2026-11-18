@@ -3,7 +3,8 @@
 // events, then an event matching `then`, for the same key within the window"
 // (e.g. a successful login after failed ones).
 //
-// Match values are globs (path.Match); `a|b` matches either alternative.
+// Match values are globs: `*` matches any characters (including `/`), `?` one
+// character, `[...]` a character class; `a|b` matches either alternative.
 package threshold
 
 import (
@@ -101,6 +102,38 @@ func (d *Detector) Provision(_ context.Context, _ module.Deps, c module.Config) 
 	return nil
 }
 
+// NewDetector builds a detector for already-parsed rules (rule packs use one
+// detector per rule, so a reload can keep the state of unchanged rules).
+func NewDetector(rules []Rule, maxKeys int) (*Detector, error) {
+	if err := ValidateRules(rules); err != nil {
+		return nil, err
+	}
+	d := &Detector{}
+	for i := range rules {
+		r := rules[i]
+		_ = r.validate() // fills defaults (propose target)
+		r.win = window.New(r.Window, maxKeys)
+		d.rules = append(d.rules, &r)
+	}
+	return d, nil
+}
+
+// ValidateRules checks rules and that their ids are unique.
+func ValidateRules(rules []Rule) error {
+	seen := map[string]bool{}
+	for i := range rules {
+		r := rules[i]
+		if err := r.validate(); err != nil {
+			return err
+		}
+		if seen[r.ID] {
+			return fmt.Errorf("threshold: duplicate rule id %q", r.ID)
+		}
+		seen[r.ID] = true
+	}
+	return nil
+}
+
 // LoadFile reads a YAML file containing a list of rules (or {rules: [...]}).
 func LoadFile(name string) ([]Rule, error) {
 	b, err := os.ReadFile(name)
@@ -166,7 +199,7 @@ func matchAll(m map[string]string, e *model.Event) bool {
 		v := e.Field(f)
 		ok := false
 		for _, alt := range strings.Split(g, "|") {
-			if hit, _ := path.Match(alt, v); hit {
+			if globMatch(alt, v) {
 				ok = true
 				break
 			}
@@ -179,6 +212,18 @@ func matchAll(m map[string]string, e *model.Event) bool {
 }
 
 func (r *Rule) matches(e *model.Event) bool { return matchAll(r.Match, e) }
+
+// slashSub stands in for '/' so path.Match's '*' also spans slashes (log
+// fields such as URL paths are not file paths).
+const slashSub = "\x00"
+
+func globMatch(pattern, v string) bool {
+	if strings.Contains(pattern, "/") || strings.Contains(v, "/") {
+		pattern, v = strings.ReplaceAll(pattern, "/", slashSub), strings.ReplaceAll(v, "/", slashSub)
+	}
+	ok, _ := path.Match(pattern, v)
+	return ok
+}
 
 func (d *Detector) Observe(e *model.Event) []model.Signal {
 	var out []model.Signal

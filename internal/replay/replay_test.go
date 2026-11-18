@@ -6,12 +6,14 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/policy"
 	"github.com/pax-k/warden/internal/replay"
+	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
 
@@ -185,5 +187,50 @@ func TestAnalystCannotActAutonomously(t *testing.T) {
 		if a := inc.Assessment; a != nil && (a.Verdict != "benign" || a.Confidence != 1) {
 			t.Errorf("assessment not sanitized: %+v", a)
 		}
+	}
+}
+
+// Rule packs: a monitor pack only records what it would do; an enforce pack
+// from the operator's rules dir acts; a broken pack makes replay fail loudly.
+func TestRulePacksMonitorAndEnforce(t *testing.T) {
+	dir := t.TempDir()
+	must := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must("foocms.yaml", `
+pack: {id: foocms, version: 1}
+threshold:
+  - {id: foocms-render, match: {kind: http.req, path: "*/foo/render*"}, group_by: src_ip, count: 1, window: 10m, severity: high, propose: {kind: block_ip}}
+`)
+	must("teapot.yaml", `
+pack: {id: teapot, version: 1, mode: enforce}
+threshold:
+  - {id: teapot-probe, match: {kind: http.req, path: "/teapot"}, group_by: src_ip, count: 1, window: 10m, severity: medium, propose: {kind: block_ip}}
+`)
+	logf := filepath.Join(dir, "access.log")
+	must("access.log", `198.51.100.150 - - [18/Nov/2026:10:05:00 +0000] "GET /cms/foo/render?t=x HTTP/1.1" 200 10 "-" "Mozilla/5.0"
+198.51.100.151 - - [18/Nov/2026:10:05:01 +0000] "GET /teapot HTTP/1.1" 418 10 "-" "Mozilla/5.0"
+`)
+	cfg := loadConfig(t, func(c *config.Config) { c.Rules.Dirs = []string{dir} })
+	res, err := replay.Run(context.Background(), cfg, []replay.Input{{Path: logf, Tag: "nginx"}}, replay.Options{Now: anchor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]store.ActionRow{}
+	for _, a := range res.Actions {
+		got[a.Target] = a
+	}
+	if a := got["198.51.100.150"]; a.Status != model.ActionDryRun || !strings.Contains(a.Decision, "monitor") || a.By != "rule:foocms-render" {
+		t.Errorf("monitor pack must only dry-run: %+v", a)
+	}
+	if a := got["198.51.100.151"]; a.Status != model.ActionApplied || a.By != "rule:teapot-probe" {
+		t.Errorf("enforce pack must act: %+v", a)
+	}
+
+	must("broken.yaml", "pack: {id: broken, version: 1}\nthreshold: [{id: b}]\n")
+	if _, err := replay.Run(context.Background(), cfg, []replay.Input{{Path: logf, Tag: "nginx"}}, replay.Options{Now: anchor}); err == nil || !strings.Contains(err.Error(), "broken.yaml") {
+		t.Fatalf("replay should report the broken pack, got %v", err)
 	}
 }

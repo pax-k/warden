@@ -89,6 +89,35 @@ export interface Bus {
 }
 
 //////////
+// source: packs.go
+
+/**
+ * PackInfo describes one rule pack as loaded (or not) for status and UI.
+ */
+export interface PackInfo {
+  id: string;
+  version: number /* int */;
+  description?: string;
+  references?: string[];
+  mode: string; // effective mode: monitor | enforce
+  source: string; // file path, or builtin:<name>
+  hash?: string; // sha256 of the file
+  builtin?: boolean; // shipped inside the binary
+  used_by?: string; // module that reads a built-in data pack
+  rules?: string[]; // rule ids
+  expires?: string; // YYYY-MM-DD
+  inactive?: string; // why it is not loaded (e.g. expired)
+  error?: string; // why it failed validation
+}
+/**
+ * PackDetector is a compiled detector from a rule pack.
+ */
+export interface PackDetector {
+  Name: string;
+  Detector: any /* module.Detector */;
+}
+
+//////////
 // source: status.go
 
 /**

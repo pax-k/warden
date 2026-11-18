@@ -1,0 +1,40 @@
+# Built-in rule pack: path-probe patterns used by detector.pathprobe when its
+# config sets no `patterns`. Each request is scored by its highest-weight
+# matching pattern; a source fires at the detector threshold (default 3) within
+# its window. Weight 3 means one hit is enough. Patterns are case-insensitive
+# substrings of the normalized path or the raw URI.
+pack:
+  id: pathprobe-defaults
+  version: 1
+  description: Paths only scanners and exploit tools ask for
+  mode: enforce
+pathprobe:
+  - { contains: "/.env", weight: 2 }
+  - { contains: "/.git/", weight: 2 }
+  - { contains: "/.aws/", weight: 2 }
+  - { contains: "/.ssh/", weight: 3 }
+  - { contains: "/.htpasswd", weight: 2 }
+  - { contains: "/wp-login.php", weight: 1 }
+  - { contains: "/wp-admin", weight: 1 }
+  - { contains: "/xmlrpc.php", weight: 1 }
+  - { contains: "/wp-config", weight: 2 }
+  - { contains: "/phpmyadmin", weight: 1 }
+  - { contains: "/pma/", weight: 1 }
+  - { contains: "/adminer", weight: 1 }
+  - { contains: "/phpinfo", weight: 1 }
+  - { contains: "/vendor/phpunit", weight: 3 }
+  - { contains: "/cgi-bin/", weight: 1 }
+  - { contains: "/boaform", weight: 2 }
+  - { contains: "/hnap1", weight: 2 }
+  - { contains: "/actuator/", weight: 1 }
+  - { contains: "/server-status", weight: 1 }
+  - { contains: "/.ds_store", weight: 1 }
+  - { contains: "/config.json", weight: 1 }
+  - { contains: "../", weight: 3 }
+  - { contains: "..%2f", weight: 3 }
+  - { contains: "/etc/passwd", weight: 3 }
+  - { contains: "/proc/self", weight: 3 }
+  - { contains: "<script", weight: 2 }
+  - { contains: "union select", weight: 3 }
+  - { contains: "${jndi:", weight: 3 }
+  - { contains: "/shell", weight: 1 }

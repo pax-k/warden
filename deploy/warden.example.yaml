@@ -30,6 +30,10 @@ parsers:
   - module: parser.sshd
   - module: parser.nginx
 
+# --- Rule packs: detection shipped as files (see packs/examples/). ---
+rules:
+  dirs: [/etc/warden/rules.d]   # each *.yaml pack loads or fails on its own; new packs start in monitor mode
+
 # --- Enrichers: add facts to events between parsing and detection. ---
 enrichers:
   # Country, network owner (ASN) and a hosting-provider flag for public source

@@ -132,6 +132,14 @@ type RuleInfo struct {
 	Proposes model.ActionKind `json:"proposes,omitempty"`
 	// YAML is the rule definition, when the detector has one.
 	YAML string `json:"yaml,omitempty"`
+	// Pack, PackVersion and Source identify the rule pack the rule comes from
+	// (empty for rules from detector config, rule_files or approved drafts).
+	Pack        string `json:"pack,omitempty"`
+	PackVersion int    `json:"pack_version,omitempty"`
+	Source      string `json:"source,omitempty"`
+	// Mode is "monitor" (decides but never executes) or "enforce"; empty
+	// means enforce.
+	Mode string `json:"mode,omitempty"`
 }
 
 // RuleLister is optionally implemented by detectors that can describe their rules.

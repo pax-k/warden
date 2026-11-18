@@ -33,6 +33,7 @@ import (
 	"github.com/pax-k/warden/internal/core"
 	"github.com/pax-k/warden/internal/ctl"
 	"github.com/pax-k/warden/internal/enforcer"
+	"github.com/pax-k/warden/internal/packs"
 	"github.com/pax-k/warden/internal/replay"
 	"github.com/pax-k/warden/internal/rulestest"
 	"github.com/pax-k/warden/internal/store"
@@ -134,6 +135,13 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// Rule packs: each pack loads or fails on its own; a bad pack never
+			// stops the daemon (see `warden rules list`).
+			pr := packs.Apply(e, cfg.Rules.Dirs, time.Now())
+			for _, err := range pr.Errors {
+				log.Error("rule pack not loaded", "err", err)
+			}
+			log.Info("rule packs loaded", "detectors", len(pr.Detectors))
 
 			ln, err := enforcer.Listen(cfg.CtlSocket, cfg.Enforcer.SocketGroup)
 			if err != nil {
@@ -337,7 +345,18 @@ line several times, e.g. to see a "5 failures in 10m" rule fire.`,
 	test.Flags().StringVar(&tag, "tag", "", "parser tag (sshd, nginx); empty tries every parser")
 	test.Flags().IntVar(&repeat, "repeat", 1, "feed each line N times")
 	rules := &cobra.Command{Use: "rules", Short: "Work with detection rules"}
-	rules.AddCommand(test)
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "List rule packs and rules: version, mode, source file, and why a pack did not load",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := load()
+			if err != nil {
+				return err
+			}
+			return rulestest.List(cmd.Context(), cfg, cmd.OutOrStdout())
+		},
+	}
+	rules.AddCommand(test, list)
 	return rules
 }
 

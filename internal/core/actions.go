@@ -48,7 +48,7 @@ func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model
 	if err != nil {
 		e.log.Error("rate lookup", "err", err)
 	}
-	d := e.pol.Decide(p, policy.State{Offenses: offenses, RecentActions: recent})
+	d := e.pol.Decide(p, policy.State{Offenses: offenses, RecentActions: recent, Monitor: e.ruleInMonitor(p.By)})
 	a := model.Action{
 		ID: model.NewID(now), Kind: p.Kind, Target: d.Proposal.Target, TTL: d.TTL,
 		Reason: p.Reason, By: p.By, Created: now,
