@@ -1,0 +1,24 @@
+# Config for `make dev` and the dashboard end-to-end tests: like replay.yaml,
+# but only SSH rules act on their own, so web-scanner bans wait for approval
+# and the approvals queue has something in it.
+host: dev
+parsers:
+  - module: parser.sshd
+  - module: parser.nginx
+detectors:
+  - module: detector.threshold
+    config:
+      rule_files: ["rules/*.yaml"]
+  - module: detector.pathprobe
+correlation:
+  window: 1h
+policy:
+  mode: enforce          # replay always uses the dry-run actuator
+  never_touch: [10.0.0.0/8, 192.0.2.10]
+  rules:
+    - match: { kind: block_ip, by: "rule:ssh-*", max_ttl: 24h }
+      decide: auto
+  default: ask
+enforcer:
+  actuators:
+    - module: actuator.dryrun

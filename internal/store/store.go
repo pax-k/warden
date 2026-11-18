@@ -543,18 +543,19 @@ func (s *Store) Prune(ctx context.Context, before time.Time) (int64, error) {
 	return res.RowsAffected()
 }
 
-// Counts returns simple totals for status output.
-func (s *Store) Counts(ctx context.Context) (map[string]int, error) {
+// Counts returns simple totals for status output. Bans past their expiry at
+// now are not counted even if housekeeping has not swept them yet.
+func (s *Store) Counts(ctx context.Context, now time.Time) (map[string]int, error) {
 	out := map[string]int{}
 	for name, q := range map[string]string{
 		"events":          `SELECT COUNT(*) FROM events`,
 		"incidents":       `SELECT COUNT(*) FROM incidents`,
 		"incidents_open":  `SELECT COUNT(*) FROM incidents WHERE state='open'`,
 		"actions_pending": `SELECT COUNT(*) FROM actions WHERE status='pending'`,
-		"bans_active":     `SELECT COUNT(*) FROM actions WHERE status='applied'`,
+		"bans_active":     `SELECT COUNT(*) FROM actions WHERE status='applied' AND (expires=0 OR expires>?1)`,
 	} {
 		var n int
-		if err := s.db.QueryRowContext(ctx, q).Scan(&n); err != nil {
+		if err := s.db.QueryRowContext(ctx, q, now.UnixNano()).Scan(&n); err != nil {
 			return nil, err
 		}
 		out[name] = n

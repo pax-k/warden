@@ -1,0 +1,142 @@
+import { useConfig, useStatus } from "../api/queries";
+import type { ModuleView } from "../api/types";
+import { ErrorNote, Field, PageHeader, Panel, Spinner } from "../components/ui";
+import { compactNumber, formatDuration } from "../lib/format";
+
+export function System() {
+  const status = useStatus();
+  const config = useConfig();
+  const s = status.data;
+  const c = config.data;
+  if (status.error || config.error) return <ErrorNote error={status.error ?? config.error} />;
+  if (!s || !c) return <Spinner />;
+
+  const counters = Object.entries(s.counters).sort(([a], [b]) => a.localeCompare(b));
+  const dropped = counters.filter(([k, v]) => k.includes("dropped") && v > 0);
+
+  return (
+    <div className="mx-auto flex max-w-[1300px] flex-col gap-3">
+      <PageHeader
+        title="System"
+        sub="What is loaded and how it is configured. Read-only: change the config file and restart to alter it."
+      />
+      {dropped.length > 0 && (
+        <div role="alert" className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-warn">
+          Records were dropped because the pipeline was behind:{" "}
+          {dropped.map(([k, v]) => `${k} = ${v}`).join(", ")}
+        </div>
+      )}
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Panel title="Daemon">
+          <dl>
+            <Field label="Host">{s.host}</Field>
+            <Field label="Version">{s.version || "—"}</Field>
+            <Field label="Uptime">{s.uptime}</Field>
+            <Field label="Data directory">
+              <span className="mono">{c.data_dir}</span>
+            </Field>
+            <Field label="Event retention">{formatDuration(c.pipeline.retention)}</Field>
+            <Field label="Correlation window">{formatDuration(c.correlation_window)}</Field>
+            <Field label="Stored">
+              {compactNumber(s.counts.events ?? 0)} events, {s.counts.incidents ?? 0} incidents
+            </Field>
+          </dl>
+        </Panel>
+
+        <Panel title="Policy">
+          <dl>
+            <Field label="Mode">
+              <span className={c.policy.mode === "enforce" ? "text-ok" : "text-sev-low"}>
+                {c.policy.mode}
+              </span>
+            </Field>
+            <Field label="Default verdict">{c.policy.default}</Field>
+            <Field label="Rate limit">
+              {c.policy.rate_limit.max_actions} automatic actions per{" "}
+              {formatDuration(c.policy.rate_limit.per)}
+            </Field>
+            <Field label="Maximum TTL">{formatDuration(c.policy.max_ttl)}</Field>
+            <Field label="Escalation">
+              {Object.entries(c.policy.escalation ?? {}).map(([k, v]) => (
+                <div key={k}>
+                  <span className="mono">{k}</span>: {v.map(formatDuration).join(" → ")}
+                </div>
+              ))}
+            </Field>
+            <Field label="Never touch">
+              <span className="mono">{c.policy.never_touch.join(", ") || "—"}</span>
+              <div className="text-[11px] text-faint">Loopback is always protected.</div>
+            </Field>
+            <Field label="Rules">
+              <ol className="space-y-0.5">
+                {c.policy.rules.map((r, i) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: policy rules are ordered and have no id
+                  <li key={i} className="mono text-[12px]">
+                    {r.kind || "*"} by {r.by || "*"}
+                    {r.max_ttl ? ` ≤ ${formatDuration(r.max_ttl)}` : ""} →{" "}
+                    <span className="text-fg">{r.decide}</span>
+                  </li>
+                ))}
+                {c.policy.rules.length === 0 && <li className="text-faint">none</li>}
+              </ol>
+            </Field>
+          </dl>
+        </Panel>
+
+        <Panel title="Modules">
+          <dl>
+            <Mods label="Sources" items={c.sources} />
+            <Mods label="Parsers" items={c.parsers} />
+            <Mods label="Detectors" items={c.detectors} />
+            <Mods label="Actuators" items={c.actuators} />
+            <Mods label="Auditors" items={c.auditors} />
+            <Mods label="Notifiers" items={c.notifiers} />
+            <Field label="Analyst">
+              {c.analyst.enabled ? (
+                <span>
+                  <span className="mono">{c.analyst.module}</span>, {c.analyst.min_severity}+ incidents,{" "}
+                  {c.analyst.daily_budget} calls/day
+                </span>
+              ) : (
+                <span className="text-faint">off</span>
+              )}
+            </Field>
+          </dl>
+        </Panel>
+
+        <Panel title="Counters" bodyClassName="max-h-96 overflow-auto">
+          <table className="w-full">
+            <tbody>
+              {counters.map(([k, v]) => (
+                <tr key={k} className="border-b border-line/50 last:border-0">
+                  <td className="mono px-3 py-1 text-[12px] break-all text-muted">{k}</td>
+                  <td className="tnum px-3 py-1 text-right">{v}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+function Mods({ label, items }: { label: string; items: ModuleView[] }) {
+  return (
+    <Field label={label}>
+      {items.length === 0 ? (
+        <span className="text-faint">none</span>
+      ) : (
+        <ul className="space-y-0.5">
+          {items.map((m) => (
+            <li key={m.name} className="mono text-[12px]">
+              {m.module}
+              {m.name !== m.module && <span className="text-muted"> ({m.name})</span>}
+              {m.tag && <span className="text-faint"> tag={m.tag}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Field>
+  );
+}

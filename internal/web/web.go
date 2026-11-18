@@ -328,7 +328,10 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		name = "index.html"
 	}
 	if st, err := fs.Stat(s.assets, name); err != nil || st.IsDir() {
-		if strings.HasPrefix(name, "assets/") || path.Ext(name) != "" {
+		// A missing file is a 404; anything else is a client-side route.
+		// (Routes may contain dots, e.g. /ips/10.0.0.5, so only known file
+		// extensions count as files.)
+		if strings.HasPrefix(name, "assets/") || staticExt[strings.ToLower(path.Ext(name))] {
 			http.NotFound(w, r)
 			return
 		}
@@ -348,6 +351,9 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
 }
+
+var staticExt = map[string]bool{".js": true, ".mjs": true, ".css": true, ".map": true, ".ico": true, ".png": true, ".svg": true,
+	".jpg": true, ".webp": true, ".woff": true, ".woff2": true, ".json": true, ".txt": true, ".webmanifest": true}
 
 const noUIPage = `<!doctype html><meta charset="utf-8"><title>warden</title>
 <body style="font:16px/1.5 system-ui;max-width:40rem;margin:4rem auto;padding:0 1rem">

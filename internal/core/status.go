@@ -29,7 +29,7 @@ type Status struct {
 }
 
 func (e *Engine) Status(ctx context.Context) (*Status, error) {
-	counts, err := e.store.Counts(ctx)
+	counts, err := e.store.Counts(ctx, e.clock.Now())
 	if err != nil {
 		return nil, err
 	}

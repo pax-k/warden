@@ -184,7 +184,7 @@ func TestGuards(t *testing.T) {
 
 func TestStaticAndSPAFallback(t *testing.T) {
 	_, srv := newTestServer(t, Options{})
-	for path, want := range map[string]string{"/": "<html>app</html>", "/incidents/abc": "<html>app</html>", "/assets/app.js": "console.log(1)"} {
+	for path, want := range map[string]string{"/": "<html>app</html>", "/incidents/abc": "<html>app</html>", "/ips/10.0.0.5": "<html>app</html>", "/ips/2001:db8::1": "<html>app</html>", "/assets/app.js": "console.log(1)"} {
 		resp, body := do(t, http.DefaultClient, "GET", srv.URL+path, "", nil)
 		if resp.StatusCode != 200 || body != want {
 			t.Errorf("GET %s = %d %q", path, resp.StatusCode, body)
