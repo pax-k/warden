@@ -9,13 +9,15 @@
 > [prevention plan](prevention-plan.md) (marked K1…K8). X1…X4 come from
 > [ADR 0008](adr/0008-deployment-model-and-integrations.md) (deployment model,
 > SIEM / SOAR / EDR). The [Jev plan](jev-plan.md) (J1…J6) and the
-> [agent plan](agent-plan.md) (A1…A5) were added on 2026-11-18.
+> [agent plan](agent-plan.md) (A1…A5) were added on 2026-11-18, and the
+> [runtime-exploits plan](runtime-exploits-plan.md) (E1…E6) on the same day.
 >
 > **v0.9 Prevention added on 2026-11-18** between v0.8 and v1.0 (no
 > renumbering): in-kernel exec blocking, memory protections and
 > self-protection ([ADR 0009](adr/0009-in-kernel-prevention.md), proposed).
 >
-> Every planned item below has a GitHub issue (#N) in the milestone of the same name.
+> Every planned item below has a GitHub issue (#N) in the milestone of the same
+> name, except the E items, which are marked "no issue yet".
 >
 > **Renumbered on 2026-11-18.** Two new milestones were added (v0.3 Threat intel and
 > v0.5 Files and host state), so later milestones moved: Adaptive v0.3 → v0.4,
@@ -233,6 +235,44 @@ its mark-benign part needs P0d #4 from v0.4).
   follow-ups, read-only audit runs, notes, `raise`, watches with TTL; the
   Compromise follow-up job.
 
+Runtime exploits ([runtime-exploits plan](runtime-exploits-plan.md)): generic
+defences against memory-corruption bugs in nginx, PHP, the JVM and similar
+runtimes (nginx2root, Java4Shell, PHP2Shell), built from what surrounds the
+payload instead of a signature per CVE. Waves: E2, E1a and E4a in parallel;
+then E1b and E6; then E3; E4b with P1.
+
+- **E2** (no issue yet) `service.fault` events: `parser.fault` for kernel
+  segfaults, systemd-coredump, unit core dumps, OOM kills, nginx and PHP-FPM
+  worker crashes, PHP memory-limit errors and JVM fatal errors;
+  `source.journald` gains raw field matches, kernel messages and per-record
+  tags; an alert-only crash-loop rule and a health item.
+- **E1a** (no issue yet) `auditor.runtime`, unprivileged: inventory of running
+  runtimes (including JREs bundled with Jira, Keycloak, …), processes running
+  since before their package was updated (start time against package install
+  time) with the CVEs that update fixed; `internal/pkgdb` (file → package);
+  `warden ctl runtimes`.
+- **E4a** (no issue yet) Extended nginx log format: optional `key=value`
+  fields after the user agent (request length and time, connection and
+  requests per connection, upstream address and status, protocol).
+- **E1b** (no issue yet) Exposure check files: YAML checks tied to CVEs
+  (config tokens, php.ini, process command lines, CPU flags, kernel modules,
+  versions), hot-reloaded, no arbitrary commands. The first file covers the
+  November 2026 nginx, JVM, PHP and kernel SCTP preconditions. A subset of
+  I10's format.
+- **E6** (no issue yet) Derived events: a pack rule may turn its signal into a
+  `derived.<rule>` event that runs through the detectors once, so ordinary
+  `temporal` rules combine weak signals per source; multi-stream pack fixtures
+  (`logs:`) that interleave access and fault lines.
+- **E3** (no issue yet) Fault attribution, a new pack section: a source active
+  before nearly every fault of a service, far more often than its share of
+  time explains (binomial tail), is proposed for a ban. Planned restarts,
+  never-touch and CDN sources are excluded. `runtime-faults` built-in pack in
+  monitor; fault facts in evidence; a corpus scenario and a VM lab test.
+- **E4b** (no issue yet) Traffic-shape outliers against the site's own
+  population (robust z on request length, requests per connection, request
+  time, error rate) as weak derived signals, combined with E3 in
+  `runtime-exploit-suspect`. Shares its statistics with P1.
+
 R7 and R8 moved to v0.5 (2026-11-18): R8 needs the one-shot job runner of
 [ADR 0006](adr/0006-one-shot-jobs.md), which v0.5 builds for I7 anyway.
 
@@ -246,6 +286,15 @@ entries and units — and tie it back to the traffic that caused it.
 - **R8** (#21, moved from v0.4) Container posture audit (privileged, caps,
   root, Docker socket mounts, `0.0.0.0` ports) as a separate root one-shot job
   without network; [ADR 0006](adr/0006-one-shot-jobs.md) amends ADR 0002.
+- **E1c** (no issue yet) Root runtime checks on R8's one-shot job runner:
+  deleted or replaced libraries in `/proc/PID/maps`, exact executable paths,
+  `nginx -T`; findings merged into `auditor.runtime` (E1a).
+  [Runtime-exploits plan](runtime-exploits-plan.md).
+- **E5** (no issue yet) `parser.auditd`: `execve` by web and app service users
+  as `proc.exec` events (a documented audit rule set; warden does not install
+  it). Shipped rules for a service user starting a shell, a downloader or
+  anything in `/tmp`, tied through E3/E6 to the source that faulted the
+  service. The bridge until the eBPF sensor (K3, v0.7).
 - **I7** (#52) `warden scan`: YARA file scanning as a one-shot systemd job outside
   the daemon (no network, CPU / IO quotas, its own hardening; ADR 0006).
   Engines: pure-Go `yargo` (default, in the static binary) and an optional
