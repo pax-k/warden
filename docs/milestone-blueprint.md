@@ -204,6 +204,7 @@ On a `release/vX.Y.0` branch:
 - [ ] Each plan's **Progress** line updated (which phases are done, with PRs).
 - [ ] [architecture.md](architecture.md) "Planned" sections moved into the main text for what shipped.
 - [ ] ADR statuses current; superseded ones marked.
+- [ ] `CLAUDE.md` files (root, `web/`, `internal/enforcer/`, `modules/`, `rules/`) still match the commands, layout and invariants.
 - [ ] Brief status set to `released vX.Y.0`; it stays as the record.
 - [ ] Merged branches deleted; worktrees cleaned.
 - [ ] Step 0 for the next milestone.

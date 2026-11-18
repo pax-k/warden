@@ -1,0 +1,122 @@
+# warden
+
+A security daemon for Linux servers, shipped as one static Go binary. It reads
+SSH, web and system logs, bans attackers with expiring nftables sets, audits
+the host nightly, and can ask an LLM to explain an incident. The README covers
+what it does for users. This file covers what you need to change it safely.
+
+**The rule behind everything:** detectors, models, feeds and integrations
+*propose*; `policy.Decide` *decides*; only the root enforcer *acts*. The
+daemon runs as an unprivileged user. The enforcer is a second process of the
+same binary, with root and `CAP_NET_ADMIN` and no network.
+
+## Invariants
+
+A change that breaks one of these needs an ADR first. The full list is
+"Invariants every phase keeps" in
+[docs/milestone-blueprint.md](docs/milestone-blueprint.md).
+
+- **No cgo** ([ADR 0003](docs/adr/0003-no-cgo.md)). `CGO_ENABLED=0` for
+  linux/amd64 and arm64. Don't add a dependency that needs cgo.
+- **The enforcer stays tiny** ([ADR 0002](docs/adr/0002-privilege-separation.md)).
+  It re-checks never-touch, TTL caps and the caller on every request. New
+  privileged or heavy work runs as a one-shot job
+  ([ADR 0006](docs/adr/0006-one-shot-jobs.md)).
+- **The LLM is advisory** ([ADR 0004](docs/adr/0004-llm-advisory-only.md),
+  [0005](docs/adr/0005-web-ui-and-chat-agent.md)). Proposals from `analyst:`
+  and `chat:` are always `ask`. Untrusted text (log lines, user agents,
+  paths) reaches a model only through `pkg/llmsafe`.
+- **Safe defaults.** New config keys default to off, monitor or dry-run.
+  New rules, packs and feeds start in **monitor**; only an operator promotes
+  them. Never flip a default to enforce.
+- **Some limits stay hardcoded on purpose.** Don't make them configurable;
+  see "Keep hardcoded" in [docs/extensibility-map.md](docs/extensibility-map.md).
+- **Never-touch is checked in both processes**, including for any new target
+  kind.
+- **Backpressure never blocks a source.** Drop and count. Every new failure
+  path gets a metric, a health signal and a line in
+  [docs/failure-modes.md](docs/failure-modes.md).
+- **Out of the traffic path** ([ADR 0008](docs/adr/0008-deployment-model-and-integrations.md)).
+  Outside tools contribute data or run as binaries in jobs. Their Go
+  libraries are not imported into the daemon.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `cmd/warden` | CLI (cobra). `modules.go` blank-imports every built-in module. |
+| `pkg/model`, `pkg/module` | The stable plugin API: domain types, module interfaces, `module.Register`. |
+| `pkg/clock`, `pkg/llmsafe` | Injectable time for tests; sanitising untrusted text for LLMs. |
+| `internal/core` | Engine: pipeline, bus, incidents, analyst and audit loops. Imports no concrete module. |
+| `internal/policy` | `Decide`: proposals become auto, ask, deny or dry-run. |
+| `internal/enforcer` | The root process and its unix-socket RPC. |
+| `internal/store` | SQLite (modernc, pure Go). Migrations live in `migrations/NNNN_*.sql`. |
+| `internal/{evidence,correlate,intel,packs,integrations,chat,drafts,web,ctl,replay,…}` | The rest of the core. |
+| `modules/<kind>/<name>` | Sources, parsers, enrichers, detectors, actuators, analysts, chat, auditors, exporters, notifiers. |
+| `rules/*.yaml` | Default detection rules, installed to `/usr/share/warden/rules/`. |
+| `packs/` | The generated CVE pack and example packs. |
+| `web/` | React dashboard, embedded with `-tags ui`. |
+| `testdata/` | Sample logs, dev configs, replay goldens, traffic corpora. |
+| `deploy/` | systemd units, Docker test images, VM lab, packaging, demos, `warden.example.yaml`. |
+| `docs/` | Architecture, ADRs, plans, roadmap, milestone briefs. |
+
+## Commands
+
+| When | Run |
+|---|---|
+| Any Go change | `make vet test` (`vet` also runs with `GOOS=linux`, so it catches Linux-only code on macOS) |
+| Before a PR | `make vet test cross`, plus `make lint` if `golangci-lint` is installed (CI doesn't run it) |
+| Changed a struct the dashboard reads | `make gen-types`, then commit `web/src/api/gen` (`make check-types` fails in CI otherwise) |
+| Frontend change | `make web-check`; `cd web && pnpm e2e` when a flow changed |
+| Changed replay output on purpose | `go test ./internal/replay -update`, and explain the golden diff in the PR |
+| Rule or pack content | `make build`, then `./bin/warden rules test --pack FILE --fixtures` and `./bin/warden rules coverage` |
+| nftables, enforcer or two-process code | `make itest`, `make smoke` (Docker or OrbStack, privileged) |
+| systemd units, packaging or jobs | `make vm-lab` (Lima) |
+| See the dashboard | `make dev` (replayed data on http://127.0.0.1:9478, token printed) or `make dev-live` |
+
+Build tags: `ui` embeds the dashboard (plain `make build` needs no Node).
+`linux && itest` marks tests that need root and real nftables. Linux-only code
+has `//go:build linux` and a `!linux` stub, so `make test` passes on macOS.
+
+## Generated files: don't edit by hand
+
+- `web/src/api/gen/`: from Go structs via tygo (`tygo.yaml`). Run `make gen-types`.
+- `packs/nuclei-cves.yaml`: run `make cve-pack`.
+- `testdata/corpus/*.log.gz`: run `make corpus`.
+- `testdata/replay` goldens: run `go test ./internal/replay -update`.
+- `internal/web/dist/`: build output of `make web` (gitignored).
+- `web/src/components/ui/`: shadcn components. Add them with the shadcn CLI and leave them unedited.
+- Shipped store migrations: never edit one. Add the next number.
+
+## Conventions
+
+- **Tests:** table-driven, next to the code, with `pkg/clock` instead of
+  `time.Now()`. `warden replay` is the main end-to-end harness.
+- **Phase IDs** (I4, X2, G0, …) come from the plans in `docs/*-plan.md`. They
+  go in branch names (`vX.Y/<id>`), issue titles and PR titles
+  (`<ID>: <what it does>`). Use `docs:`, `web:`, `ci:` or `fix:` for other
+  work. Before naming a new phase, check that the ID is free.
+- **Milestones:** `/milestone vX.Y` follows
+  [docs/milestone-blueprint.md](docs/milestone-blueprint.md). Its "Build, in
+  this order" and "Tests" sections are the definition of done for a phase.
+- **User-visible changes** go under `## Unreleased` in CHANGELOG.md in the
+  same PR, along with docs/install.md or docs/rules.md where they apply.
+- **Third-party data** (lists, snapshots, templates) needs its licence and
+  source in `moduleDataNotes` in `cmd/warden/modules.go` and in the plan.
+- **Docs style:** plain, short sentences, saying what an operator gets. No
+  marketing. Put file:line references in a doc only after checking them
+  against the code.
+- **Left to the user:** accepting ADRs, merging (unless they've said
+  otherwise for this work), tagging releases, pushing, and promoting packs
+  or feeds out of monitor.
+
+## Where to read more
+
+- [docs/architecture.md](docs/architecture.md): design principles, processes, module system, execution flows, prompt-injection posture.
+- [docs/extensibility-map.md](docs/extensibility-map.md): what is pluggable or hardcoded, and where each seam is planned. Check it before adding a format, provider, action kind or pack section.
+- [docs/adr/](docs/adr/): decisions. Check the status; some are still `proposed`.
+- [docs/policy.md](docs/policy.md), [docs/rules.md](docs/rules.md), [docs/failure-modes.md](docs/failure-modes.md): reference for policy, rules and failure behaviour.
+- [docs/roadmap.md](docs/roadmap.md) and `docs/milestones/`: what's planned and what's in flight.
+
+Directories with their own rules have a nested CLAUDE.md: `web/`,
+`internal/enforcer/`, `modules/`, `rules/` (also covers `packs/`).
