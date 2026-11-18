@@ -2,4 +2,8 @@
 
 package setup
 
-var nftablesCheck func() error // nftables exists only on Linux
+// nftables and rtnetlink exist only on Linux.
+var (
+	nftablesProbe func() (string, error)
+	datapathProbe func() ([]Hook, error)
+)
