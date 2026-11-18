@@ -17,3 +17,12 @@ rules:
     window: 5m
     severity: medium
     propose: { kind: block_ip }
+
+  - id: http-scanner-ua
+    description: Request from a known attack/scanner tool (sqlmap, nikto, nuclei, …) by its User-Agent
+    match: { kind: http.req, ua_class: scanner }
+    group_by: src_ip
+    count: 1
+    window: 10m
+    severity: high
+    propose: { kind: block_ip }
