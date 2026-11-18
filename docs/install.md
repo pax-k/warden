@@ -376,6 +376,42 @@ rules name CVEs (the shipped `nuclei-cves` pack):
   a long-unpatched host may fix more than it shows. Ubuntu has no such feed
   yet; there only the counts are reported.
 
+**Indicator feeds: TAXII, OpenCTI, MISP.** A list can also come from your own
+threat-intel platform, with your token:
+
+```yaml
+- module: enricher.iplist
+  config:
+    lists:
+      # OpenCTI (or any TAXII 2.1 server): a collection's objects endpoint
+      - name: opencti-c2
+        url: https://opencti.example/taxii2/root/collections/<id>/objects/?match[type]=indicator
+        format: taxii
+        key_env: OPENCTI_TOKEN          # value "Bearer <token>"
+        key_header: Authorization
+        confidence: 2
+      # MISP: attribute search, IP attributes marked for detection
+      - name: misp-ids
+        url: https://misp.example/attributes/restSearch
+        format: misp
+        key_env: MISP_KEY
+        key_header: Authorization
+        post_body: '{"returnFormat":"json","type":["ip-src","ip-dst","ip-src|port","ip-dst|port"],"to_ids":true,"last":"30d"}'
+```
+
+- Only indicators that are **pure IP equality** become entries
+  (`[ipv4-addr:value = '…']`, joined by `OR`); anything else (other objects,
+  `AND`, ports, time qualifiers) is ignored, so a feed cannot widen what it
+  matches. Revoked indicators and those past `valid_until` (OpenCTI's decay
+  moves it) are left out; MISP attributes count only with `to_ids`.
+- TAXII collections are read page by page (`more` / `next`) on each refresh.
+- They are lists like any other: evidence by default, a feed set if you mark
+  them `block_set: true` and promote them.
+- **Sigma indicators** do not load on their own. `warden intel pull-rules
+  opencti-c2 --out pulled.yaml` converts them into a draft pack in monitor
+  mode (with the `rules import sigma` converter) for normal review; YARA
+  indicators are counted and left for file scanning (v0.5).
+
 ## Feed sets: dropping whole lists
 
 A list in `enricher.iplist` can also be dropped in the firewall before any of
