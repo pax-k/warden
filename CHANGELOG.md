@@ -41,6 +41,20 @@ any address banned without compromising anything.
 - Approved rule drafts start in monitor; promote them with
   `warden ctl rules promote` or the Rules page.
 
+### Platform detection
+- `warden doctor` names the platform (`metal`, `vm`, `lxc`, `openvz`,
+  `container`, `k8s-pod`, `gvisor`, `wsl`) with its evidence, probes
+  nftables, the network namespace and XDP/tc programs, and ends with an
+  `enforce` verdict: bans work here, dry-run only here, or run warden on the
+  host instead. A container in its own network namespace fails.
+- The daemon checks the platform at startup and shows `platform: warn` in
+  `warden ctl health` and on the dashboard when bans would not take effect.
+- `warden init --target auto|host|docker|kubernetes-ingress|kubernetes-node|detect-only`
+  (`WARDEN_TARGET`), default `auto`. Targets are data in
+  `/usr/share/warden/catalogue/targets.yaml`. On OpenVZ, gVisor or in a
+  container's own network namespace, init writes a detection-only config
+  (no `actuator.nftables`) and says why. The policy is still always dry-run.
+
 ### Security
 - **sshd user-name framing:** a user name such as
   `x from 203.0.113.7 port 22` made warden blame 203.0.113.7. A line that

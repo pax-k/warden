@@ -137,7 +137,7 @@ func Datapath(s System) Probe {
 	for _, h := range hooks {
 		b = append(b, h.Kind+" on "+h.Iface)
 	}
-	return Probe{ProbeBad, strings.Join(b, ", ") + ": packets may be handled before nftables, so bans can be bypassed; test one with: warden ctl ban <your test IP> and connect from it"}
+	return Probe{ProbeBad, strings.Join(b, ", ") + ": packets may be handled before nftables, so bans can be bypassed: check that a banned test address really loses its connection"}
 }
 
 // Visible says which host facilities this process can see.

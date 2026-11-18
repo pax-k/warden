@@ -447,8 +447,8 @@ Adding a platform means a detector, a profile and at most a decoder.
 
 ## D6: platform facts, probes and the doctor verdict
 
-- **Platform facts** in `internal/inventory`. H1 (#148) and E1a (#118) share
-  that package, and whichever lands first creates it. One `Platform` value
+- **Platform facts** in `internal/inventory` (created by D6; H1 #148 and
+  E1a #118 extend it). One `Platform` value
   holds:
   - a kind: `metal`, `vm`, `lxc`, `openvz`, `container`, `k8s-pod`,
     `gvisor`, `wsl` or `unknown`;
@@ -475,9 +475,9 @@ Adding a platform means a detector, a profile and at most a decoder.
     `host_root`, compare this process's namespace with that of the host's
     PID 1. In a container without it, warn when every non-loopback address
     is on a container bridge. See the open questions.
-  - **Datapath.** Warn when XDP or tc BPF programs are attached to an
-    interface (read over netlink): bans may be bypassed, and here's how to
-    test.
+  - **Datapath.** Warn when an XDP program or a `clsact` / `ingress` qdisc
+    (where tc BPF classifiers run) is attached to an interface (read over
+    rtnetlink): bans may be bypassed.
   - Whether systemd, journald and host paths are visible.
 - **Doctor verdict.** A `platform` line gives the kind and the evidence. An
   `enforce` line says one of:
@@ -489,8 +489,9 @@ Adding a platform means a detector, a profile and at most a decoder.
 - **The daemon reports it too.** The namespace check needs no root, so the
   daemon runs it at startup and shows `platform: warn` in `ctl health` and on
   the dashboard. A bad deployment is then visible without running doctor.
-- **Target profiles as data:** `catalogue/targets.yaml`, next to H1's service
-  catalogue in `/usr/share/warden/catalogue/`. Each target lists:
+- **Target profiles as data:** `catalogue/targets.yaml`, installed to
+  `/usr/share/warden/catalogue/` (embedded in the binary too). H1's service
+  catalogue joins it in v0.6. Each target lists:
   - the facts it matches;
   - init defaults: `host_root`, sources, actuators, never-touch seeds;
   - what is lost compared to systemd;
@@ -677,11 +678,16 @@ RareCloud access (deferred 2026-11-19).
 
 ## Open questions (D6–D10)
 
-1. **The namespace check in a container that can't see the host's `/proc`.**
-   Use interface heuristics, or require the host's `/proc` mounted for the
-   docker target? (D6)
-2. **Recognising gVisor.** Its probes fail anyway, so this only changes the
-   label. (D6)
+1. ~~**The namespace check in a container that can't see the host's `/proc`.**~~
+   Decided in D6 (2026-11-19): interface heuristics, no host `/proc` needed.
+   First compare `/proc/self/ns/net` with `/proc/1/ns/net` when both are
+   readable. Inside an application container, if every addressed
+   non-loopback interface is a veth (`iflink` differs from `ifindex` in
+   `/sys/class/net`), the container has its own namespace. LXC containers
+   are not checked this way: their own namespace is where traffic arrives.
+   A macvlan or ipvlan container also shows as its own namespace.
+2. ~~**Recognising gVisor.**~~ Decided in D6 (2026-11-19): by gVisor's fixed
+   `/proc/version` string. Only the label changes; its probes fail anyway.
 3. **Reading pod logs in node mode** without giving the daemon a
    capability. (D4)
 4. **`actuator.edge` receipts.** Do they fit ADR 0008 §2's wording ("bans the
