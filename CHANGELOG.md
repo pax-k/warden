@@ -9,6 +9,10 @@
   download shrinks by more than 20%). Evidence lists KEV / EPSS facts for an
   incident's CVE labels (`incident.exploits`), policy rules can match
   `kev: true`, and the analyst and chat agent get a read-only `cve_info` tool.
+- `auditor.updates` names the CVEs each pending update fixes and marks the
+  known exploited ones (high severity): dnf via `updateinfo --with-cve`,
+  Debian via the Debian Security Tracker feed (new source
+  `debian-security`, pure-Go dpkg version comparison).
 - `enricher.cdncheck` (on in the example config and `warden init`): CDN, WAF
   and cloud ranges from ProjectDiscovery cdncheck v1.4.0 (MIT), bundled and
   refreshed by `warden intel update`. Sets `cdn.kind` / `cdn.provider`, shown

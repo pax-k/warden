@@ -62,7 +62,7 @@ func TestUpdateLoadLookup(t *testing.T) {
 	kevF, epssF := filepath.Join(dir, "kev.json"), filepath.Join(dir, "epss.csv.gz")
 	os.WriteFile(kevF, []byte(kevJSON(200)), 0o644)
 	os.WriteFile(epssF, epssGz(t, "cve,epss,percentile", 2000), 0o644)
-	cfg := Config{Dir: filepath.Join(dir, "intel"), KEVURL: "file://" + kevF, EPSSURL: "file://" + epssF, Refresh: 24 * time.Hour, ReloadEvery: time.Minute}
+	cfg := Config{Dir: filepath.Join(dir, "intel"), KEVURL: "file://" + kevF, EPSSURL: "file://" + epssF, Refresh: 24 * time.Hour, ReloadEvery: time.Minute, DebianRelease: "none"}
 	now := time.Now()
 	res := intel.UpdateSources(context.Background(), nil, Sources(cfg), now, false)
 	if res[0].Err != nil || res[0].Count != 201 || res[1].Err != nil || res[1].Count != 2002 {

@@ -28,7 +28,7 @@ func TestKEVPolicyAndEvidence(t *testing.T) {
 	}
 	os.WriteFile(kevF, []byte(body+`]}`), 0o644)
 	intelDir := filepath.Join(dir, "intel")
-	cfg := cve.Config{Dir: intelDir, KEVURL: "file://" + kevF, EPSSURL: "file:///nonexistent", Refresh: 24 * time.Hour, ReloadEvery: time.Minute}
+	cfg := cve.Config{Dir: intelDir, KEVURL: "file://" + kevF, EPSSURL: "file:///nonexistent", Refresh: 24 * time.Hour, ReloadEvery: time.Minute, DebianRelease: "none"}
 	if r := intel.UpdateSources(ctx, nil, cve.Sources(cfg)[:1], time.Now(), true); r[0].Err != nil {
 		t.Fatal(r[0].Err)
 	}
