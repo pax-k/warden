@@ -66,7 +66,7 @@ A change that breaks one of these needs an ADR first. The full list is
 |---|---|
 | Any Go change | `make vet test` (`vet` also runs with `GOOS=linux`, so it catches Linux-only code on macOS) |
 | Before a PR | `make vet test cross check-types`, plus `make lint` if `golangci-lint` is installed |
-| A PR is open | `/pr-review <N>`. GitHub Actions is off; this runs the CI checks locally, reviews the diff, and posts a `local-ci` status and one comment. `--fix` also pushes fixes to the PR branch, only when the user types it |
+| A PR is open | `/pr-review <N>`. GitHub Actions is off; this runs the CI checks locally, reviews the diff, and posts a `local-ci` status and one comment. `--fix` also pushes fixes to the PR branch, only when the user types it, or under `/phase --auto` when the brief's Autonomy decision allows it |
 | Right before merging | Rebase onto current `origin/main` and run `make vet test cross check-types` again. A sibling PR may have changed a signature or a generated type (#83, #166). |
 | Changed a struct the dashboard reads | `make gen-types`, then commit `web/src/api/gen` (`make check-types` fails otherwise) |
 | Frontend change | `make web-check`; `cd web && pnpm e2e` when a flow changed |

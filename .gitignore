@@ -23,3 +23,5 @@ node_modules/
 
 # demo build output (make demo-v0.3)
 /deploy/demo/*/.build/
+# unattended run logs (/phase --auto)
+.claude/runs/

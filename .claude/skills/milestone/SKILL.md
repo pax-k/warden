@@ -14,4 +14,4 @@ Argument: a milestone such as `v0.3` (optional; default is the lowest open GitHu
 3. To implement a phase: hand it to `/phase <ID>` (or `/phase` to pick the next one, `/phase --wave` for a session per unblocked phase of the current wave). That skill runs Step 3 for one phase on `vX.Y/<phase-id>` from `origin/main`, in its own worktree.
 4. When every phase is ticked: Steps 4–6.
 
-Always leave to the user: accepting ADRs, merging, tagging, pushing, and promoting packs or feeds out of monitor.
+Always leave to the user: accepting ADRs, tagging, and promoting packs or feeds out of monitor. Merging and pushing stay with the user too, unless the brief's Merging and Autonomy decisions say otherwise for this milestone (`/phase --auto`).
