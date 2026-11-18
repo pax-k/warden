@@ -1,0 +1,401 @@
+// Command warden is a lightweight Linux security daemon: it watches logs,
+// blocks attacks with TTL'd nftables bans, audits the host, and uses an LLM
+// to triage incidents. One binary, several roles:
+//
+//	warden daemon    unprivileged detection pipeline
+//	warden enforcer  privileged executor (root, no network)
+//	warden replay    run log files through the pipeline in dry-run
+//	warden ctl …     talk to a running daemon
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/pax-k/warden/internal/config"
+	"github.com/pax-k/warden/internal/core"
+	"github.com/pax-k/warden/internal/ctl"
+	"github.com/pax-k/warden/internal/enforcer"
+	"github.com/pax-k/warden/internal/replay"
+	"github.com/pax-k/warden/internal/store"
+	"github.com/pax-k/warden/pkg/clock"
+	"github.com/pax-k/warden/pkg/model"
+	"github.com/pax-k/warden/pkg/module"
+)
+
+var version = "0.1.0-dev"
+
+func main() {
+	if err := rootCmd().Execute(); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func rootCmd() *cobra.Command {
+	var cfgPath string
+	root := &cobra.Command{
+		Use:           "warden",
+		Short:         "Lightweight Linux security daemon: detect, block, audit, explain",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		Version:       version,
+	}
+	root.PersistentFlags().StringVarP(&cfgPath, "config", "c", "/etc/warden/warden.yaml", "config file")
+	load := func() (*config.Config, error) { return config.Load(cfgPath) }
+
+	root.AddCommand(daemonCmd(load), enforcerCmd(load), replayCmd(&cfgPath), auditCmd(load), checkCmd(load), modulesCmd(), ctlCmd(load))
+	return root
+}
+
+func newLogger(level string) *slog.Logger {
+	var l slog.Level
+	_ = l.UnmarshalText([]byte(level))
+	return slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: l}))
+}
+
+func signalContext() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+}
+
+func provisionActuators(ctx context.Context, cfg *config.Config, log *slog.Logger) ([]module.Actuator, error) {
+	var acts []module.Actuator
+	deps := module.Deps{Log: log, Clock: clock.Real{}, Host: cfg.Host}
+	for _, s := range cfg.Enforcer.Actuators {
+		a, err := core.Provision[module.Actuator](ctx, s, deps)
+		if err != nil {
+			return nil, err
+		}
+		acts = append(acts, a)
+	}
+	return acts, nil
+}
+
+func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
+	return &cobra.Command{
+		Use:   "daemon",
+		Short: "Run the detection pipeline (unprivileged)",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := load()
+			if err != nil {
+				return err
+			}
+			log := newLogger(cfg.LogLevel)
+			ctx, cancel := signalContext()
+			defer cancel()
+
+			if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
+				return err
+			}
+			st, err := store.Open(filepath.Join(cfg.DataDir, "warden.db"), store.Options{})
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+
+			var enf enforcer.Enforcer
+			if cfg.Enforcer.Embedded {
+				log.Warn("enforcer embedded in daemon process: development only, no privilege separation")
+				acts, err := provisionActuators(ctx, cfg, log)
+				if err != nil {
+					return err
+				}
+				if enf, err = enforcer.NewLocal(acts, cfg.NeverTouch(), cfg.Policy.MaxTTL, clock.Real{}, log.With("component", "enforcer")); err != nil {
+					return err
+				}
+			} else {
+				c := &enforcer.Client{Path: cfg.Enforcer.Socket}
+				if err := c.Ping(ctx); err != nil {
+					log.Warn("enforcer not reachable yet; actions will fail until it is", "err", err)
+				}
+				enf = c
+			}
+
+			e, err := core.New(ctx, cfg, core.Options{Log: log, Store: st, Enforcer: enf})
+			if err != nil {
+				return err
+			}
+
+			ln, err := enforcer.Listen(cfg.CtlSocket, cfg.Enforcer.SocketGroup)
+			if err != nil {
+				return fmt.Errorf("ctl socket: %w", err)
+			}
+			ctlSrv := &http.Server{Handler: ctl.Handler(e), ReadHeaderTimeout: 10 * time.Second}
+			go func() { _ = ctlSrv.Serve(ln) }()
+			defer ctlSrv.Close()
+
+			if cfg.Metrics.Listen != "" {
+				mux := http.NewServeMux()
+				mux.Handle("/metrics", e.Metrics.Handler())
+				ms := &http.Server{Addr: cfg.Metrics.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+				go func() {
+					if err := ms.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+						log.Error("metrics server", "err", err)
+					}
+				}()
+				defer ms.Close()
+			}
+
+			// SIGHUP reloads policy (other changes need a restart).
+			hup := make(chan os.Signal, 1)
+			signal.Notify(hup, syscall.SIGHUP)
+			go func() {
+				for range hup {
+					nc, err := load()
+					if err != nil {
+						log.Error("reload failed; keeping current policy", "err", err)
+						continue
+					}
+					e.ReloadPolicy(nc.Policy)
+				}
+			}()
+
+			log.Info("warden daemon started", "version", version, "mode", cfg.Policy.Mode, "host", cfg.Host)
+			err = e.Run(ctx)
+			log.Info("warden daemon stopped")
+			return err
+		},
+	}
+}
+
+func enforcerCmd(load func() (*config.Config, error)) *cobra.Command {
+	return &cobra.Command{
+		Use:   "enforcer",
+		Short: "Run the privileged enforcer (root; listens on a unix socket)",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := load()
+			if err != nil {
+				return err
+			}
+			log := newLogger(cfg.LogLevel).With("component", "enforcer")
+			ctx, cancel := signalContext()
+			defer cancel()
+			acts, err := provisionActuators(ctx, cfg, log)
+			if err != nil {
+				return err
+			}
+			local, err := enforcer.NewLocal(acts, cfg.NeverTouch(), cfg.Policy.MaxTTL, clock.Real{}, log)
+			if err != nil {
+				return err
+			}
+			ln, err := enforcer.Listen(cfg.Enforcer.Socket, cfg.Enforcer.SocketGroup)
+			if err != nil {
+				return err
+			}
+			log.Info("enforcer listening", "socket", cfg.Enforcer.Socket)
+			return (&enforcer.Server{Local: local, Log: log, AllowedUIDs: cfg.Enforcer.AllowedUIDs}).Serve(ctx, ln)
+		},
+	}
+}
+
+func replayCmd(cfgPath *string) *cobra.Command {
+	var withAnalyst, verbose bool
+	var now string
+	cmd := &cobra.Command{
+		Use:   "replay FILE[:TAG]...",
+		Short: "Replay log files through the pipeline (simulated clock, dry-run actuator)",
+		Long: `Replay feeds log files through parsers, detectors, correlation and policy exactly
+as the daemon would, using event timestamps as the clock and a dry-run actuator.
+TAG selects a parser (sshd, nginx); without it every parser is tried.`,
+		Example: "  warden replay -c testdata/replay.yaml testdata/auth.log testdata/access.log:nginx",
+		Args:    cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := config.Load(*cfgPath)
+			if err != nil {
+				return err
+			}
+			var log *slog.Logger
+			if verbose {
+				log = slog.New(slog.NewTextHandler(os.Stderr, nil))
+			}
+			var inputs []replay.Input
+			for _, a := range args {
+				inputs = append(inputs, replay.ParseInput(a))
+			}
+			ctx, cancel := signalContext()
+			defer cancel()
+			opt := replay.Options{Log: log, WithAnalyst: withAnalyst}
+			if now != "" {
+				if opt.Now, err = time.Parse(time.RFC3339, now); err != nil {
+					return fmt.Errorf("--now: %w", err)
+				}
+			}
+			res, err := replay.Run(ctx, cfg, inputs, opt)
+			if err != nil {
+				return err
+			}
+			replay.Format(cmd.OutOrStdout(), res)
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&withAnalyst, "analyst", false, "also run the LLM analyst if enabled in config (costs API calls)")
+	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "log pipeline decisions to stderr")
+	cmd.Flags().StringVar(&now, "now", "", "RFC3339 time to anchor the simulated clock (syslog lines have no year)")
+	return cmd
+}
+
+func auditCmd(load func() (*config.Config, error)) *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "audit",
+		Short: "Run the configured auditors once and print findings (no daemon needed)",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := load()
+			if err != nil {
+				return err
+			}
+			ctx, cancel := signalContext()
+			defer cancel()
+			log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+			deps := module.Deps{Log: log, Clock: clock.Real{}, Host: cfg.Host}
+			var all []model.Finding
+			for _, s := range cfg.Auditors {
+				a, err := core.Provision[module.Auditor](ctx, s, deps)
+				if err != nil {
+					return err
+				}
+				fs, err := a.Audit(ctx)
+				if err != nil {
+					fs = append(fs, model.Finding{CheckID: "error", Severity: model.SevLow, Title: "auditor failed", Detail: err.Error()})
+				}
+				for i := range fs {
+					if fs[i].Auditor == "" {
+						fs[i].Auditor = s.DisplayName()
+					}
+				}
+				all = append(all, fs...)
+			}
+			if asJSON {
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(all)
+			}
+			printFindings(cmd, all)
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
+	return cmd
+}
+
+func printFindings(cmd *cobra.Command, fs []model.Finding) {
+	tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "SEVERITY\tCHECK\tFINDING\tFIX")
+	for s := model.SevCritical; s >= model.SevInfo; s-- {
+		for _, f := range fs {
+			if f.Severity == s {
+				fmt.Fprintf(tw, "%s\t%s/%s\t%s\t%s\n", f.Severity, f.Auditor, f.CheckID, f.Title, f.Remediation)
+			}
+		}
+	}
+	tw.Flush()
+}
+
+func checkCmd(load func() (*config.Config, error)) *cobra.Command {
+	return &cobra.Command{
+		Use:   "check",
+		Short: "Validate the config file",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := load()
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "config OK: mode=%s sources=%d detectors=%d auditors=%d notifiers=%d analyst=%v\n",
+				cfg.Policy.Mode, len(cfg.Sources), len(cfg.Detectors), len(cfg.Auditors), len(cfg.Notifiers), cfg.Analyst.Enabled)
+			return nil
+		},
+	}
+}
+
+func modulesCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "modules",
+		Short: "List modules compiled into this binary",
+		Run: func(cmd *cobra.Command, _ []string) {
+			for _, id := range module.IDs() {
+				fmt.Fprintln(cmd.OutOrStdout(), id)
+			}
+		},
+	}
+}
+
+func ctlCmd(load func() (*config.Config, error)) *cobra.Command {
+	var socket string
+	cmd := &cobra.Command{Use: "ctl", Short: "Control a running daemon"}
+	cmd.PersistentFlags().StringVar(&socket, "socket", "", "ctl socket (default: ctl_socket from config)")
+	client := func() (*ctl.Client, error) {
+		if socket == "" {
+			cfg, err := load()
+			if err != nil {
+				return nil, fmt.Errorf("%w (or pass --socket)", err)
+			}
+			socket = cfg.CtlSocket
+		}
+		if _, err := os.Stat(socket); err != nil {
+			return nil, fmt.Errorf("ctl socket %s: %w", socket, err)
+		}
+		return ctl.NewClient(socket), nil
+	}
+	printJSON := func(cmd *cobra.Command, v any) error {
+		enc := json.NewEncoder(cmd.OutOrStdout())
+		enc.SetIndent("", "  ")
+		return enc.Encode(v)
+	}
+	simple := func(use, short, method, path string, q func([]string) url.Values, out func() any) *cobra.Command {
+		nargs := strings.Count(use, " ")
+		return &cobra.Command{
+			Use: use, Short: short, Args: cobra.ExactArgs(nargs),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				c, err := client()
+				if err != nil {
+					return err
+				}
+				p := path
+				for _, a := range args {
+					p = strings.Replace(p, "{}", url.PathEscape(a), 1)
+				}
+				var qv url.Values
+				if q != nil {
+					qv = q(args)
+				}
+				v := out()
+				if err := c.Do(cmd.Context(), method, p, qv, v); err != nil {
+					return err
+				}
+				return printJSON(cmd, v)
+			},
+		}
+	}
+	anyOut := func() any { var v any; return &v }
+
+	var status string
+	actions := simple("actions", "List actions (filter with --status pending|applied|dryrun|denied…)", "GET", "/v1/actions",
+		func([]string) url.Values { return url.Values{"status": {status}} }, anyOut)
+	actions.Flags().StringVar(&status, "status", "", "filter by status")
+
+	cmd.AddCommand(
+		simple("status", "Show daemon status", "GET", "/v1/status", nil, anyOut),
+		simple("incidents", "List recent incidents", "GET", "/v1/incidents", nil, anyOut),
+		simple("incident ID", "Show one incident", "GET", "/v1/incidents/{}", nil, anyOut),
+		actions,
+		simple("approve ID", "Approve a pending action", "POST", "/v1/actions/{}/approve", nil, anyOut),
+		simple("reject ID", "Reject a pending action", "POST", "/v1/actions/{}/reject", nil, anyOut),
+		simple("bans", "List active bans", "GET", "/v1/bans", nil, anyOut),
+		simple("unban IP", "Remove all active bans for an IP", "DELETE", "/v1/bans/{}", nil, anyOut),
+		simple("audit", "Run an audit now (via the daemon) and show the result", "POST", "/v1/audit", nil, anyOut),
+		simple("findings", "Show the latest audit findings", "GET", "/v1/findings", nil, anyOut),
+	)
+	return cmd
+}

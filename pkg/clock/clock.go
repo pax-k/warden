@@ -40,6 +40,13 @@ func (f *Fake) Set(t time.Time) {
 	}
 }
 
+// Jump sets the clock to t, even backwards (replay follows event timestamps).
+func (f *Fake) Jump(t time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.t = t
+}
+
 // Advance moves the clock forward by d.
 func (f *Fake) Advance(d time.Duration) {
 	f.mu.Lock()

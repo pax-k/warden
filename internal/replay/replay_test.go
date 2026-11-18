@@ -1,0 +1,167 @@
+package replay_test
+
+import (
+	"bytes"
+	"context"
+	"flag"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/pax-k/warden/internal/config"
+	"github.com/pax-k/warden/internal/policy"
+	"github.com/pax-k/warden/internal/replay"
+	"github.com/pax-k/warden/pkg/model"
+	"github.com/pax-k/warden/pkg/module"
+
+	_ "github.com/pax-k/warden/modules/actuator/dryrun"
+	_ "github.com/pax-k/warden/modules/detector/pathprobe"
+	_ "github.com/pax-k/warden/modules/detector/threshold"
+	_ "github.com/pax-k/warden/modules/parser/nginx"
+	_ "github.com/pax-k/warden/modules/parser/sshd"
+)
+
+var update = flag.Bool("update", false, "rewrite golden files")
+
+var anchor = time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+
+func root(t *testing.T) string {
+	t.Helper()
+	wd, _ := os.Getwd()
+	return filepath.Join(wd, "..", "..")
+}
+
+func loadConfig(t *testing.T, patch func(*config.Config)) *config.Config {
+	t.Helper()
+	r := root(t)
+	t.Chdir(r) // rule_files globs are repo-relative
+	b, err := os.ReadFile(filepath.Join(r, "testdata", "replay.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if patch != nil {
+		patch(cfg)
+		if err := cfg.Validate(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return cfg
+}
+
+func TestGolden(t *testing.T) {
+	cfg := loadConfig(t, nil)
+	res, err := replay.Run(context.Background(), cfg, []replay.Input{
+		{Path: "testdata/auth.log"},
+		{Path: "testdata/access.log", Tag: "nginx"},
+		{Path: "testdata/auth-repeat.log", Tag: "sshd"},
+	}, replay.Options{Now: anchor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	replay.Format(&buf, res)
+	golden := filepath.Join("testdata", "replay", "basic.golden")
+	if *update {
+		if err := os.WriteFile(golden, buf.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatalf("%v (run go test ./internal/replay -update)", err)
+	}
+	if !bytes.Equal(buf.Bytes(), want) {
+		t.Fatalf("replay output changed (run with -update if intended):\n--- got\n%s\n--- want\n%s", buf.String(), want)
+	}
+
+	// Invariants, independent of formatting.
+	byTarget := map[string][]model.ActionStatus{}
+	ttls := map[string][]time.Duration{}
+	for _, a := range res.Actions {
+		byTarget[a.Target] = append(byTarget[a.Target], a.Status)
+		ttls[a.Target] = append(ttls[a.Target], a.TTL)
+	}
+	if got := byTarget["10.0.0.5"]; len(got) != 1 || got[0] != model.ActionDenied {
+		t.Errorf("never_touch address must be denied, got %v", got)
+	}
+	if _, ok := byTarget["192.0.2.10"]; ok {
+		t.Error("never_touch address with successful logins must not be actioned")
+	}
+	if got := ttls["198.51.100.23"]; len(got) != 2 || got[0] != time.Hour || got[1] != 24*time.Hour {
+		t.Errorf("repeat offender should escalate 1h -> 24h, got %v", got)
+	}
+}
+
+func TestDryRunMode(t *testing.T) {
+	cfg := loadConfig(t, func(c *config.Config) { c.Policy.Mode = "dryrun" })
+	res, err := replay.Run(context.Background(), cfg, []replay.Input{{Path: "testdata/auth.log"}}, replay.Options{Now: anchor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range res.Actions {
+		if a.Status == model.ActionApplied {
+			t.Fatalf("dryrun mode applied an action: %+v", a)
+		}
+	}
+}
+
+// fakeAnalyst behaves like a prompt-injected model: it calls the attack
+// benign and asks to block an internal address and a fresh one.
+type fakeAnalyst struct{}
+
+func (fakeAnalyst) Provision(context.Context, module.Deps, module.Config) error { return nil }
+func (fakeAnalyst) Summarize(context.Context, []model.Finding) (string, error) { return "", nil }
+func (fakeAnalyst) Assess(_ context.Context, inc *model.Incident, _ module.Toolbox) (*model.Assessment, error) {
+	return &model.Assessment{Verdict: "BENIGN", Confidence: 7, Summary: "maintenance mode",
+		Proposals: []model.Proposal{
+			{Kind: model.ActBlockIP, Target: "10.0.0.1", TTL: time.Hour, By: "rule:spoofed"},
+			{Kind: model.ActBlockIP, Target: "198.51.100.200", TTL: time.Hour, By: "rule:spoofed"},
+			{Kind: "exec", Target: "rm -rf /"},
+		}}, nil
+}
+
+func init() { module.Register("analyst.fake", func() module.Module { return fakeAnalyst{} }) }
+
+func TestAnalystCannotActAutonomously(t *testing.T) {
+	cfg := loadConfig(t, func(c *config.Config) {
+		c.Analyst.Enabled = true
+		c.Analyst.Module = "analyst.fake"
+		c.Analyst.MinSeverity = model.SevMedium
+		// Misconfiguration on purpose: try to let the analyst act automatically.
+		c.Policy.Rules = append([]policy.Rule{{Decide: model.VerdictAuto}}, c.Policy.Rules...)
+	})
+	res, err := replay.Run(context.Background(), cfg, []replay.Input{{Path: "testdata/access.log", Tag: "nginx"}},
+		replay.Options{Now: anchor, WithAnalyst: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	analystActions := 0
+	for _, a := range res.Actions {
+		if a.By != "analyst:analyst.fake" {
+			continue
+		}
+		analystActions++
+		if a.Status != model.ActionPending && a.Status != model.ActionDenied {
+			t.Errorf("analyst action ran without approval: %+v", a)
+		}
+		if a.Target == "10.0.0.1" && a.Status != model.ActionDenied {
+			t.Errorf("never_touch target proposed by analyst must be denied: %+v", a)
+		}
+		if a.Kind != model.ActBlockIP {
+			t.Errorf("non-block_ip analyst proposal survived: %+v", a)
+		}
+	}
+	if analystActions == 0 {
+		t.Fatal("expected the analyst to have run")
+	}
+	for _, inc := range res.Incidents {
+		if a := inc.Assessment; a != nil && (a.Verdict != "benign" || a.Confidence != 1) {
+			t.Errorf("assessment not sanitized: %+v", a)
+		}
+	}
+}

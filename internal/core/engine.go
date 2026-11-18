@@ -36,6 +36,8 @@ type Options struct {
 	Sources []NamedSource
 	// DisableNotifiers skips configured notifiers (replay prints its own summary).
 	DisableNotifiers bool
+	// ReplayStart sets the simulated clock's initial time (default: now).
+	ReplayStart time.Time
 }
 
 // NamedSource is a provisioned source plus its routing tag.
@@ -119,7 +121,13 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		corr: correlate.New(cfg.Correlation.Window), active: map[string]time.Time{},
 	}
 	if opt.Replay {
-		e.fake = clock.NewFake(time.Date(time.Now().Year(), 1, 1, 0, 0, 0, 0, time.UTC))
+		// Start at wall-clock now (so syslog year inference matches recent
+		// logs); process() then follows event timestamps.
+		start := opt.ReplayStart
+		if start.IsZero() {
+			start = time.Now().UTC()
+		}
+		e.fake = clock.NewFake(start)
 		e.clock = e.fake
 	} else {
 		e.clock = clock.Real{}
@@ -342,7 +350,7 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 			ev.Source = r.Source
 		}
 		if e.fake != nil {
-			e.fake.Set(ev.Time)
+			e.fake.Jump(ev.Time)
 		}
 		e.store.AppendEvent(*ev)
 		e.Metrics.Inc(fmt.Sprintf(`warden_events_total{kind=%q}`, ev.Kind))

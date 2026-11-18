@@ -1,0 +1,25 @@
+# Config for `warden replay` and the end-to-end test. Paths are relative to
+# the repository root. Sources/enforcer/notifiers are replaced by replay.
+host: replay
+parsers:
+  - module: parser.sshd
+  - module: parser.nginx
+detectors:
+  - module: detector.threshold
+    config:
+      rule_files: ["rules/*.yaml"]
+  - module: detector.pathprobe
+correlation:
+  window: 1h
+policy:
+  mode: enforce          # replay always uses the dry-run actuator; this shows what enforce would do
+  never_touch: [10.0.0.0/8, 192.0.2.10]
+  rules:
+    - match: { kind: block_ip, by: "rule:*", max_ttl: 24h }
+      decide: auto
+    - match: { kind: block_ip, by: "analyst:*" }
+      decide: ask
+  default: ask
+enforcer:
+  actuators:
+    - module: actuator.dryrun

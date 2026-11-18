@@ -1,0 +1,19 @@
+events: 67  unparsed: 1  incidents: 7  actions: 7
+
+INCIDENTS
+  2026-11-18 10:00:10  high      src_ip:198.51.100.23         rules=ssh-bruteforce
+  2026-11-18 10:01:12  high      src_ip:203.0.113.50          rules=ssh-invalid-user-spray
+  2026-11-18 10:02:08  high      src_ip:10.0.0.5              rules=ssh-bruteforce
+  2026-11-18 10:05:02  medium    src_ip:198.51.100.77         rules=http-path-probe
+  2026-11-18 10:06:00  medium    src_ip:198.51.100.88         rules=http-path-probe
+  2026-11-18 10:07:39  medium    src_ip:198.51.100.99         rules=http-404-flood
+  2026-11-18 12:30:09  high      src_ip:198.51.100.23         rules=ssh-bruteforce
+
+DECISIONS
+  2026-11-18 10:00:10  applied  block_ip 198.51.100.23    ttl=1h0m0s   by=rule:ssh-bruteforce  (rule 0)
+  2026-11-18 10:01:12  applied  block_ip 203.0.113.50     ttl=1h0m0s   by=rule:ssh-invalid-user-spray  (rule 0)
+  2026-11-18 10:02:08  denied   block_ip 10.0.0.5         ttl=0s       by=rule:ssh-bruteforce  (target is in never_touch)
+  2026-11-18 10:05:02  applied  block_ip 198.51.100.77    ttl=1h0m0s   by=rule:http-path-probe  (rule 0)
+  2026-11-18 10:06:00  applied  block_ip 198.51.100.88    ttl=1h0m0s   by=rule:http-path-probe  (rule 0)
+  2026-11-18 10:07:39  applied  block_ip 198.51.100.99    ttl=1h0m0s   by=rule:http-404-flood  (rule 0)
+  2026-11-18 12:30:09  applied  block_ip 198.51.100.23    ttl=24h0m0s  by=rule:ssh-bruteforce  (rule 0)
