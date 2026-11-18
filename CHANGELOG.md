@@ -1,5 +1,90 @@
 # Changelog
 
+## v0.2.0 — 2026-11-18
+
+"More signal": new protection ships as data (rule packs) that proves itself in
+monitor mode and in its own tests before it blocks, reloads without a restart,
+and models judge evidence computed by code instead of raw log lines. This is
+also the first release with the web dashboard and chat agent.
+
+### Rules
+- Sigma correlation vocabulary in `detector.threshold`: `type: event_count`,
+  `value_count`, `temporal` (any order), `temporal_ordered`, and `match`
+  (building blocks referenced by id); `group_by` lists (`[src_ip, user]`);
+  `when:` conditions in expr-lang; `timespan`. Rules written for v0.1 keep
+  working. Reference: [docs/rules.md](docs/rules.md).
+- Labels: `confidence` and `spoofable` (0–3), `attack` (ATT&CK technique ids).
+  They travel with signals, proposals and incidents, appear in the evidence,
+  and policy rules can match them (`confidence: ">=3"`, `attack: "T1110*"`).
+- `ssh-login-after-failures`: a successful login after repeated failures from
+  the same address raises a critical incident (notify only).
+- `ua_class` in `parser.nginx` (scanner, tool, bot, browser, empty);
+  `http-scanner-ua` fires on the first request from sqlmap, nikto, nuclei, ….
+- `rules/intel.yaml`: one request from a Spamhaus DROP or Feodo network, or two
+  failed SSH logins from any listed address.
+
+### Rule packs
+- Packs in `/etc/warden/rules.d`: metadata, threshold rules and path-probe
+  patterns, validated one by one (a broken pack fails alone), with expiry dates.
+- New packs start in monitor mode: they decide as usual but only record what
+  they would have done. Each load backtests the pack over the last 7 days.
+  Promote or demote per pack version from the dashboard or API.
+- Hot reload on file change, SIGHUP or `warden ctl rules reload`. It is all or
+  nothing, and window state is kept for unchanged rules. Reloads are recorded.
+- Pack tests: `tests:` with log samples and the signals each rule must raise.
+  - `warden rules test --pack FILE --fixtures` runs them offline;
+    `--generate` writes the expectations.
+  - A pack failing its own tests is not loaded.
+  - `warden rules coverage` lists rules without a test. Every shipped rule has one.
+- `make corpus` records real scanner traffic (Nuclei templates against a
+  throwaway nginx); the default rules catch it on its first request.
+
+### Evidence and the analyst
+- Evidence builder: counts, distinct users, success after failures, probed
+  path classes, User-Agent classes, network owner and hosting, reputation
+  hits, labels, past incidents and ban state, computed by code and hashed. The
+  analyst leads with it, quotes raw lines only as fenced extras, and skips
+  re-assessment when the evidence has not changed.
+
+### Enrichment and intel
+- `enricher.geoip`: country, ASN, network owner and a hosting-provider flag
+  from the free DB-IP Lite databases (`warden geoip update`, monthly timer).
+- `enricher.iplist` (off by default): Spamhaus DROP (v4/v6), abuse.ch Feodo,
+  blocklist.de or your own lists. `warden intel update` runs on an hourly timer
+  and validates each download; the daemon reloads lists and keeps the last
+  good copy.
+- `enricher.warninglist`: bundled MISP warninglists (CC0) for CDNs, crawlers
+  and research scanners. An automatic block of such an address becomes `ask`
+  unless the rule's confidence is 3.
+- `warden intel lists|lookup`; `warden modules` shows data licences.
+
+### Operations
+- Failure behaviour as settings: `enforcer.on_unreachable: queue|drop` (a
+  bounded retry queue applies bans when the enforcer returns),
+  `rules.on_error: keep|fail`, store drop alerts. Health per component in
+  `GET /v1/health`, `warden ctl health` and the dashboard. See
+  [docs/failure-modes.md](docs/failure-modes.md).
+- Web dashboard (`-tags ui`, loopback, token login): live activity, incidents,
+  approvals, event search, posture, rules and packs, health.
+- Chat agent (`chat.anthropic`, off by default): reads state, proposes blocks,
+  drafts rules simulated against stored events, creates watches; never acts on
+  its own (ADR 0005).
+- New systemd units: `warden-geoip.{service,timer}`, `warden-intel.{service,timer}`.
+
+### Fixes since v0.1.0
+- Evidence includes the events that triggered the incident (flush before build).
+- Policy reloads drop stale dry-run holds; dry-run decisions no longer count
+  toward enforce-mode escalation; enforcer reloads never_touch; peer refusal race.
+- Policy read race; exact digest counts; unban and pending queries.
+
+### Known limitations
+- Systemd filesystem hardening is still verified only to load (OrbStack's LXC
+  test machines override parts of it).
+- CI is configured but does not run yet (GitHub Actions start-up failure).
+- Pack tests and the corpus cover nginx and sshd. CRS regression traffic,
+  keyed intel sources (ThreatFox, AbuseIPDB) and feed-driven set blocking are
+  planned for v0.3.
+
 ## v0.1.0 — 2026-11-18
 
 First release: a lightweight Linux security daemon that detects attacks in logs,

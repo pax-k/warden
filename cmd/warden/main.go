@@ -46,7 +46,7 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-var version = "0.1.0"
+var version = "0.2.0"
 
 func main() {
 	if err := rootCmd().Execute(); err != nil {
