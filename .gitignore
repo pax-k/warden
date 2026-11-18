@@ -7,3 +7,9 @@ coverage.out
 *.test
 .DS_Store
 /warden.yaml
+
+# web UI
+node_modules/
+/internal/web/dist/
+/web/test-results/
+/web/playwright-report/
