@@ -136,6 +136,7 @@ func (r *analystRunner) handle(ctx context.Context, id string) {
 	}
 	snap := cloneIncident(inc)
 	e.mu.Unlock()
+	e.publish(UpdateIncident, snap)
 	e.rep.Send(report.Incident(e.cfg.Host, &snap, acts))
 }
 

@@ -114,3 +114,37 @@ old events; SIGHUP reloads rules/policy; SIGTERM cancels, drains and flushes.
 - The analyst toolbox is read-only. There is no tool that allowlists, unbans
   or disables a rule.
 - Every analyst proposal goes through the same policy engine as rule proposals.
+
+## Dashboard and chat agent
+
+See [ADR 0005](adr/0005-web-ui-and-chat-agent.md).
+
+```
+browser ──HTTP (loopback, session cookie)──▶ internal/web ──▶ control API (internal/ctl)
+                                                  │                 ├─ queries, stats, approve/reject/unban
+                                                  │                 ├─ /v1/stream   ◀── core.Bus (live updates)
+                                                  │                 ├─ /v1/drafts   ── internal/drafts (simulate, review, load)
+                                                  │                 └─ /v1/chat     ── internal/chat ──▶ module.Chat (one model call)
+```
+
+- **Live updates.** The engine publishes events, incidents, actions, audits and
+  per-second rates on an in-process bus. Publishing never blocks the pipeline:
+  a subscriber that falls behind is told it lagged and re-fetches.
+- **Same API, two transports.** The unix socket serves the control API to
+  `warden ctl` under file permissions; the web listener serves the same handler
+  behind login, Host and Origin checks.
+- **Types.** The dashboard's TypeScript types are generated from the Go structs
+  the API serializes (`tygo.yaml`, `make gen-types`); CI fails when they drift.
+- **GeoIP.** `internal/geo` optionally reads a local MaxMind-format database to
+  place source addresses on a map. It is display-only and offline.
+- **Chat.** `internal/chat` owns the loop: which tools exist, input validation,
+  the per-message cap on proposals, the turn limit and the daily token budget.
+  History is stored append-only as the provider returned it and replayed
+  verbatim. Everything the agent proposes takes the path rule and analyst
+  proposals take: policy decides, and `chat:` proposals always wait for the
+  operator.
+- **Rule drafts.** `internal/drafts` replays stored events through a candidate
+  rule (windows follow event time, so the result matches what would have
+  happened live) and reports what policy would decide for each proposal. An
+  approved draft is attached to the running pipeline and written to
+  `data_dir/rules.d/`.

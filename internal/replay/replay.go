@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/pax-k/warden/internal/config"
@@ -51,6 +52,9 @@ type Options struct {
 	WithAnalyst bool
 	// Now anchors the simulated clock (syslog lines carry no year). Default: wall clock.
 	Now time.Time
+	// After, if set, runs once the replay has finished, while the engine and
+	// its store are still open (used to serve the dashboard over the result).
+	After func(ctx context.Context, e *core.Engine) error
 }
 
 // Run replays inputs. The config's sources, enforcer and notifiers are
@@ -73,10 +77,11 @@ func Run(ctx context.Context, cfg *config.Config, inputs []Input, opt Options) (
 
 	cfg.Analyst.Enabled = cfg.Analyst.Enabled && opt.WithAnalyst
 	act := dryrun.New()
-	// Reconcile/expiry happen against wall-clock "now"; the dry-run actuator
-	// only records, so a real clock is fine here.
-	_ = act.Provision(ctx, module.Deps{Log: log, Clock: clock.Real{}}, module.EmptyConfig{})
-	enf, err := enforcer.NewLocal([]module.Actuator{act}, cfg.NeverTouch(), cfg.Policy.MaxTTL, clock.Real{}, log)
+	// The enforcer shares the engine's simulated clock, so ban expiries are
+	// measured in replayed time rather than against the wall clock.
+	clk := &engineClock{}
+	_ = act.Provision(ctx, module.Deps{Log: log, Clock: clk}, module.EmptyConfig{})
+	enf, err := enforcer.NewLocal([]module.Actuator{act}, cfg.NeverTouch(), cfg.Policy.MaxTTL, clk, log)
 	if err != nil {
 		return nil, err
 	}
@@ -92,6 +97,7 @@ func Run(ctx context.Context, cfg *config.Config, inputs []Input, opt Options) (
 	if err != nil {
 		return nil, err
 	}
+	clk.e.Store(e)
 	if err := e.Run(ctx); err != nil {
 		return nil, err
 	}
@@ -105,7 +111,22 @@ func Run(ctx context.Context, cfg *config.Config, inputs []Input, opt Options) (
 	}
 	sort.SliceStable(incs, func(i, j int) bool { return incs[i].Opened.Before(incs[j].Opened) })
 	sort.SliceStable(acts, func(i, j int) bool { return acts[i].Created.Before(acts[j].Created) })
+	if opt.After != nil {
+		if err := opt.After(ctx, e); err != nil {
+			return nil, err
+		}
+	}
 	return &Result{Incidents: incs, Actions: acts, Counters: e.Metrics.Snapshot()}, nil
+}
+
+// engineClock follows the engine's clock once the engine exists.
+type engineClock struct{ e atomic.Pointer[core.Engine] }
+
+func (c *engineClock) Now() time.Time {
+	if e := c.e.Load(); e != nil {
+		return e.Now()
+	}
+	return clock.Real{}.Now()
 }
 
 // Format renders a deterministic, human-readable summary (no random IDs).

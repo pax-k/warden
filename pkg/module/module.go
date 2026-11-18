@@ -94,6 +94,34 @@ type EventQuery struct {
 	Kind  string
 	Since time.Time
 	Limit int
+	// Until, if set, is an exclusive upper time bound.
+	Until time.Time
+	// Source filters by source instance name.
+	Source string
+	// Text is a case-insensitive substring match on the raw line.
+	Text string
+	// Cursor continues a previous query: pass the Cursor of its last row to
+	// get the next (older) page.
+	Cursor string
+}
+
+// RuleInfo describes one detection rule for display.
+type RuleInfo struct {
+	ID          string         `json:"id"`
+	Detector    string         `json:"detector,omitempty"`
+	Description string         `json:"description,omitempty"`
+	Severity    model.Severity `json:"severity"`
+	// Summary is a one-line human description of the condition.
+	Summary string `json:"summary"`
+	// Proposes is the action kind the rule suggests when it fires, if any.
+	Proposes model.ActionKind `json:"proposes,omitempty"`
+	// YAML is the rule definition, when the detector has one.
+	YAML string `json:"yaml,omitempty"`
+}
+
+// RuleLister is optionally implemented by detectors that can describe their rules.
+type RuleLister interface {
+	Rules() []RuleInfo
 }
 
 // Analyst assesses incidents (typically via an LLM).

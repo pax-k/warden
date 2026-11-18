@@ -84,6 +84,7 @@ func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model
 		e.log.Error("save action", "err", err)
 	}
 	e.Metrics.Inc(fmt.Sprintf(`warden_actions_total{kind=%q,status=%q}`, a.Kind, a.Status))
+	e.publish(UpdateAction, a)
 	e.log.Info("decision", "verdict", d.Verdict, "kind", a.Kind, "target", a.Target, "ttl", a.TTL, "by", a.By, "reason", d.Reason)
 	if a.Status == model.ActionPending {
 		var incCopy *model.Incident
@@ -127,7 +128,11 @@ func (e *Engine) Approve(ctx context.Context, id string) (model.Action, error) {
 		a.Status, rec = model.ActionApplied, &r
 		e.active[key] = r.Expires
 	}
-	return a, e.store.SaveAction(ctx, a, reason, rec)
+	if err := e.store.SaveAction(ctx, a, reason, rec); err != nil {
+		return a, err
+	}
+	e.publish(UpdateAction, a)
+	return a, nil
 }
 
 // Reject discards a pending action.
@@ -143,7 +148,11 @@ func (e *Engine) Reject(ctx context.Context, id string) (model.Action, error) {
 	}
 	a.Status = model.ActionRejected
 	// keep the hold so the same proposal is not re-asked immediately
-	return a, e.store.SaveAction(ctx, a, "rejected by operator", nil)
+	if err := e.store.SaveAction(ctx, a, "rejected by operator", nil); err != nil {
+		return a, err
+	}
+	e.publish(UpdateAction, a)
+	return a, nil
 }
 
 // Unban reverts all active blocks of target.
@@ -167,6 +176,7 @@ func (e *Engine) Unban(ctx context.Context, target string) (int, error) {
 		if err := e.store.SaveAction(ctx, r.Action, "reverted by operator", nil); err != nil {
 			return n, err
 		}
+		e.publish(UpdateAction, r.Action)
 		n++
 	}
 	delete(e.active, activeKey(model.ActBlockIP, target))
@@ -215,6 +225,7 @@ func (e *Engine) housekeeping(ctx context.Context) {
 			e.log.Error("expire actions", "err", err)
 		} else if n > 0 {
 			e.log.Info("bans expired", "count", n)
+			e.publish(UpdateBansChanged, nil)
 		}
 		e.mu.Lock()
 		for k, until := range e.active {
@@ -228,8 +239,10 @@ func (e *Engine) housekeeping(ctx context.Context) {
 			if err := e.store.SaveIncident(ctx, inc); err != nil {
 				e.log.Error("close incident", "err", err)
 			}
+			e.publish(UpdateIncident, cloneIncident(inc))
 		}
 		e.mu.Unlock()
+		e.evalWatches(ctx, now)
 		if now.Sub(lastPrune) > time.Hour {
 			if n, err := e.store.Prune(ctx, now.Add(-e.cfg.Pipeline.Retention)); err == nil && n > 0 {
 				e.log.Info("pruned events", "count", n)
@@ -291,4 +304,30 @@ func (e *Engine) buildDigest(ctx context.Context, since, now time.Time) (*model.
 	}
 	rep := report.Digest(e.cfg.Host, now, since, incs, acts)
 	return &rep, nil
+}
+
+// ErrDuplicate is returned by Propose when the target is already blocked,
+// pending approval, or was decided moments ago.
+var ErrDuplicate = errors.New("target already handled")
+
+// Propose submits a proposal from outside the detection pipeline (the chat
+// agent). It takes exactly the same path as rule and analyst proposals:
+// policy decides, and anything attributed to a language model waits for the
+// operator. incidentID is optional.
+func (e *Engine) Propose(ctx context.Context, p model.Proposal, incidentID string) (store.ActionRow, error) {
+	var inc *model.Incident
+	if incidentID != "" {
+		got, err := e.store.GetIncident(ctx, incidentID)
+		if err != nil {
+			return store.ActionRow{}, fmt.Errorf("incident %q: %w", incidentID, err)
+		}
+		inc = got
+	}
+	e.mu.Lock()
+	a, ok := e.proposeLocked(ctx, inc, p)
+	e.mu.Unlock()
+	if !ok {
+		return store.ActionRow{}, ErrDuplicate
+	}
+	return e.store.GetActionRow(ctx, a.ID)
 }

@@ -39,6 +39,21 @@ tail -n 200 /var/log/nginx/access.log | warden rules test --tag nginx
 Other useful commands: `warden audit -c deploy/warden.example.yaml` (one-off host
 audit), `warden modules`, `warden check`.
 
+## Dashboard and chat agent
+
+```bash
+make dev          # dashboard over replayed sample logs on http://127.0.0.1:9478
+make dev-live     # a real daemon tailing generated attack traffic, so everything updates live
+make dev-claude   # same, with the real chat agent (reads ANTHROPIC_API_KEY from .env)
+```
+
+The dashboard shows live activity, incidents, approvals and bans, event
+search, audit findings and rules. The chat agent answers questions from
+warden's own data and can propose blocks, draft rules (replayed against stored
+events before you approve them) and set up watches. It never acts on its own:
+see [ADR 0005](docs/adr/0005-web-ui-and-chat-agent.md). `make dev` uses a
+scripted offline provider, so it needs no API key.
+
 ## Development
 
 ```bash
@@ -47,6 +62,9 @@ make vet      # vets for the host and for linux
 make itest    # nftables integration tests in a privileged Linux container
 make smoke    # enforcer + daemon end to end with real nftables bans, in a container
 make cross    # static linux/amd64 + linux/arm64 binaries
+make build-ui # binary with the dashboard embedded (needs Node + pnpm)
+make web-check && (cd web && pnpm e2e)   # frontend lint, types, unit and browser tests
+make gen-types # regenerate the dashboard's TypeScript types after changing API structs
 ```
 
 Layout: `pkg/model` + `pkg/module` are the stable plugin API; `internal/*` is the
@@ -76,6 +94,8 @@ See [docs/install.md](docs/install.md) and the hardened units in `deploy/systemd
 - [Research: how AI defenders work](docs/research.md)
 - [Architecture](docs/architecture.md)
 - [Roadmap](docs/roadmap.md)
+- [Plan: decision models and baselines](docs/decision-models-plan.md)
+- [Plan: rule packs, profiles and container coverage](docs/rule-packs-plan.md)
 - [ADRs](docs/adr/)
 
 ## License

@@ -83,3 +83,19 @@ func (p *Pipeline) Detect(ev *model.Event) []model.Signal {
 	}
 	return out
 }
+
+// Rules lists the rules of every detector that can describe them.
+func (p *Pipeline) Rules() []module.RuleInfo {
+	var out []module.RuleInfo
+	for _, d := range p.detectors {
+		rl, ok := d.d.(module.RuleLister)
+		if !ok {
+			continue
+		}
+		for _, r := range rl.Rules() {
+			r.Detector = d.name
+			out = append(out, r)
+		}
+	}
+	return out
+}

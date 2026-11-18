@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -38,6 +40,8 @@ type Options struct {
 	DisableNotifiers bool
 	// ReplayStart sets the simulated clock's initial time (default: now).
 	ReplayStart time.Time
+	// Version is reported in Status.
+	Version string
 }
 
 // NamedSource is a provisioned source plus its routing tag.
@@ -75,11 +79,16 @@ type Engine struct {
 	Metrics *metrics.Registry
 	replay  bool
 	started time.Time
+	version string
 
 	sources  []NamedSource
 	pipe     *Pipeline
 	auditors []namedAuditor
 	analyst  *analystRunner
+	bus      *Bus
+	// extra holds detectors added at runtime (approved rule drafts). It is
+	// replaced wholesale, never mutated, so the hot path reads it lock-free.
+	extra atomic.Pointer[[]namedDetector]
 
 	mu     sync.Mutex // guards corr, active and action decisions
 	corr   *correlate.Correlator
@@ -116,8 +125,9 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 	}
 	e := &Engine{
 		cfg: cfg, log: log, store: opt.Store, enf: opt.Enforcer, pol: &cfg.Policy,
-		Metrics: metrics.New(), replay: opt.Replay,
+		Metrics: metrics.New(), replay: opt.Replay, version: opt.Version,
 		corr: correlate.New(cfg.Correlation.Window), active: map[string]time.Time{},
+		bus: newBus(),
 	}
 	if opt.Replay {
 		// Start at wall-clock now (so syslog year inference matches recent
@@ -252,6 +262,7 @@ func (e *Engine) Run(ctx context.Context) error {
 		g.Go(func() error { e.housekeeping(gctx); return nil })
 		g.Go(func() error { e.auditLoop(gctx); return nil })
 		g.Go(func() error { e.digestLoop(gctx); return nil })
+		g.Go(func() error { e.rateLoop(gctx); return nil })
 	}
 
 	err := g.Wait()
@@ -313,8 +324,15 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 			e.fake.Jump(ev.Time)
 		}
 		e.store.AppendEvent(*ev)
+		e.publish(UpdateEvent, *ev)
 		e.Metrics.Inc(fmt.Sprintf(`warden_events_total{kind=%q}`, ev.Kind))
-		for _, s := range e.pipe.Detect(ev) {
+		sigs := e.pipe.Detect(ev)
+		if extra := e.extra.Load(); extra != nil {
+			for _, d := range *extra {
+				sigs = append(sigs, d.d.Observe(ev)...)
+			}
+		}
+		for _, s := range sigs {
 			e.Metrics.Inc(fmt.Sprintf(`warden_signals_total{rule=%q}`, s.RuleID))
 			e.onSignal(ctx, s)
 		}
@@ -344,11 +362,9 @@ func (e *Engine) onSignal(ctx context.Context, s model.Signal) {
 		e.log.Error("save incident", "err", err)
 	}
 	notify := (res.New || res.Escalated || actioned) && inc.Severity >= e.cfg.Reporting.AlertMinSeverity
-	var snapshot model.Incident
-	if notify || e.analyst != nil {
-		snapshot = cloneIncident(inc)
-	}
+	snapshot := cloneIncident(inc)
 	e.mu.Unlock()
+	e.publish(UpdateIncident, snapshot)
 
 	if notify {
 		e.rep.Send(report.Incident(e.cfg.Host, &snapshot, acts))
@@ -367,3 +383,81 @@ func cloneIncident(in *model.Incident) model.Incident {
 	}
 	return out
 }
+
+// rateLoop publishes per-second event rates derived from the counters.
+func (e *Engine) rateLoop(ctx context.Context) {
+	const prefix = `warden_events_total{kind="`
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	prev, last := e.Metrics.Snapshot(), time.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		if e.bus.Subscribers() == 0 {
+			prev, last = e.Metrics.Snapshot(), time.Now()
+			continue
+		}
+		cur, now := e.Metrics.Snapshot(), time.Now()
+		r := Rate{Seconds: now.Sub(last).Seconds(), Events: map[string]uint64{}}
+		for k, v := range cur {
+			if !strings.HasPrefix(k, prefix) {
+				continue
+			}
+			if d := v - prev[k]; d > 0 {
+				kind := strings.TrimSuffix(strings.TrimPrefix(k, prefix), `"}`)
+				r.Events[kind] = d
+				r.Total += d
+			}
+		}
+		prev, last = cur, now
+		e.publish(UpdateRate, r)
+	}
+}
+
+// AddDetector attaches a detector to the running pipeline (used for approved
+// rule drafts). It fails if a detector of that name is already attached.
+func (e *Engine) AddDetector(name string, d module.Detector) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var cur []namedDetector
+	if p := e.extra.Load(); p != nil {
+		cur = *p
+	}
+	for _, x := range cur {
+		if x.name == name {
+			return fmt.Errorf("%w: detector %q is already attached", ErrConflict, name)
+		}
+	}
+	next := append(append([]namedDetector{}, cur...), namedDetector{name, d})
+	e.extra.Store(&next)
+	e.publish(UpdateRules, nil)
+	return nil
+}
+
+// RemoveDetector detaches a detector added with AddDetector.
+func (e *Engine) RemoveDetector(name string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	p := e.extra.Load()
+	if p == nil {
+		return false
+	}
+	next := make([]namedDetector, 0, len(*p))
+	for _, x := range *p {
+		if x.name != name {
+			next = append(next, x)
+		}
+	}
+	if len(next) == len(*p) {
+		return false
+	}
+	e.extra.Store(&next)
+	e.publish(UpdateRules, nil)
+	return true
+}
+
+// NotifyRulesChanged tells live subscribers that rules or drafts changed.
+func (e *Engine) NotifyRulesChanged() { e.publish(UpdateRules, nil) }

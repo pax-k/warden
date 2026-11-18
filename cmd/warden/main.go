@@ -10,6 +10,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +36,7 @@ import (
 	"github.com/pax-k/warden/internal/replay"
 	"github.com/pax-k/warden/internal/rulestest"
 	"github.com/pax-k/warden/internal/store"
+	"github.com/pax-k/warden/internal/web"
 	"github.com/pax-k/warden/pkg/clock"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
@@ -127,7 +130,7 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 				enf = c
 			}
 
-			e, err := core.New(ctx, cfg, core.Options{Log: log, Store: st, Enforcer: enf})
+			e, err := core.New(ctx, cfg, core.Options{Log: log, Store: st, Enforcer: enf, Version: version})
 			if err != nil {
 				return err
 			}
@@ -136,9 +139,23 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("ctl socket: %w", err)
 			}
-			ctlSrv := &http.Server{Handler: ctl.Handler(e), ReadHeaderTimeout: 10 * time.Second}
+			api := apiHandler(ctx, cfg, e, log, filepath.Join(cfg.DataDir, "rules.d"))
+			ctlSrv := &http.Server{Handler: api, ReadHeaderTimeout: 10 * time.Second}
 			go func() { _ = ctlSrv.Serve(ln) }()
 			defer ctlSrv.Close()
+
+			if cfg.Web.Listen != "" {
+				ws, err := newWebServer(cfg, api, log, os.Getenv(cfg.Web.TokenEnv))
+				if err != nil {
+					return err
+				}
+				go func() {
+					if err := ws.Run(ctx); err != nil {
+						log.Error("web server", "err", err)
+					}
+				}()
+				log.Info("dashboard listening", "addr", cfg.Web.Listen, "ui", web.HasUI())
+			}
 
 			if cfg.Metrics.Listen != "" {
 				mux := http.NewServeMux()
@@ -219,7 +236,7 @@ func enforcerCmd(load func() (*config.Config, error)) *cobra.Command {
 
 func replayCmd(cfgPath *string) *cobra.Command {
 	var withAnalyst, verbose bool
-	var now string
+	var now, serve string
 	cmd := &cobra.Command{
 		Use:   "replay FILE[:TAG]...",
 		Short: "Replay log files through the pipeline (simulated clock, dry-run actuator)",
@@ -244,6 +261,24 @@ TAG selects a parser (sshd, nginx); without it every parser is tried.`,
 			ctx, cancel := signalContext()
 			defer cancel()
 			opt := replay.Options{Log: log, WithAnalyst: withAnalyst}
+			if serve != "" {
+				cfg.Web.Listen = serve
+				opt.After = func(ctx context.Context, e *core.Engine) error {
+					token := os.Getenv(cfg.Web.TokenEnv)
+					if token == "" {
+						var raw [16]byte
+						_, _ = rand.Read(raw[:])
+						token = hex.EncodeToString(raw[:])
+					}
+					wlog := slog.New(slog.NewTextHandler(os.Stderr, nil))
+					ws, err := newWebServer(cfg, apiHandler(ctx, cfg, e, wlog, ""), wlog, token)
+					if err != nil {
+						return err
+					}
+					fmt.Fprintf(cmd.ErrOrStderr(), "replay finished; dashboard on http://%s (login token: %s)\nCtrl-C to stop.\n", serve, token)
+					return ws.Run(ctx)
+				}
+			}
 			if now != "" {
 				if opt.Now, err = time.Parse(time.RFC3339, now); err != nil {
 					return fmt.Errorf("--now: %w", err)
@@ -259,6 +294,7 @@ TAG selects a parser (sshd, nginx); without it every parser is tried.`,
 	}
 	cmd.Flags().BoolVar(&withAnalyst, "analyst", false, "also run the LLM analyst if enabled in config (costs API calls)")
 	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "log pipeline decisions to stderr")
+	cmd.Flags().StringVar(&serve, "serve", "", "after replaying, serve the dashboard over the result on this address (e.g. 127.0.0.1:9478)")
 	cmd.Flags().StringVar(&now, "now", "", "RFC3339 time to anchor the simulated clock (syslog lines have no year)")
 	return cmd
 }

@@ -113,3 +113,16 @@ func (d *Detector) Observe(e *model.Event) []model.Signal {
 	}
 	return []model.Signal{s}
 }
+
+// Rules implements module.RuleLister.
+func (d *Detector) Rules() []module.RuleInfo {
+	info := module.RuleInfo{
+		ID: RuleID, Severity: d.cfg.Severity,
+		Description: "Requests for paths that only scanners ask for (.env, .git, wp-login, traversal, …)",
+		Summary:     fmt.Sprintf("probe score %d per src_ip within %s (%d patterns)", d.cfg.Threshold, d.cfg.Window, len(d.cfg.Patterns)),
+	}
+	if !d.cfg.NoPropose {
+		info.Proposes = model.ActBlockIP
+	}
+	return []module.RuleInfo{info}
+}

@@ -14,6 +14,21 @@ jobs:
       - run: make vet
       - run: make test
       - run: make cross
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml }
+      - run: make check-types
+      - run: make web-check
+      - run: make build-ui
+      - run: go vet -tags ui ./internal/web/
+      - run: cd web && pnpm exec playwright install --with-deps chromium && pnpm e2e
   itest:
     runs-on: ubuntu-latest
     steps:

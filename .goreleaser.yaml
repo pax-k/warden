@@ -1,4 +1,7 @@
 version: 2
+before:
+  hooks:
+    - make web   # the dashboard is embedded with the ui tag
 builds:
   - main: ./cmd/warden
     binary: warden
@@ -6,6 +9,7 @@ builds:
     goos: [linux]
     goarch: [amd64, arm64]
     flags: [-trimpath]
+    tags: [ui]
     ldflags: ["-s -w -X main.version={{.Version}}"]
 archives:
   - files:

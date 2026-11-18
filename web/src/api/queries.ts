@@ -1,0 +1,114 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { api, type EventFilter } from "./client";
+
+export const useStatus = () =>
+  useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: 15_000 });
+
+/**
+ * "Now" in milliseconds. A replayed store lives in the past, so relative times
+ * are measured against the server's clock there instead of the wall clock.
+ */
+export function useNow(tickMs = 1000): number {
+  const { data } = useStatus();
+  const [wall, setWall] = useState(() => Date.now());
+  const replay = data?.replay === true;
+  useEffect(() => {
+    if (replay) return;
+    const id = setInterval(() => setWall(Date.now()), tickMs);
+    return () => clearInterval(id);
+  }, [replay, tickMs]);
+  return replay && data ? Date.parse(data.now) : wall;
+}
+
+export const useConfig = () => useQuery({ queryKey: ["config"], queryFn: api.config, staleTime: 60_000 });
+
+export const useHistogram = (f: EventFilter & { bucket?: string }, refetchMs = 30_000) =>
+  useQuery({
+    queryKey: ["histogram", f],
+    queryFn: () => api.histogram(f),
+    refetchInterval: refetchMs,
+    placeholderData: keepPreviousData,
+  });
+
+export const useTop = (f: EventFilter) =>
+  useQuery({
+    queryKey: ["top", f],
+    queryFn: () => api.top(f),
+    refetchInterval: 30_000,
+    placeholderData: keepPreviousData,
+  });
+
+export const useIncidents = (f: Parameters<typeof api.incidents>[0]) =>
+  useQuery({
+    queryKey: ["incidents", f],
+    queryFn: () => api.incidents(f),
+    placeholderData: keepPreviousData,
+  });
+
+export const useIncident = (id: string) =>
+  useQuery({ queryKey: ["incident", id], queryFn: () => api.incident(id) });
+
+export const useActions = (f: Parameters<typeof api.actions>[0]) =>
+  useQuery({ queryKey: ["actions", f], queryFn: () => api.actions(f), placeholderData: keepPreviousData });
+
+export const useAction = (id: string) =>
+  useQuery({ queryKey: ["action", id], queryFn: () => api.action(id) });
+
+export const useBans = () => useQuery({ queryKey: ["bans"], queryFn: api.bans, refetchInterval: 60_000 });
+
+export const useFindings = () => useQuery({ queryKey: ["findings"], queryFn: api.findings });
+
+export const useRules = (since = "7d") =>
+  useQuery({ queryKey: ["rules", since], queryFn: () => api.rules(since) });
+
+export const useIp = (addr: string) => useQuery({ queryKey: ["ip", addr], queryFn: () => api.ip(addr) });
+
+function useInvalidating<TArg, TRes>(fn: (arg: TArg) => Promise<TRes>, keys: string[]) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSettled: () => {
+      for (const k of keys) qc.invalidateQueries({ queryKey: [k] });
+    },
+  });
+}
+
+const ACTION_KEYS = ["actions", "action", "bans", "status", "ip"];
+export const useApprove = () => useInvalidating(api.approve, ACTION_KEYS);
+export const useReject = () => useInvalidating(api.reject, ACTION_KEYS);
+export const useUnban = () => useInvalidating(api.unban, ACTION_KEYS);
+export const useRunAudit = () => useInvalidating(api.runAudit, ["findings"]);
+
+export const useDrafts = (status?: string) =>
+  useQuery({ queryKey: ["drafts", status ?? ""], queryFn: () => api.drafts(status) });
+export const useDraft = (id: string) =>
+  useQuery({ queryKey: ["drafts", "one", id], queryFn: () => api.draft(id) });
+export const useDecideDraft = () =>
+  useInvalidating(
+    (a: { id: string; verb: "approve" | "reject" | "retire" }) => api.decideDraft(a.id, a.verb),
+    ["drafts", "rules"],
+  );
+export const useCreateDraft = () => useInvalidating(api.createDraft, ["drafts"]);
+
+export const useWatches = () =>
+  useQuery({ queryKey: ["watches"], queryFn: api.watches, refetchInterval: 30_000 });
+export const usePatchWatch = () =>
+  useInvalidating(
+    (a: { id: string; enabled?: boolean; notify?: boolean }) =>
+      api.patchWatch(a.id, { enabled: a.enabled, notify: a.notify }),
+    ["watches"],
+  );
+export const useDeleteWatch = () => useInvalidating(api.deleteWatch, ["watches"]);
+export const useCreateWatch = () => useInvalidating(api.createWatch, ["watches"]);
+
+/** GeoIP details for some addresses; `enabled` is false when no database is configured. */
+export const useGeo = (ips: string[]) => {
+  const key = [...ips].sort().join(",");
+  return useQuery({
+    queryKey: ["geo", key],
+    queryFn: () => api.geo(key ? key.split(",") : []),
+    staleTime: 10 * 60_000,
+    placeholderData: keepPreviousData,
+  });
+};

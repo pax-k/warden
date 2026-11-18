@@ -1,0 +1,307 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useCallback } from "react";
+import { api } from "../api/client";
+import { useActions, useIncident, useIncidents } from "../api/queries";
+import { type Event, type Incident, SEVERITIES, type Severity } from "../api/types";
+import { ActionCard } from "../components/ActionCard";
+import { useAsk } from "../components/chat-context";
+import { columnHelper, DataTable } from "../components/DataTable";
+import {
+  Button,
+  Choice,
+  cn,
+  Empty,
+  ErrorNote,
+  Field,
+  IpChip,
+  PageHeader,
+  Panel,
+  SeverityBadge,
+  Spinner,
+  StatusBadge,
+  TimeAgo,
+} from "../components/kit";
+import { clockTime, fullTime, ipFromKey, severityRank } from "../lib/format";
+
+export interface IncidentSearch {
+  state?: string;
+  min_severity?: Severity;
+}
+
+const col = columnHelper<Incident>();
+const incidentColumns = [
+  col.accessor((inc) => severityRank[inc.severity], {
+    id: "severity",
+    header: "Severity",
+    sortFn: "basic",
+    cell: (c) => <SeverityBadge severity={c.row.original.severity} />,
+  }),
+  col.accessor("key", {
+    header: "Source",
+    sortFn: "alphanumeric",
+    cell: (c) => {
+      const ip = ipFromKey(c.getValue());
+      return ip ? <IpChip addr={ip} /> : <span className="mono">{c.getValue()}</span>;
+    },
+  }),
+  col.accessor(ruleSummary, {
+    id: "rules",
+    header: "Rules",
+    enableSorting: false,
+    meta: { className: "mono max-w-[26rem] truncate text-[12px] text-muted-foreground" },
+  }),
+  col.accessor((inc) => inc.assessment?.verdict ?? "", {
+    id: "verdict",
+    header: "Verdict",
+    sortFn: "alphanumeric",
+    cell: (c) => {
+      const a = c.row.original.assessment;
+      return a ? (
+        <span className="text-[12px]">
+          {a.verdict} <span className="tnum text-faint">{Math.round(a.confidence * 100)}%</span>
+        </span>
+      ) : (
+        <span className="text-faint">—</span>
+      );
+    },
+  }),
+  col.accessor("state", {
+    header: "State",
+    sortFn: "alphanumeric",
+    cell: (c) => <StatusBadge status={c.getValue()} />,
+  }),
+  col.accessor("updated", {
+    header: "Updated",
+    sortFn: "alphanumeric",
+    meta: { align: "right" },
+    cell: (c) => <TimeAgo time={c.getValue()} />,
+  }),
+];
+
+const NO_INCIDENTS: Incident[] = [];
+
+export function Incidents({ search }: { search: IncidentSearch }) {
+  const navigate = useNavigate();
+  const q = useIncidents({ state: search.state, min_severity: search.min_severity, limit: 200 });
+  const list = q.data ?? NO_INCIDENTS;
+  const setSearch = (patch: IncidentSearch) =>
+    navigate({ to: "/incidents", search: { ...search, ...patch }, replace: true });
+  const open = useCallback(
+    (inc: Incident) => navigate({ to: "/incidents/$id", params: { id: inc.id } }),
+    [navigate],
+  );
+
+  return (
+    <div className="mx-auto max-w-[1300px]">
+      <PageHeader
+        title="Incidents"
+        sub="Signals correlated by source. Click a column to sort; j / k to move, Enter to open."
+      >
+        <Choice
+          label="State"
+          value={search.state ?? ""}
+          onChange={(v) => setSearch({ state: v || undefined })}
+          options={[
+            { value: "", label: "Any state" },
+            { value: "open", label: "Open" },
+            { value: "actioned", label: "Actioned" },
+            { value: "closed", label: "Closed" },
+          ]}
+        />
+        <Choice
+          label="Minimum severity"
+          value={search.min_severity ?? ""}
+          onChange={(v) => setSearch({ min_severity: (v || undefined) as Severity | undefined })}
+          options={[
+            { value: "", label: "Any severity" },
+            ...SEVERITIES.slice(1).map((x) => ({ value: x, label: `${x} and above` })),
+          ]}
+        />
+      </PageHeader>
+      <Panel>
+        {q.error ? (
+          <ErrorNote error={q.error} />
+        ) : q.isLoading ? (
+          <Spinner />
+        ) : list.length === 0 ? (
+          <Empty title="No incidents match">Incidents open when a detection rule fires.</Empty>
+        ) : (
+          <DataTable data={list} columns={incidentColumns} getRowId={(inc) => inc.id} onOpen={open} />
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+function ruleSummary(inc: Incident): string {
+  const counts = new Map<string, number>();
+  for (const s of inc.signals ?? []) counts.set(s.rule_id, (counts.get(s.rule_id) ?? 0) + 1);
+  return [...counts].map(([r, n]) => (n > 1 ? `${r} ×${n}` : r)).join(", ");
+}
+
+export function IncidentDetail({ id }: { id: string }) {
+  const q = useIncident(id);
+  const actions = useActions({ incident: id, limit: 50 });
+  const ask = useAsk();
+  const inc = q.data;
+  const ids = (inc?.signals ?? []).flatMap((s) => s.event_ids ?? []);
+  const ip = inc ? ipFromKey(inc.key) : undefined;
+  // Evidence: the events of this source around the incident.
+  const evidence = useQuery({
+    queryKey: ["incident-events", id, ip],
+    enabled: !!inc && !!ip,
+    queryFn: () =>
+      api.events({
+        src_ip: ip,
+        since: new Date(Date.parse(inc!.opened) - 3600_000).toISOString(),
+        limit: 200,
+      }),
+  });
+
+  if (q.error) return <ErrorNote error={q.error} />;
+  if (!inc) return <Spinner />;
+  const cited = new Set(ids);
+
+  return (
+    <div className="mx-auto flex max-w-[1300px] flex-col gap-3">
+      <PageHeader
+        title={
+          <span className="flex items-center gap-2">
+            <SeverityBadge severity={inc.severity} />
+            {ip ? <IpChip addr={ip} className="text-lg" /> : <span className="mono">{inc.key}</span>}
+            <StatusBadge status={inc.state} />
+          </span>
+        }
+        sub={
+          <span>
+            <Link to="/incidents" className="text-primary hover:underline">
+              Incidents
+            </Link>{" "}
+            / <span className="mono text-[12px]">{inc.id}</span>
+          </span>
+        }
+      >
+        {ask && (
+          <Button
+            onClick={() =>
+              ask(
+                { route: "incident", entity_id: inc.id },
+                "What happened in this incident, and what should I do about it?",
+              )
+            }
+          >
+            Ask about this
+          </Button>
+        )}
+      </PageHeader>
+
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-3">
+          <Panel title={`Signals (${inc.signals?.length ?? 0})`}>
+            <ol>
+              {(inc.signals ?? []).map((s) => (
+                <li
+                  key={s.id}
+                  className="grid grid-cols-[4.5rem_1fr] gap-2 border-b border-border/60 px-3 py-2 last:border-0"
+                >
+                  <time className="tnum mono text-[12px] text-faint" title={fullTime(s.time)}>
+                    {clockTime(s.time)}
+                  </time>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <SeverityBadge severity={s.severity} />
+                      <Link to="/rules" className="mono font-medium hover:text-primary">
+                        {s.rule_id}
+                      </Link>
+                      <span className="tnum text-[11px] text-faint">{s.event_ids?.length ?? 0} events</span>
+                    </div>
+                    <div className="mt-0.5 break-words text-muted-foreground">{s.summary}</div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </Panel>
+          <Panel title="Evidence" bodyClassName="max-h-[28rem] overflow-auto">
+            {!ip ? (
+              <Empty title="No source address">This incident is not keyed by an address.</Empty>
+            ) : evidence.isLoading ? (
+              <Spinner />
+            ) : (
+              <EventLines events={evidence.data?.events ?? []} cited={cited} />
+            )}
+          </Panel>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-3">
+          <Panel title="Summary">
+            <dl>
+              <Field label="Opened">
+                <TimeAgo time={inc.opened} className="text-foreground" />
+              </Field>
+              <Field label="Last signal">
+                <TimeAgo time={inc.updated} className="text-foreground" />
+              </Field>
+              <Field label="Correlation key">
+                <span className="mono">{inc.key}</span>
+              </Field>
+            </dl>
+          </Panel>
+          <Panel title="Analyst">
+            {inc.assessment ? (
+              <div className="space-y-1.5 p-3">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold capitalize">{inc.assessment.verdict}</span>
+                  <span className="tnum text-muted-foreground">
+                    {Math.round(inc.assessment.confidence * 100)}% confidence
+                  </span>
+                  <span className="mono ml-auto text-[11px] text-faint">{inc.assessment.by}</span>
+                </div>
+                {/* Model-written text: rendered as plain text, never as markup. */}
+                <p className="break-words whitespace-pre-wrap text-muted-foreground">
+                  {inc.assessment.summary}
+                </p>
+              </div>
+            ) : (
+              <Empty title="Not assessed">
+                The analyst is off, or this incident was below its severity threshold.
+              </Empty>
+            )}
+          </Panel>
+          <Panel title="Actions" bodyClassName="space-y-2 p-2">
+            {actions.data?.length ? (
+              actions.data.map((a) => <ActionCard key={a.id} action={a} compact />)
+            ) : (
+              <Empty title="No actions">No rule proposed anything for this incident.</Empty>
+            )}
+          </Panel>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Raw log lines. Attacker-controlled text: always plain text, never markup. */
+export function EventLines({ events, cited }: { events: Event[]; cited?: Set<string> }) {
+  if (events.length === 0)
+    return <Empty title="No events stored">They may have aged out of retention.</Empty>;
+  return (
+    <ul>
+      {events.map((e) => (
+        <li
+          key={e.id}
+          className={cn(
+            "grid grid-cols-[8.5rem_10rem_1fr] gap-2 border-b border-border/40 px-3 py-1 text-[12px]",
+            cited?.has(e.id) && "bg-primary/5",
+          )}
+        >
+          <time className="tnum mono text-faint" title={fullTime(e.time)}>
+            {e.time.slice(5, 10)} {clockTime(e.time)}
+          </time>
+          <span className="mono truncate">{e.kind}</span>
+          <span className="mono break-all whitespace-pre-wrap text-muted-foreground">{e.raw}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}

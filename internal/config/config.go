@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"time"
@@ -80,6 +81,34 @@ type Metrics struct {
 	Listen string `yaml:"listen"` // e.g. 127.0.0.1:9477; empty disables
 }
 
+// Chat configures the dashboard's chat agent (optional, off by default). It
+// can read warden's state and create proposals; it can never act on its own.
+type Chat struct {
+	ModuleSpec `yaml:",inline"`
+	Enabled    bool `yaml:"enabled"`
+	// DailyTokenBudget caps input+output tokens per UTC day; 0 means no cap.
+	DailyTokenBudget int `yaml:"daily_token_budget"`
+	// MaxTurns bounds model calls per operator message.
+	MaxTurns int `yaml:"max_turns"`
+	// Timeout bounds one operator message end to end.
+	Timeout time.Duration `yaml:"timeout"`
+}
+
+// Web configures the dashboard listener.
+type Web struct {
+	Listen string `yaml:"listen"` // e.g. 127.0.0.1:9478; empty disables
+	// TokenEnv names the environment variable holding the login token.
+	TokenEnv string `yaml:"token_env"`
+	// AllowRemote permits a non-loopback listen address (use only behind a
+	// TLS-terminating reverse proxy).
+	AllowRemote bool `yaml:"allow_remote"`
+	// Hosts are extra Host header values to accept (reverse-proxy names).
+	Hosts []string `yaml:"hosts"`
+	// GeoIPDB is an optional MaxMind-format (.mmdb) database used to show
+	// where source addresses are. A City-level database also enables the map.
+	GeoIPDB string `yaml:"geoip_db"`
+}
+
 // Config is the whole file.
 type Config struct {
 	Host        string        `yaml:"host"`
@@ -99,6 +128,8 @@ type Config struct {
 	Notifiers   []ModuleSpec  `yaml:"notifiers"`
 	Reporting   Reporting     `yaml:"reporting"`
 	Metrics     Metrics       `yaml:"metrics"`
+	Web         Web           `yaml:"web"`
+	Chat        Chat          `yaml:"chat"`
 }
 
 // Load reads, defaults and validates a config file.
@@ -168,6 +199,18 @@ func (c *Config) applyDefaults() {
 	if c.Reporting.DigestEvery == 0 {
 		c.Reporting.DigestEvery = 24 * time.Hour
 	}
+	if c.Chat.DailyTokenBudget == 0 {
+		c.Chat.DailyTokenBudget = 2_000_000
+	}
+	if c.Chat.MaxTurns <= 0 {
+		c.Chat.MaxTurns = 12
+	}
+	if c.Chat.Timeout <= 0 {
+		c.Chat.Timeout = 5 * time.Minute
+	}
+	if c.Web.TokenEnv == "" {
+		c.Web.TokenEnv = "WARDEN_WEB_TOKEN"
+	}
 	c.Policy.ApplyDefaults()
 }
 
@@ -200,8 +243,16 @@ func (c *Config) Validate() error {
 	if c.Analyst.Enabled {
 		check("analyst", []ModuleSpec{c.Analyst.ModuleSpec})
 	}
+	if c.Chat.Enabled {
+		check("chat", []ModuleSpec{c.Chat.ModuleSpec})
+	}
 	if len(c.Enforcer.Actuators) == 0 {
 		errs = append(errs, errors.New("enforcer.actuators: at least one actuator is required (use actuator.dryrun)"))
+	}
+	if c.Web.Listen != "" {
+		if err := validateWebListen(c.Web.Listen, c.Web.AllowRemote); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if err := c.Policy.Validate(); err != nil {
 		errs = append(errs, err)
@@ -211,3 +262,18 @@ func (c *Config) Validate() error {
 
 // NeverTouch returns the parsed never-touch prefixes.
 func (c *Config) NeverTouch() []netip.Prefix { return c.Policy.Prefixes() }
+
+// validateWebListen requires host:port and, unless allowRemote, a loopback host.
+func validateWebListen(addr string, allowRemote bool) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("web.listen: %w", err)
+	}
+	if allowRemote || host == "localhost" {
+		return nil
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		return fmt.Errorf("web.listen %q is not a loopback address; use an SSH tunnel, or set web.allow_remote behind a TLS reverse proxy", addr)
+	}
+	return nil
+}

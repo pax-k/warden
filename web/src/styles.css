@@ -1,0 +1,122 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* shadcn/ui tokens (dark only). */
+  --color-background: #0a0d12;
+  --color-foreground: #e6ebf2;
+  --color-card: #10151c;
+  --color-card-foreground: #e6ebf2;
+  --color-popover: #161d27;
+  --color-popover-foreground: #e6ebf2;
+  --color-primary: #4ade80;
+  --color-primary-foreground: #052e16;
+  --color-secondary: #161d27;
+  --color-secondary-foreground: #e6ebf2;
+  --color-muted: #161d27;
+  --color-muted-foreground: #8b98ab;
+  --color-accent: #1d2633;
+  --color-accent-foreground: #e6ebf2;
+  --color-destructive: #f43f5e;
+  --color-border: #222b38;
+  --color-input: #344154;
+  --color-ring: #4ade80;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+
+  /* warden's own. */
+  --color-faint: #5d6a7d;
+
+  --color-sev-info: #64748b;
+  --color-sev-low: #38bdf8;
+  --color-sev-medium: #facc15;
+  --color-sev-high: #fb923c;
+  --color-sev-critical: #f43f5e;
+
+  --color-ok: #4ade80;
+  --color-warn: #facc15;
+}
+
+/* shadcn/ui expects every border and focus ring to default to the theme. */
+@layer base {
+  * {
+    border-color: var(--color-border);
+    outline-color: color-mix(in srgb, var(--color-ring) 50%, transparent);
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+
+.mono,
+code,
+pre {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-input) transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+
+@keyframes row-in {
+  from {
+    background: color-mix(in srgb, var(--color-primary) 18%, transparent);
+  }
+  to {
+    background: transparent;
+  }
+}
+.row-in {
+  animation: row-in 1.2s ease-out;
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.pulse-dot {
+  animation: pulse-dot 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row-in,
+  .pulse-dot {
+    animation: none;
+  }
+}

@@ -1,0 +1,128 @@
+// Wire types of the control API.
+//
+// Everything a Go struct serializes is generated from that struct into ./gen
+// (see tygo.yaml; `make gen-types`). This file re-exports those under the
+// names the app uses and adds the few shapes that handlers assemble by hand
+// (response envelopes built from maps). Durations are nanoseconds; times are
+// RFC3339 strings; severities are names.
+
+import type { AuditSummary, Rate, WatchStatus } from "./gen/core";
+import type { Action, Event, Finding, Incident, Receipt, Severity } from "./gen/model";
+import type { ActionRow, Bucket, SourceStat } from "./gen/store";
+
+export type { AuditResult, AuditSummary, Rate, RuleStatus, Status } from "./gen/core";
+export type { Outcome as SimOutcome, Result as SimResult } from "./gen/drafts";
+export type {
+  Action,
+  Assessment,
+  Event,
+  Finding,
+  Incident,
+  Proposal,
+  Receipt,
+  Severity,
+  Signal,
+  Verdict,
+} from "./gen/model";
+export type { ActionRow, Bucket, Conversation, RuleDraft, SourceStat, WatchQuery } from "./gen/store";
+
+export type ActionStatus = Action["status"];
+export type IncidentState = Incident["state"];
+/** A watch as listed by the API: the stored watch plus its current count. */
+export type Watch = WatchStatus;
+
+export const SEVERITIES: Severity[] = ["info", "low", "medium", "high", "critical"];
+
+// --- Response envelopes assembled in internal/ctl (not Go structs). ---
+
+export interface Findings {
+  run_id: string;
+  findings: Finding[];
+  previous_run_id?: string;
+  added?: Finding[];
+  resolved?: Finding[];
+}
+
+export interface EventsPage {
+  events: Event[];
+  next_cursor?: string;
+}
+
+export interface Histogram {
+  since: string;
+  until: string;
+  bucket_seconds: number;
+  buckets: Bucket[];
+}
+
+export interface TopStats {
+  since: string;
+  sources: SourceStat[];
+  kinds: Record<string, number>;
+}
+
+/** Where an address is, when a GeoIP database is configured. */
+export interface GeoInfo {
+  country?: string;
+  country_name?: string;
+  city?: string;
+  lat?: number;
+  lon?: number;
+}
+
+export interface IpSummary {
+  addr: string;
+  protected: boolean;
+  events?: SourceStat;
+  kinds: Record<string, number>;
+  incidents: Incident[];
+  actions: ActionRow[];
+  ban?: Receipt;
+}
+
+export interface ModuleView {
+  name: string;
+  module: string;
+  tag?: string;
+}
+
+export interface PolicyRule {
+  kind?: string;
+  by?: string;
+  max_ttl?: number;
+  decide: string;
+}
+
+export interface ConfigView {
+  host: string;
+  data_dir: string;
+  pipeline: { queue_size: number; retention: number };
+  correlation_window: number;
+  policy: {
+    mode: string;
+    never_touch: string[];
+    default: string;
+    rate_limit: { max_actions: number; per: number };
+    max_ttl: number;
+    escalation: Record<string, number[]>;
+    rules: PolicyRule[];
+  };
+  sources: ModuleView[];
+  parsers: ModuleView[];
+  detectors: ModuleView[];
+  auditors: ModuleView[];
+  notifiers: ModuleView[];
+  actuators: ModuleView[];
+  analyst: { enabled: boolean; module: string; min_severity: Severity; daily_budget: number };
+  audit: { every: number; summarize: boolean };
+  reporting: { alert_min_severity: Severity; digest_every: number };
+}
+
+/** Live updates: the bus's Update with its payload typed per kind. */
+export type Update =
+  | { type: "event"; time: string; data: Event }
+  | { type: "incident"; time: string; data: Incident }
+  | { type: "action"; time: string; data: Action }
+  | { type: "rate"; time: string; data: Rate }
+  | { type: "audit"; time: string; data: AuditSummary }
+  | { type: "bans_changed" | "rules" | "lagged" | "watch"; time: string; data?: unknown };

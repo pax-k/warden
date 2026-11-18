@@ -69,6 +69,7 @@ func (e *Engine) RunAudit(ctx context.Context) (*AuditResult, error) {
 		e.rep.Send(res.Report)
 	}
 	e.Metrics.Inc("warden_audit_runs_total")
+	e.publish(UpdateAudit, AuditSummary{RunID: runID, Findings: len(all), Added: len(added), Resolved: len(resolved)})
 	return res, nil
 }
 
