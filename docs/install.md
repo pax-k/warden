@@ -125,6 +125,29 @@ change. Downloads are checked before they replace the old files.
 IP geolocation by DB-IP (<https://db-ip.com>), licensed CC BY 4.0. If you show
 this data to others, keep that credit (the dashboard does).
 
+## Rule packs
+
+New detection can ship as a file instead of a release. A rule pack is one
+YAML file with a `pack:` header (id, version, description, references, mode,
+optional expiry) plus `threshold:` rules and `pathprobe:` patterns; see
+[packs/examples/example-cms-cve.yaml](../packs/examples/example-cms-cve.yaml).
+
+```bash
+sudo install -d -m 0755 /etc/warden/rules.d
+sudo install -m 0644 my-pack.yaml /etc/warden/rules.d/
+warden rules list                       # packs, versions, modes, and why one failed
+warden rules test --repeat 3 '<a log line>'   # what the pack's rules do with it
+```
+
+- Each pack is checked on its own: a syntax error, an unknown field or a rule
+  id that is already in use fails that pack only, and the others still load.
+- A pack starts in **monitor** mode: it decides as if enforcing but only
+  records dry-run decisions (`warden ctl actions --status dryrun`). Set
+  `mode: enforce` in the pack when you trust it.
+- Packs past their `expires` date stop loading.
+- The built-in path-probe patterns and User-Agent classes are packs too
+  (`warden rules list` shows them as data for their modules).
+
 ## 4. Going to enforce mode
 
 After a few days in dry-run, review `warden ctl actions --status dryrun`. If nothing there would have hurt you, set `policy.mode: enforce` and `systemctl reload warden` (SIGHUP reloads policy).
@@ -144,7 +167,7 @@ warden rules test --repeat 5 'Nov 18 10:00:01 web1 sshd[1]: Failed password for 
 | `policy` (mode, rules, escalation, rate limit) | `systemctl reload warden` |
 | `policy.never_touch` / `policy.max_ttl` | `systemctl reload warden warden-enforcer` (both check the list) |
 | GeoIP database files | nothing: reloaded automatically within 5 minutes |
-| anything else (sources, enrichers, rules files, analyst, notifiers) | `systemctl restart warden` |
+| anything else (sources, enrichers, rule packs, rules files, analyst, notifiers) | `systemctl restart warden` |
 | actuators | `systemctl restart warden-enforcer` |
 
 **Find out which address your own machines appear as** before adding them to `never_touch`: check the web server or `journalctl -u ssh` for your own requests. Behind NAT, VPNs or VM networking it is often not the address you expect.

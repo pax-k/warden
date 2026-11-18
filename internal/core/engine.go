@@ -89,6 +89,11 @@ type Engine struct {
 	// extra holds detectors added at runtime (approved rule drafts). It is
 	// replaced wholesale, never mutated, so the hot path reads it lock-free.
 	extra atomic.Pointer[[]namedDetector]
+	// packs are the compiled rule packs (swapped as a whole on reload) and
+	// ruleModes their rules' modes (rule id -> monitor|enforce).
+	packs     atomic.Pointer[[]namedDetector]
+	ruleModes atomic.Pointer[map[string]string]
+	packInfo  atomic.Pointer[[]PackInfo]
 
 	mu     sync.Mutex // guards corr, active and action decisions
 	corr   *correlate.Correlator
@@ -338,6 +343,11 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 		sigs := e.pipe.Detect(ev)
 		if extra := e.extra.Load(); extra != nil {
 			for _, d := range *extra {
+				sigs = append(sigs, d.d.Observe(ev)...)
+			}
+		}
+		if packs := e.packs.Load(); packs != nil {
+			for _, d := range *packs {
 				sigs = append(sigs, d.d.Observe(ev)...)
 			}
 		}

@@ -109,6 +109,13 @@ type Web struct {
 	GeoIPDB string `yaml:"geoip_db"`
 }
 
+// Rules configures rule packs.
+type Rules struct {
+	// Dirs hold the operator's rule packs (*.yaml), e.g. /etc/warden/rules.d.
+	// Packs here may declare mode: enforce; otherwise they start in monitor.
+	Dirs []string `yaml:"dirs"`
+}
+
 // Config is the whole file.
 type Config struct {
 	Host        string        `yaml:"host"`
@@ -120,6 +127,7 @@ type Config struct {
 	Parsers     []ModuleSpec  `yaml:"parsers"`
 	Enrichers   []ModuleSpec  `yaml:"enrichers"`
 	Detectors   []ModuleSpec  `yaml:"detectors"`
+	Rules       Rules         `yaml:"rules"`
 	Correlation Correlation   `yaml:"correlation"`
 	Policy      policy.Config `yaml:"policy"`
 	Enforcer    Enforcer      `yaml:"enforcer"`

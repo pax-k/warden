@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pax-k/warden/modules/parser/internal/uaclass"
+	"github.com/pax-k/warden/modules/parser/uaclass"
 	"github.com/pax-k/warden/pkg/clock"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"

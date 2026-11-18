@@ -29,7 +29,7 @@ func (s *Service) SetWatches(w WatchCreator) { s.watches = w }
 const ruleFormat = `A rule is YAML with these fields:
   id: lowercase-with-dashes, unique
   description: one sentence
-  match: {field: glob, ...}      # all must match; "a|b" matches either; fields: kind, src_ip, user, source, plus parser fields such as status, path, method, ua, ua_class (scanner|tool|bot|browser|empty|other), service, and when GeoIP is on geo.country, geo.asn, geo.org, geo.hosting ("true") (see raw events)
+  match: {field: glob, ...}      # all must match; globs: * matches anything (also /), ? one char; "a|b" matches either; fields: kind, src_ip, user, source, plus parser fields such as status, path, method, ua, ua_class (scanner|tool|bot|browser|empty|other), service, and when GeoIP is on geo.country, geo.asn, geo.org, geo.hosting ("true") (see raw events)
   group_by: src_ip               # count per value of this field
   distinct: user                 # optional: count distinct values of this field instead of events
   count: 10                      # fire when the count reaches this within the window

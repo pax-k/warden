@@ -243,6 +243,18 @@ export interface RuleInfo {
    * YAML is the rule definition, when the detector has one.
    */
   yaml?: string;
+  /**
+   * Pack, PackVersion and Source identify the rule pack the rule comes from
+   * (empty for rules from detector config, rule_files or approved drafts).
+   */
+  pack?: string;
+  pack_version?: number /* int */;
+  source?: string;
+  /**
+   * Mode is "monitor" (decides but never executes) or "enforce"; empty
+   * means enforce.
+   */
+  mode?: string;
 }
 /**
  * RuleLister is optionally implemented by detectors that can describe their rules.

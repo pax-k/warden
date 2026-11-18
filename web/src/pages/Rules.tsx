@@ -59,6 +59,14 @@ export function Rules() {
                     <SeverityBadge severity={r.severity} />
                     <span className="min-w-0">
                       <span className="mono font-medium">{r.id}</span>
+                      {r.mode === "monitor" && (
+                        <span
+                          className="ml-2 rounded-sm border border-border px-1 text-[11px] text-muted-foreground"
+                          title="Monitor mode: decides as usual but only records what it would have done"
+                        >
+                          monitor
+                        </span>
+                      )}
                       <span className="block truncate text-[12px] text-muted-foreground">{r.summary}</span>
                     </span>
                     <span className="h-1.5 rounded-full bg-muted" aria-hidden>
@@ -81,6 +89,13 @@ export function Rules() {
                   {isOpen && (
                     <div className="space-y-2 px-3 pb-3 text-[12px]">
                       {r.description && <p className="text-muted-foreground">{r.description}</p>}
+                      {r.pack && (
+                        <p className="text-muted-foreground">
+                          Rule pack <span className="mono text-foreground">{r.pack}</span> v{r.pack_version} (
+                          <span className="mono">{r.source}</span>),{" "}
+                          {r.mode === "monitor" ? "monitor" : "enforce"} mode.
+                        </p>
+                      )}
                       <p className="text-muted-foreground">
                         Detector <span className="mono text-foreground">{r.detector}</span>
                         {r.proposes ? (

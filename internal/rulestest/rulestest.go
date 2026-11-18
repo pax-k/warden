@@ -5,15 +5,18 @@ package rulestest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"sort"
 	"strings"
+	"text/tabwriter"
 	"time"
 
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/core"
+	"github.com/pax-k/warden/internal/packs"
 	"github.com/pax-k/warden/internal/policy"
 	"github.com/pax-k/warden/pkg/clock"
 	"github.com/pax-k/warden/pkg/model"
@@ -58,6 +61,25 @@ func Run(ctx context.Context, cfg *config.Config, lines []string, opt Options) (
 	if err != nil {
 		return nil, err
 	}
+	taken := map[string]string{}
+	for _, r := range pipe.Rules() {
+		taken[r.ID] = r.Detector
+	}
+	pk := packs.Build(cfg.Rules.Dirs, taken, now)
+	if len(pk.Errors) > 0 {
+		return nil, errors.Join(pk.Errors...)
+	}
+	detect := func(ev *model.Event) []model.Signal {
+		sigs := pipe.Detect(ev)
+		for _, d := range pk.Detectors {
+			sigs = append(sigs, d.Detector.Observe(ev)...)
+		}
+		return sigs
+	}
+	monitor := func(by string) bool {
+		id, _ := strings.CutPrefix(by, "rule:")
+		return pk.Modes[id] == packs.ModeMonitor
+	}
 	var out []LineResult
 	for _, line := range lines {
 		res := LineResult{Line: line}
@@ -71,10 +93,10 @@ func Run(ctx context.Context, cfg *config.Config, lines []string, opt Options) (
 				pipe.Enrich(&evs[j])
 				// Space repeats one second apart so they stay inside rule windows.
 				evs[j].Time = evs[j].Time.Add(time.Duration(i-1) * time.Second)
-				for _, s := range pipe.Detect(&evs[j]) {
+				for _, s := range detect(&evs[j]) {
 					f := Fired{AtRepeat: i, Signal: s}
 					for _, p := range s.Proposes {
-						f.Decisions = append(f.Decisions, cfg.Policy.Decide(p, policy.State{}))
+						f.Decisions = append(f.Decisions, cfg.Policy.Decide(p, policy.State{Monitor: monitor(p.By)}))
 					}
 					res.Fired = append(res.Fired, f)
 				}
@@ -143,4 +165,59 @@ func SplitLines(s string) []string {
 		}
 	}
 	return out
+}
+
+// List prints the rule packs (built-in and from cfg.Rules.Dirs) and every
+// rule with its pack, mode and source, without a running daemon.
+func List(ctx context.Context, cfg *config.Config, w io.Writer) error {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	pipe, err := core.NewPipeline(ctx, cfg, module.Deps{Log: log, Clock: clock.Real{}, Host: cfg.Host})
+	if err != nil {
+		return err
+	}
+	taken := map[string]string{}
+	rules := pipe.Rules()
+	for _, r := range rules {
+		taken[r.ID] = r.Detector
+	}
+	pk := packs.Build(cfg.Rules.Dirs, taken, time.Now())
+	for _, d := range pk.Detectors {
+		if rl, ok := d.Detector.(module.RuleLister); ok {
+			for _, r := range rl.Rules() {
+				r.Detector = d.Name
+				rules = append(rules, r)
+			}
+		}
+	}
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "PACK\tVERSION\tMODE\tSTATE\tSOURCE")
+	for _, p := range pk.Info {
+		state := "loaded"
+		switch {
+		case p.Error != "":
+			state = "FAILED: " + p.Error
+		case p.Inactive != "":
+			state = "inactive: " + p.Inactive
+		case p.UsedBy != "":
+			state = "data for " + p.UsedBy
+		}
+		id := p.ID
+		if id == "" {
+			id = "?"
+		}
+		fmt.Fprintf(tw, "%s\t%d\t%s\t%s\t%s\n", id, p.Version, p.Mode, state, p.Source)
+	}
+	fmt.Fprintln(tw)
+	fmt.Fprintln(tw, "RULE\tPACK\tMODE\tSEVERITY\tCONDITION")
+	for _, r := range rules {
+		mode, pack := r.Mode, r.Pack
+		if mode == "" {
+			mode = "enforce"
+		}
+		if pack == "" {
+			pack = "-"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", r.ID, pack, mode, r.Severity, r.Summary)
+	}
+	return tw.Flush()
 }
