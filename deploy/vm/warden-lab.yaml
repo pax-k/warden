@@ -1,0 +1,57 @@
+# Lima template for a disposable Debian 12 VM to test warden under real
+# systemd: a full kernel, so the unit hardening (ProtectSystem, PrivateTmp,
+# NoNewPrivileges, IPAddressDeny, seccomp) applies, unlike OrbStack's LXC
+# machines. Driven by scripts/vm-lab.sh (make vm-lab); see docs/vm-lab.md.
+#
+#   limactl start --name=warden-lab deploy/vm/warden-lab.yaml
+
+minimumLimaVersion: "1.0.0"
+
+# Debian 12 matches the tested target in docs/install.md. "latest" follows
+# Debian's point releases; pin a dated build here if a run must be repeatable.
+images:
+  - location: "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-arm64.qcow2"
+    arch: "aarch64"
+  - location: "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2"
+    arch: "x86_64"
+
+cpus: 2
+memory: "2GiB"
+disk: "10GiB"
+
+# Nothing from the host is shared: the lab script copies the binary, units,
+# config and rules in, so the VM sees exactly what an install would.
+mounts: []
+
+containerd:
+  system: false
+  user: false
+
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eux -o pipefail
+      export DEBIAN_FRONTEND=noninteractive
+      # rsyslog gives the classic /var/log/auth.log (Debian cloud images are
+      # journald-only); nftables is the actuator's backend.
+      apt-get update
+      apt-get install -y --no-install-recommends nftables rsyslog
+      systemctl enable --now rsyslog
+      # rsyslog creates auth.log on the first auth message, not at start.
+      logger -p authpriv.info -t warden-lab "provisioned"
+      # The example config tails an nginx log; the lab doesn't run nginx.
+      install -d -m 0755 /var/log/nginx
+      touch /var/log/nginx/access.log
+      chmod 0644 /var/log/nginx/access.log
+
+probes:
+  - description: "nftables and rsyslog installed"
+    script: |
+      #!/bin/bash
+      set -eux -o pipefail
+      if ! timeout 300s bash -c "until command -v nft >/dev/null && systemctl is-active --quiet rsyslog; do sleep 3; done"; then
+        echo >&2 "nftables/rsyslog not ready"
+        exit 1
+      fi
+    hint: "See /var/log/cloud-init-output.log in the VM."

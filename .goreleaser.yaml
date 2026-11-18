@@ -2,6 +2,7 @@ version: 2
 before:
   hooks:
     - make web   # the dashboard is embedded with the ui tag
+    - sh scripts/pkg-units.sh   # units with /usr/bin paths for the packages
 builds:
   - main: ./cmd/warden
     binary: warden
@@ -12,12 +13,83 @@ builds:
     tags: [ui]
     ldflags: ["-s -w -X main.version={{.Version}}"]
 archives:
-  - files:
+  - name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
       - README.md
       - CHANGELOG.md
       - LICENSE
       - docs/*
+      - deploy/warden.example.yaml   # deploy/**/* skips files directly in deploy/
       - deploy/**/*
       - rules/*
+      - scripts/install.sh
+
+# .deb and .rpm: binary in /usr/bin, units in /usr/lib/systemd/system, shipped
+# rules in /usr/share/warden/rules (replaced on upgrade). The config is not
+# packaged: postinstall writes it once with `warden init`, so upgrades never
+# touch the operator's edits. See docs/install.md.
+nfpms:
+  - id: packages
+    package_name: warden
+    file_name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [deb, rpm]
+    vendor: warden
+    homepage: https://github.com/pax-k/warden
+    maintainer: "pax-k <pax-k@users.noreply.github.com>"
+    description: |-
+      Lightweight Linux security daemon.
+      Detects attacks in logs, blocks them with expiring nftables bans,
+      audits the host and explains incidents. Starts in dry-run.
+    license: Apache-2.0
+    section: admin
+    priority: optional
+    bindir: /usr/bin
+    recommends: [nftables]
+    contents:
+      - src: build/pkg/systemd/warden.service
+        dst: /usr/lib/systemd/system/warden.service
+      - src: build/pkg/systemd/warden-enforcer.service
+        dst: /usr/lib/systemd/system/warden-enforcer.service
+      - src: build/pkg/systemd/warden-geoip.service
+        dst: /usr/lib/systemd/system/warden-geoip.service
+      - src: build/pkg/systemd/warden-geoip.timer
+        dst: /usr/lib/systemd/system/warden-geoip.timer
+      - src: build/pkg/systemd/warden-intel.service
+        dst: /usr/lib/systemd/system/warden-intel.service
+      - src: build/pkg/systemd/warden-intel.timer
+        dst: /usr/lib/systemd/system/warden-intel.timer
+      - src: rules/*.yaml
+        dst: /usr/share/warden/rules/
+      - src: deploy/warden.example.yaml
+        dst: /usr/share/doc/warden/warden.example.yaml
+      - src: docs/install.md
+        dst: /usr/share/doc/warden/install.md
+      - dst: /etc/warden/rules.d
+        type: dir
+        file_info: { mode: 0755 }
+    scripts:
+      postinstall: deploy/pkg/postinstall.sh
+      preremove: deploy/pkg/preremove.sh
+      postremove: deploy/pkg/postremove.sh
+
 checksum:
   name_template: checksums.txt
+  extra_files:
+    - glob: scripts/install.sh
+    - glob: deploy/rarecloud/*
+
+# Keyless cosign signature of checksums.txt (GitHub Actions OIDC identity);
+# install.sh verifies it when cosign is installed. See docs/install.md.
+signs:
+  - cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args: ["sign-blob", "--bundle=${signature}", "${artifact}", "--yes"]
+
+sboms:
+  - artifacts: archive
+
+release:
+  extra_files:
+    - glob: scripts/install.sh
+    - glob: deploy/rarecloud/*

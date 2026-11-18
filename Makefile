@@ -3,7 +3,7 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev
 LDFLAGS  := -s -w -X main.version=$(VERSION)
 export CGO_ENABLED=0
 
-.PHONY: build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke replay clean corpus
+.PHONY: build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke vm-lab vm-lab-destroy replay clean corpus
 
 build:
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/warden
@@ -71,6 +71,14 @@ itest:
 smoke:
 	docker build -f deploy/docker/Dockerfile.itest -t warden-itest .
 	docker run --rm --privileged warden-itest bash deploy/docker/smoke.sh
+
+# Full Debian 12 VM (Lima) with the real systemd units: checks that the unit
+# hardening applies, then brute force -> nftables ban -> unban. See docs/vm-lab.md.
+vm-lab:
+	scripts/vm-lab.sh all
+
+vm-lab-destroy:
+	scripts/vm-lab.sh destroy
 
 # Demo: replay the sample logs.
 replay: build

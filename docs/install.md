@@ -1,28 +1,152 @@
-# Installing warden (v0.1.0)
+# Installing warden
 
-Tested target: Debian 12 / Ubuntu 22.04+ with nftables. Other systemd distros work with `source.journald`.
+Tested on Debian 12 and Rocky Linux 9 (amd64 and arm64) with systemd and
+nftables; Ubuntu 22.04+, AlmaLinux 9 and CentOS Stream 9 use the same packages.
 
-## 1. Binary and files
+## Quick install
+
+```bash
+curl -fsSL https://github.com/pax-k/warden/releases/latest/download/install.sh | sudo sh
+```
+
+Or download `install.sh` first, read it (it is short), and run `sudo sh install.sh`.
+It:
+
+1. picks the `.deb` (Debian, Ubuntu), the `.rpm` (RHEL family) or the tarball
+   for this CPU;
+2. checks the download's SHA-256 against the release's `checksums.txt`, and that
+   file's signature when [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+   is installed;
+3. installs it. The package creates the `warden` user, runs `warden init`,
+   starts `warden-enforcer` and `warden`, and prints `warden doctor`.
+
+**Nothing is blocked:** the config is always written in dry-run. When you
+have reviewed what warden would have done, switch to enforce ([Going to enforce mode](#going-to-enforce-mode)).
+
+Settings are environment variables, so the same command works unattended:
+
+| Variable | Effect |
+|---|---|
+| `WARDEN_VERSION` | install this version (default: latest) |
+| `WARDEN_NEVER_TOUCH` | comma-separated addresses or CIDRs never to ban, added to what init finds |
+| `WARDEN_WEBHOOK_URL` | alerts to Slack, Discord or a JSON webhook (kept in `/etc/warden/warden.env`) |
+| `WARDEN_WEBHOOK_FORMAT` | `slack`, `discord` or `json` (default: from the URL) |
+| `WARDEN_WEB=1` | enable the dashboard on 127.0.0.1:9478 and print its login token once |
+| `WARDEN_NO_START=1` | install without starting (for images and snapshots) |
+| `WARDEN_FORMAT` | `deb`, `rpm` or `tar` (default: detected) |
+
+```bash
+curl -fsSL https://github.com/pax-k/warden/releases/latest/download/install.sh | sudo WARDEN_NEVER_TOUCH=203.0.113.0/24 sh
+```
+
+Remove it with `sudo sh install.sh --uninstall` (or `apt remove warden` /
+`dnf remove warden`). The config and state stay in `/etc/warden` and
+`/var/lib/warden`; `apt purge warden` deletes them and the nftables table.
+
+### Packages directly
+
+Each release has `warden_<version>_linux_<arch>.deb` and `.rpm`:
+
+```bash
+sudo apt install ./warden_0.3.0_linux_amd64.deb
+```
+
+```bash
+sudo dnf install ./warden_0.3.0_linux_amd64.rpm
+```
+
+| Path | What |
+|---|---|
+| `/usr/bin/warden` | the binary |
+| `/usr/lib/systemd/system/warden*.{service,timer}` | units |
+| `/usr/share/warden/rules/` | shipped rules (replaced on upgrade) |
+| `/etc/warden/warden.yaml` | your config, written once by `warden init`; upgrades never touch it |
+| `/etc/warden/rules.d/` | your own rule packs |
+| `/usr/share/doc/warden/warden.example.yaml` | every option, commented |
+
+### Verify a release by hand
+
+```bash
+sha256sum --ignore-missing -c checksums.txt
+```
+
+```bash
+cosign verify-blob --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/pax-k/warden/.github/workflows/release.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
+```
+
+### First boot: cloud-init and Virtualizor recipes
+
+[deploy/rarecloud/warden-bootstrap.sh](../deploy/rarecloud/warden-bootstrap.sh)
+installs warden on a new server's first boot. Edit the settings at its top
+(at least `WARDEN_NEVER_TOUCH`: nobody is logged in at first boot, so init
+cannot find your address), then use it as:
+
+- **cloud-init user-data**: user-data may start with `#!`. To combine it
+  with other cloud-config, use
+  [deploy/rarecloud/cloud-init.yaml](../deploy/rarecloud/cloud-init.yaml).
+- **a Virtualizor recipe** (VPS panels such as RareCloud's): Recipes > Add
+  Recipe, shell `sh`, paste the script. It runs as root inside the VPS
+  after it boots.
+
+It waits for the network, downloads `install.sh` (pin `WARDEN_VERSION` and
+`WARDEN_INSTALLER_SHA256` for a fleet), logs to
+`/var/log/warden-install.log`, and does nothing if warden is already there.
+
+## `warden init` and `warden doctor`
+
+`warden init` writes `/etc/warden/warden.yaml` from what it finds:
+
+- **SSH logs:** `/var/log/auth.log` or `/var/log/secure` if the warden user
+  can read it, otherwise the journal. On RHEL `secure` is root-only, so
+  init uses the journal.
+- **Web logs:** nginx and Apache access logs.
+- **Never-touch:** private ranges, the metadata address, this host's
+  addresses, its gateways, and everyone logged in now (your SSH session),
+  each with a comment saying why.
+- **Listener audit:** the ports listening now become the expected ones.
+
+It never overwrites a config without `--force` (the old one is kept as a
+backup); `warden init --print` shows what it would write.
+
+`warden doctor` checks the install and exits 1 on a failure:
+
+- the config;
+- the warden user;
+- whether each log is readable by that user;
+- whether your current session is in never-touch;
+- both services;
+- the enforcer socket;
+- daemon health;
+- kernel nftables;
+- other firewalls;
+- the clock.
+
+Run it after any change.
+
+## Manual install
+
+The steps the package performs, for hosts without a package manager or for a
+custom layout.
+
+### 1. Binary and files
 
 ```bash
 make cross                                   # or download a release
 sudo install -m 0755 dist/warden-linux-amd64 /usr/local/bin/warden
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin warden
-sudo install -d -m 0755 /etc/warden /etc/warden/rules
-sudo install -m 0640 -g warden deploy/warden.example.yaml /etc/warden/warden.yaml
+sudo install -d -m 0755 /etc/warden /etc/warden/rules /etc/warden/rules.d
 sudo install -m 0644 rules/*.yaml /etc/warden/rules/
 sudo install -m 0644 deploy/systemd/*.service /etc/systemd/system/
+sudo warden init                             # or copy and edit deploy/warden.example.yaml
 ```
 
-Edit `/etc/warden/warden.yaml`:
+Check `/etc/warden/warden.yaml`:
 
-- **Add your own IPs to `policy.never_touch`** (home, VPN, monitoring, load balancers).
-- Pick sources that exist on the host (`/var/log/auth.log` vs `source.journald`).
+- **Add your own IPs to `policy.never_touch`** (home, VPN, monitoring, load
+  balancers). init adds the session you ran it from, not the others.
 - Leave `policy.mode: dryrun` for the first days.
-
-```bash
-sudo warden check -c /etc/warden/warden.yaml
-```
 
 Secrets (webhook URL, API key) go in `/etc/warden/warden.env` (mode 0600), referenced with `url_env` / `api_key_env`:
 
@@ -31,17 +155,18 @@ WARDEN_WEBHOOK_URL=https://hooks.slack.com/services/...
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-## 2. Start
+### 2. Start
 
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl enable --now warden-enforcer warden
+sudo warden doctor
 journalctl -u warden -u warden-enforcer -f
 ```
 
 The enforcer runs as root with only `CAP_NET_ADMIN` and no IP networking. The daemon runs as `warden` with no capabilities.
 
-## 3. Operate
+## Operate
 
 Add yourself to the `warden` group to use `warden ctl`:
 
@@ -209,7 +334,7 @@ warden rules test --repeat 3 '<a log line>'   # what the pack's rules do with it
 - The built-in path-probe patterns and User-Agent classes are packs too
   (`warden rules list` shows them as data for their modules).
 
-## 4. Going to enforce mode
+## Going to enforce mode
 
 After a few days in dry-run, review `warden ctl actions --status dryrun`. If nothing there would have hurt you, set `policy.mode: enforce` and `systemctl reload warden` (SIGHUP reloads policy).
 
@@ -221,7 +346,7 @@ Test what a rule would do with a real line before relying on it:
 warden rules test --repeat 5 'Nov 18 10:00:01 web1 sshd[1]: Failed password for root from 198.51.100.23 port 4 ssh2'
 ```
 
-## 5. Changing configuration
+## Changing configuration
 
 | Change | Apply with |
 |---|---|

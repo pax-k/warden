@@ -95,12 +95,14 @@ plugins registered at compile time (`cmd/warden/modules.go`).
 ## Running on a server
 
 ```bash
-sudo ./bin/warden enforcer --config /etc/warden/warden.yaml   # root, no network
-./bin/warden daemon --config /etc/warden/warden.yaml          # unprivileged
-./bin/warden ctl status
+curl -fsSL https://github.com/pax-k/warden/releases/latest/download/install.sh | sudo sh
 ```
 
-See [docs/install.md](docs/install.md) and the hardened units in `deploy/systemd/`.
+That installs the `.deb`, `.rpm` or tarball for the machine, checks its
+checksum, writes a config with `warden init` (it finds your logs and protects
+your own SSH session), starts both services in dry-run and runs `warden doctor`.
+Packages, cloud-init, Virtualizor recipes and manual installs:
+[docs/install.md](docs/install.md).
 
 ## Safety notes
 

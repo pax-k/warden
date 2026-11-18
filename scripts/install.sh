@@ -1,0 +1,151 @@
+#!/bin/sh
+# Install warden on Linux.
+#
+#   curl -fsSL https://github.com/pax-k/warden/releases/latest/download/install.sh | sudo sh
+#
+# Picks the .deb, the .rpm or the tarball for this machine, checks its SHA-256
+# against the release's checksums.txt (and checks that file's signature when
+# cosign is installed), and installs it. The package then writes a dry-run
+# config with `warden init`, starts both services and runs `warden doctor`.
+# Nothing is ever blocked until you switch the policy to enforce.
+#
+# Settings, all optional, as environment variables (sudo VAR=value sh):
+#   WARDEN_VERSION         e.g. 0.3.0 (default: the latest release)
+#   WARDEN_NEVER_TOUCH     comma-separated addresses/CIDRs never to ban
+#                          (your SSH session and this host are added anyway)
+#   WARDEN_WEBHOOK_URL     send alerts to Slack, Discord or any JSON webhook
+#   WARDEN_WEBHOOK_FORMAT  slack | discord | json (default: from the URL)
+#   WARDEN_WEB=1           enable the dashboard on 127.0.0.1:9478
+#   WARDEN_NO_START=1      install without starting (images, snapshots)
+#   WARDEN_FORMAT          deb | rpm | tar (default: detected)
+#   WARDEN_BASE_URL        download from a mirror instead of GitHub
+#
+#   sh install.sh --uninstall    remove warden (keeps /etc/warden and /var/lib/warden)
+set -eu
+
+REPO=pax-k/warden
+SIGNER="^https://github.com/${REPO}/.github/workflows/release.yml@refs/tags/v"
+ISSUER=https://token.actions.githubusercontent.com
+
+say() { printf 'warden-install: %s\n' "$*"; }
+die() { printf 'warden-install: error: %s\n' "$*" >&2; exit 1; }
+has() { command -v "$1" >/dev/null 2>&1; }
+
+fetch() { # url dest
+  if has curl; then curl -fsSL --retry 3 -o "$2" "$1"
+  elif has wget; then wget -q -O "$2" "$1"
+  else die "needs curl or wget"; fi
+}
+
+latest_version() {
+  url="https://github.com/${REPO}/releases/latest"
+  if has curl; then
+    loc=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$url")
+  else
+    loc=$(wget -S --spider --max-redirect=0 "$url" 2>&1 | sed -n 's/^ *Location: *//p' | tail -n 1)
+  fi
+  v=${loc##*/tag/v}
+  [ -n "$v" ] && [ "$v" != "$loc" ] || die "could not find the latest release; set WARDEN_VERSION"
+  printf '%s' "$v" | tr -d '\r'
+}
+
+sha256() {
+  if has sha256sum; then sha256sum "$1" | cut -d' ' -f1
+  elif has shasum; then shasum -a 256 "$1" | cut -d' ' -f1
+  else die "needs sha256sum"; fi
+}
+
+installed_by() {
+  if has dpkg-query && dpkg-query -W -f='${Status}' warden 2>/dev/null | grep -q 'install ok installed'; then echo deb
+  elif has rpm && rpm -q warden >/dev/null 2>&1; then echo rpm
+  elif [ -x /usr/local/bin/warden ]; then echo tar
+  fi
+}
+
+uninstall() {
+  case "$(installed_by)" in
+    deb) DEBIAN_FRONTEND=noninteractive apt-get remove -y warden ;;
+    rpm) if has dnf; then dnf remove -y warden; else yum remove -y warden; fi ;;
+    tar)
+      sh /usr/local/share/warden/pkg/preremove.sh remove || true
+      rm -f /usr/local/bin/warden /etc/systemd/system/warden.service /etc/systemd/system/warden-enforcer.service \
+        /etc/systemd/system/warden-geoip.service /etc/systemd/system/warden-geoip.timer \
+        /etc/systemd/system/warden-intel.service /etc/systemd/system/warden-intel.timer
+      rm -rf /usr/local/share/warden /usr/local/share/doc/warden
+      [ -d /run/systemd/system ] && systemctl daemon-reload || true
+      ;;
+    *) die "warden is not installed" ;;
+  esac
+  say "removed. Config and state are kept in /etc/warden and /var/lib/warden; bans already applied expire on their own."
+}
+
+[ "$(uname -s)" = Linux ] || die "warden runs on Linux only"
+[ "$(id -u)" = 0 ] || die "run as root: curl -fsSL .../install.sh | sudo sh"
+[ "${1:-}" = --uninstall ] && { uninstall; exit 0; }
+[ $# -eq 0 ] || die "unknown argument: $1 (only --uninstall)"
+
+case "$(uname -m)" in
+  x86_64 | amd64) arch=amd64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) die "unsupported CPU $(uname -m): releases exist for amd64 and arm64" ;;
+esac
+
+format=${WARDEN_FORMAT:-}
+if [ -z "$format" ]; then
+  if has dpkg && has apt-get; then format=deb
+  elif has rpm && { has dnf || has yum; }; then format=rpm
+  else format=tar; fi
+fi
+case "$format" in deb) ext=deb ;; rpm) ext=rpm ;; tar) ext=tar.gz ;; *) die "WARDEN_FORMAT must be deb, rpm or tar" ;; esac
+
+version=${WARDEN_VERSION:-}
+version=${version#v}
+if [ -z "$version" ]; then
+  [ -z "${WARDEN_BASE_URL:-}" ] || die "WARDEN_BASE_URL needs WARDEN_VERSION"
+  version=$(latest_version)
+fi
+base=${WARDEN_BASE_URL:-https://github.com/${REPO}/releases/download/v${version}}
+file="warden_${version}_linux_${arch}.${ext}"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT INT TERM
+say "downloading warden ${version} (${format}, ${arch})"
+fetch "$base/$file" "$tmp/$file" || die "download failed: $base/$file"
+fetch "$base/checksums.txt" "$tmp/checksums.txt" || die "download failed: $base/checksums.txt"
+
+want=$(awk -v f="$file" '$2 == f || $2 == "*"f { print $1 }' "$tmp/checksums.txt")
+[ -n "$want" ] || die "$file is not listed in checksums.txt"
+[ "$(sha256 "$tmp/$file")" = "$want" ] || die "checksum mismatch for $file: the download is corrupt or was tampered with"
+say "checksum OK"
+
+if has cosign; then
+  if fetch "$base/checksums.txt.sigstore.json" "$tmp/checksums.txt.sigstore.json" 2>/dev/null; then
+    cosign verify-blob --bundle "$tmp/checksums.txt.sigstore.json" \
+      --certificate-identity-regexp "$SIGNER" --certificate-oidc-issuer "$ISSUER" \
+      "$tmp/checksums.txt" >/dev/null 2>&1 || die "signature check failed for checksums.txt"
+    say "signature OK (signed by the ${REPO} release workflow)"
+  elif [ -n "${WARDEN_BASE_URL:-}" ]; then
+    say "no signature at the mirror; checked the checksum only"
+  else
+    die "the release has no signature (checksums.txt.sigstore.json)"
+  fi
+else
+  say "signature not checked (install cosign to check it); checksum only"
+fi
+
+case "$format" in
+  deb) DEBIAN_FRONTEND=noninteractive apt-get install -y "$tmp/$file" ;;
+  rpm) if has dnf; then dnf install -y "$tmp/$file"; else yum install -y "$tmp/$file"; fi ;;
+  tar)
+    action=""
+    [ -x /usr/local/bin/warden ] && action=1  # upgrade: restart instead of init
+    tar -xzf "$tmp/$file" -C "$tmp"
+    install -m 0755 "$tmp/warden" /usr/local/bin/warden
+    install -d -m 0755 /usr/local/share/warden/rules /usr/local/share/warden/pkg /usr/local/share/doc/warden
+    install -m 0644 "$tmp"/rules/*.yaml /usr/local/share/warden/rules/
+    install -m 0644 "$tmp"/deploy/pkg/*.sh /usr/local/share/warden/pkg/
+    install -m 0644 "$tmp/deploy/warden.example.yaml" /usr/local/share/doc/warden/
+    install -m 0644 "$tmp"/deploy/systemd/* /etc/systemd/system/
+    WARDEN_BIN=/usr/local/bin/warden sh /usr/local/share/warden/pkg/postinstall.sh configure "$action"
+    ;;
+esac

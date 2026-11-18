@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+### Install
+- `install.sh`: one command picks the `.deb`, `.rpm` or tarball, checks the SHA-256
+  (and the cosign signature of `checksums.txt` when cosign is installed), installs
+  and starts warden in dry-run. Driven by `WARDEN_*` variables for unattended use;
+  `--uninstall`.
+- `.deb` and `.rpm` packages (amd64, arm64): `/usr/bin/warden`, units in
+  `/usr/lib/systemd/system`, rules in `/usr/share/warden/rules`. The config is
+  written once by `warden init`, never by upgrades; `apt purge` removes config,
+  state and the nftables table.
+- `warden init`: detects SSH logs (auth.log, secure or the journal, by what the
+  warden user can read), nginx/Apache logs and listening ports, and seeds
+  never-touch with private ranges, the metadata address, this host, its gateways
+  and everyone logged in. Always dry-run; never overwrites without `--force`.
+- `warden doctor`: checks config, user, log readability, never-touch against
+  current sessions, services, enforcer socket, daemon health, nftables, other
+  firewalls and the clock; exits 1 on failure.
+- First boot: `deploy/rarecloud/warden-bootstrap.sh` (Virtualizor recipe or
+  cloud-init user-data) and `deploy/rarecloud/cloud-init.yaml`.
+- Releases are built by a tag workflow, signed with cosign (keyless) and carry SBOMs.
+- `make vm-lab`: a Debian 12 Lima VM that checks the systemd hardening and a real
+  ban and unban (docs/vm-lab.md).
+
+### Fixed
+- Release tarballs now include `deploy/warden.example.yaml`.
+
 ## v0.2.0 — 2026-11-18
 
 "More signal": new protection ships as data (rule packs) that proves itself in

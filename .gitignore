@@ -17,3 +17,6 @@ node_modules/
 # local secrets
 .env
 /tmp/
+
+# package build output (scripts/pkg-units.sh)
+/build/

@@ -1,0 +1,22 @@
+#cloud-config
+# warden for cloud VMs (RareCloud Cloud VM `userData`, or any cloud-init host),
+# for when you combine it with other cloud-config. On its own, the plain
+# script warden-bootstrap.sh also works as user-data.
+#
+# RareCloud: user-data is plain text (not base64), at most 32 KiB, runs once
+# at first boot and is not stored; send it again on reinstall.
+# Installs warden in dry-run; nothing is blocked until you enforce.
+# Log: /var/log/warden-install.log
+
+runcmd:
+  - - sh
+    - -c
+    - |
+      export WARDEN_NEVER_TOUCH=""   # your management/monitoring ranges, comma-separated
+      export WARDEN_WEBHOOK_URL=""   # optional alerts webhook
+      export WARDEN_VERSION=""       # empty = latest
+      url=https://github.com/pax-k/warden/releases/latest/download/install.sh
+      [ -n "$WARDEN_VERSION" ] && url=https://github.com/pax-k/warden/releases/download/v${WARDEN_VERSION#v}/install.sh
+      curl -fsSL --retry 5 -o /run/warden-install.sh "$url" &&
+        sh /run/warden-install.sh >>/var/log/warden-install.log 2>&1
+      rm -f /run/warden-install.sh
