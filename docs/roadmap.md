@@ -7,6 +7,8 @@
 > [ADR 0008](adr/0008-deployment-model-and-integrations.md) (deployment model,
 > SIEM / SOAR / EDR).
 >
+> Every planned item below has a GitHub issue (#N) in the milestone of the same name.
+>
 > **Renumbered on 2026-11-18.** Two new milestones were added (v0.3 Threat intel and
 > v0.5 Files and host state), so later milestones moved: Adaptive v0.3 → v0.4,
 > Autonomous agent v0.4 → v0.6, eBPF v0.5 → v0.7, Hardening as code v0.6 → v0.8.
@@ -97,74 +99,81 @@ Shipped in v0.2.0 (2026-11-18, see [CHANGELOG](../CHANGELOG.md)):
   warninglists, CC0), intel in evidence, benign targets of low-confidence
   rules need approval, `rules/intel.yaml`. (#40)
 
-Moved to later milestones: `source.falco` and more parsers (postfix, JSON app
-logs); CRS regression traffic for `make corpus`; keyed intel sources.
+Moved to later milestones: keyed intel sources (#44) and CRS regression
+traffic for `make corpus` (#47) to v0.3; more parsers (#51) to v0.4;
+`source.falco` (#55) to v0.5.
 
 ### v0.3 Threat intel
 
 Goal: consume and contribute threat intelligence without letting a feed ban
 anything the operator has not promoted.
 
-- **I4** Feed-driven set blocking: action kind `block_set` (list id, content
+- **I4** (#42) Feed-driven set blocking: action kind `block_set` (list id, content
   hash, expiry) loaded into an nftables interval set by atomic swap;
   never-touch checked by **prefix overlap** in daemon and enforcer; size caps;
   feeds start in monitor ("would have dropped N") and the operator promotes
   them. [ADR 0007](adr/0007-feed-derived-blocking.md).
-- **I5** Indicator consumers: `enricher.taxii` (TAXII 2.1 polling),
+- **I5** (#43) Indicator consumers: `enricher.taxii` (TAXII 2.1 polling),
   `enricher.opencti` (resumable SSE live stream; honours `valid_until`,
   decay and revocation), `enricher.misp` (feeds / events, `to_ids` IP
   attributes). Only the STIX IP-equality pattern is used. `warden intel pull-rules`
   turns Sigma/YARA indicators into a draft pack for normal review.
-- **I6** `notifier.sighting` (OpenCTI, MISP, STIX file): sightings for
+- **I6** (#45) `notifier.sighting` (OpenCTI, MISP, STIX file): sightings for
   incidents, negative / false-positive sightings when the operator rejects,
   unbans or marks benign. Opt-in; sends only key, counts, times and rule ids.
-- **Sigma import:** `warden rules import sigma`, an offline converter for
+- **Sigma import** (#46): `warden rules import sigma`, an offline converter for
   `product: linux` (sshd, auth, syslog) and `category: webserver`, with a
   field-mapping file. Output is a normal pack (tests, backtest, monitor).
-- **X1** Decisions stream: read-only, applied bans and feed sets only,
+- **X1** (#48) Decisions stream: read-only, applied bans and feed sets only,
   wire-compatible with the CrowdSec bouncer API subset so existing nginx /
   Traefik / Caddy / HAProxy / Cloudflare bouncers block in the proxy. Own
   listener, loopback by default. [ADR 0008](adr/0008-deployment-model-and-integrations.md).
-- **X2** `Exporter` module kind for SIEMs: store cursor (at least once,
+- **X2** (#49) `Exporter` module kind for SIEMs: store cursor (at least once,
   never blocks the pipeline), OCSF with an ECS mapping; `exporter.otlp`,
   `exporter.http` (Splunk HEC, Elastic bulk, Sentinel presets),
   `exporter.syslog` (RFC 5424 / CEF). Incidents, decisions, findings and bans by
   default; raw events opt-in.
-- **X3** Scoped integration keys (`decisions:read`, `proposals:write`,
+- **X3** (#50) Scoped integration keys (`decisions:read`, `proposals:write`,
   `findings:write`), separate from the operator login token. SOAR proposals
   are attributed to `soar:<key>` and are `ask` unless a policy rule matches
   them explicitly.
+- Keyed reputation sources (#44): ThreatFox, AbuseIPDB with the operator's
+  own key, through `warden intel update` like the built-in lists.
+- CRS regression traffic (#47) in `make corpus`, attack and benign requests
+  apart, so the corpus also measures false positives.
 
 ### v0.4 Adaptive
 
-- **P1** `detector.baseline`: per-minute series per key, per account and
+- **P1** (#5) `detector.baseline`: per-minute series per key, per account and
   host-wide; per-account profile (usual sources, hours). Prediction behind a
   `Forecaster` interface: pure-Go EWMA + MAD by default, optional
   time-series model sidecar (Chronos-Bolt, Toto 2.0). Target: low-and-slow
   distributed spraying.
-- **P0c** Decision log: model id/version, evidence hash, per-question
+- **P0c** (#3) Decision log: model id/version, evidence hash, per-question
   probabilities, operator feedback.
-- **P0d** Feedback loop: confirm/reject in the web UI and
+- **P0d** (#4) Feedback loop: confirm/reject in the web UI and
   `warden ctl mark benign|malicious`, tuning thresholds/allowlists.
-- **P2** `warden eval`: replay a labelled corpus (testdata, AuditBench subset,
+- **P2** (#6) `warden eval`: replay a labelled corpus (testdata, AuditBench subset,
   operator labels) through analysts (Qwen3.5-9B, Foundation-Sec-8B,
   RedSage-8B, Claude; Jev opt-in) and forecasters (Go vs TSFM). Reports
   accuracy, false-positive rate, calibration, latency, cost.
-- **R6** `warden init`: fingerprint the host, pick profiles (ssh, nginx,
+- **R6** (#19) `warden init`: fingerprint the host, pick profiles (ssh, nginx,
   wordpress, docker…), merge them (maps deep, scalars override, lists
   append), propose a config in dry-run; `warden config explain`.
-- **R7** Container logs through the Docker journald driver; container name on
+- **R7** (#20) Container logs through the Docker journald driver; container name on
   events and incidents; parser chosen per container.
-- **R8** Container posture audit (privileged, caps, root, Docker socket mounts,
+- **R8** (#21) Container posture audit (privileged, caps, root, Docker socket mounts,
   `0.0.0.0` ports) as a separate root one-shot job without network;
   [ADR 0006](adr/0006-one-shot-jobs.md) amends ADR 0002.
+- More parsers (#51): postfix (SASL auth as `service: smtp`) and generic JSON
+  application logs with a field mapping.
 
 ### v0.5 Files and host state
 
 Goal: see what logs cannot — dropped webshells and miners, new SSH keys, cron
 entries and units — and tie it back to the traffic that caused it.
 
-- **I7** `warden scan`: YARA file scanning as a one-shot systemd job outside
+- **I7** (#52) `warden scan`: YARA file scanning as a one-shot systemd job outside
   the daemon (no network, CPU / IO quotas, its own hardening; ADR 0006).
   Engines: pure-Go `yargo` (default, in the static binary) and an optional
   pinned YARA-X `yr` binary for modules. Webroots, upload dirs, tmp,
@@ -172,49 +181,53 @@ entries and units — and tie it back to the traffic that caused it.
   MIT/DRL rules with attribution in findings; larger sets fetched at runtime.
   New YARA packs start in monitor and are checked against a clean scan
   first. No quarantine or delete.
-- **I8** Files × traffic correlation: `file.yara` events in the same store as
+- **I8** (#53) Files × traffic correlation: `file.yara` events in the same store as
   web events (requests to a flagged path → block the requester; upload
   followed by a flagged file → critical). `source.fswatch` (inotify) triggers
   single-path scans in the scan unit. The chat agent may draft YARA rules for
   review, not promote them.
-- **I9** `parser.osquery` for osquery's differential results log, plus a
+- **I9** (#54) `parser.osquery` for osquery's differential results log, plus a
   shipped osquery pack (`authorized_keys`, crontab, systemd units, kernel
   modules, listeners, SUID, users) and a matching warden rule pack.
   Optional; warden never depends on osquery or uses its audit/BPF tables.
+- `source.falco` (#55): Falco's JSON alerts as events (process, file and
+  container activity after a request lands), correlated with web and SSH
+  incidents; evidence, never a block on its own.
 
 ### v0.6 Autonomous agent
 
-- **P3** Typed questions (intent, credential misuse, risk score); the engine,
+- **P3** (#7) Typed questions (intent, credential misuse, risk score); the engine,
   not the model, builds ban proposals from the incident key; cascade (cheap
   scorer first, LLM only for the uncertain band). Optional `analyst.jev` and
   Prompt Guard 2 sidecar.
-- **P4** Confidence bands in `policy.Match` mapped to an action ladder (block /
+- **P4** (#8) Confidence bands in `policy.Match` mapped to an action ladder (block /
   short TTL or rate limit + notify / watch). Analyst proposals may be `auto`
   under narrow policy (e.g. block_ip ≤ 24h at confidence ≥ 0.9) only after P2
   numbers justify a new ADR superseding ADR-0004.
-- **P5** Pilot report: share reaching a model, attacks no rule caught, wrong
+- **P5** (#9) Pilot report: share reaching a model, attacks no rule caught, wrong
   actions, added latency; funnel view in the web UI. Rollout watch → learn →
   act.
-- Agent drafts rules into a review queue.
+- The analyst drafts rules into the review queue (#56); the chat agent already
+  can (ADR 0005, shipped in v0.2).
 
 ### v0.7 eBPF
 
-- **X4** EDR coexistence: fingerprinting and audit record EDR agents
+- **X4** (#57) EDR coexistence: fingerprinting and audit record EDR agents
   that are present; warden's eBPF sensors stay off by default when one is found;
   authenticated webhook source for EDR alerts (untrusted, correlation only).
   [ADR 0008](adr/0008-deployment-model-and-integrations.md).
 
-- `source.ebpf` (cilium/ebpf) for exec/connect/file; `kill_proc` and cgroup
+- `source.ebpf` (#58) (cilium/ebpf) for exec/connect/file; `kill_proc` and cgroup
   egress isolation actuators.
-- **R9** Blocking behind a CDN: `trusted_proxies` for the real client IP and
+- **R9** (#22) Blocking behind a CDN: `trusted_proxies` for the real client IP and
   an nginx / Caddy deny-map actuator in the enforcer (not an inline proxy).
-- Forecasters on eBPF series (egress, process rates).
+- Forecasters on eBPF series (egress, process rates) (#10).
 
 ### v0.8 Hardening as code
 
-- Auditors emit fix diffs; `warden harden plan|apply` with backup and
+- Auditors emit fix diffs; `warden harden plan|apply` (#60) with backup and
   rollback; CIS profiles.
-- **I10** Check packs: declarative audit checks as data (Wazuh SCA style:
+- **I10** (#59) Check packs: declarative audit checks as data (Wazuh SCA style:
   `condition: all|any|none`, file / regex / dir / allowlisted command /
   process / sysctl / listener rules, rationale, remediation, CIS IDs), with
   Velociraptor-style `precondition` and parameters. Go auditors stay for
@@ -222,13 +235,13 @@ entries and units — and tie it back to the traffic that caused it.
 
 ### v1.0 Fleet
 
-- Agents stream to a `warden-hub`; shared bans; UI.
-- Cross-host forecasting; anonymised cross-host summaries (same attack on
+- Agents stream to a `warden-hub`; shared bans; UI (#61).
+- Cross-host forecasting (#11); anonymised cross-host summaries (same attack on
   several hosts within an hour).
-- Answer cache keyed on bucketed evidence.
-- **R10** Signed rule feeds (minisign / Sigstore), always starting in
+- Answer cache keyed on bucketed evidence (#12).
+- **R10** (#23) Signed rule feeds (minisign / Sigstore), always starting in
   monitor; distributed by warden-hub. Also carries runtime-fetched YARA sets
   (I7).
-- Hub consensus (CrowdSec-style): only signals from hash-pinned, unmodified
+- Hub consensus (#62, CrowdSec-style): only signals from hash-pinned, unmodified
   packs count; a quorum of independent hosts; every shared decision expires.
   The hub never redistributes feeds whose terms forbid it.

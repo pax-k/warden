@@ -1,12 +1,12 @@
 # Plan: decision models, baselines and calibrated actions
 
-Status: proposed (2026-11-18). Pulls parts of v0.4/v0.6 forward; see
+Status: 0a and 0b shipped in v0.2.0 (2026-11-18); the rest planned. Pulls parts of v0.4/v0.6 forward; see
 [roadmap](roadmap.md). Background in [research](research.md).
 
 **Progress:**
-- 0a and 0b are done on `main`: sequence rules with `ssh-login-after-failures`
+- 0a and 0b shipped in v0.2.0: sequence rules with `ssh-login-after-failures`
   (#24), and `internal/evidence` with `Assessment.EvidenceHash` (#32).
-- 0c, 0d and Phases 1–5 are open.
+- 0c, 0d and Phases 1–5 are open (#3–#9); the eBPF and Fleet items are #10–#12.
 
 ## Principle
 
@@ -115,13 +115,13 @@ Rollout: watch → learn → act. Report four numbers, plus a funnel
 0a and Phase 1 can start now, in parallel. 0b + 0c before Phase 2. Phase 2
 before Phase 4.
 
-| Milestone | Phases |
-|---|---|
-| v0.2 More signal | 0a, 0b |
-| v0.4 Adaptive | 0c, 0d, 1, 2 |
-| v0.6 Autonomous agent | 3, 4, 5 |
-| v0.7 eBPF | Forecasters on eBPF series |
-| v1.0 Fleet | cross-host forecasting, summaries, answer cache |
+| Milestone | Phases | Issues |
+|---|---|---|
+| v0.2 More signal (released) | 0a, 0b | #1, #2 |
+| v0.4 Adaptive | 0c, 0d, 1, 2 | #3, #4, #5, #6 |
+| v0.6 Autonomous agent | 3, 4, 5 | #7, #8, #9 |
+| v0.7 eBPF | Forecasters on eBPF series | #10 |
+| v1.0 Fleet | cross-host forecasting, summaries, answer cache | #11, #12 |
 
 See [roadmap](roadmap.md).
 
