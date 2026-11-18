@@ -87,15 +87,19 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 func (s *Server) handle(ctx context.Context, c net.Conn) {
 	defer c.Close()
 	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
+	// Read the (bounded) request before answering, even for refused peers:
+	// closing while the client is still writing would make it see a broken
+	// pipe instead of the refusal.
+	var req request
+	dec := json.NewDecoder(bufio.NewReader(&limitedReader{c, maxRequest}))
+	decErr := dec.Decode(&req)
 	if err := checkPeer(c, s.AllowedUIDs); err != nil {
 		s.Log.Warn("rejected peer", "err", err)
 		_ = json.NewEncoder(c).Encode(response{Error: "permission denied: " + err.Error()})
 		return
 	}
-	var req request
-	dec := json.NewDecoder(bufio.NewReader(&limitedReader{c, maxRequest}))
 	resp := response{}
-	if err := dec.Decode(&req); err != nil {
+	if err := decErr; err != nil {
 		resp.Error = "bad request: " + err.Error()
 	} else {
 		resp = s.dispatch(ctx, req)

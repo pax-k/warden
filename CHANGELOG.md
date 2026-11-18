@@ -49,5 +49,7 @@ triage incidents. Linux amd64/arm64, single static binary, no cgo.
   ongoing attackers.
 - Dry-run decisions no longer escalate the first enforced ban.
 - The enforcer reloads `never_touch` and `max_ttl` on SIGHUP.
+- Callers refused by `allowed_uids` now reliably receive the "permission denied" error
+  (previously they could see a broken pipe instead).
 
 See [docs/roadmap.md](docs/roadmap.md) for known limitations and what comes next.
