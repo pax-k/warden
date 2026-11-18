@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/pax-k/warden/internal/intel"
+	"github.com/pax-k/warden/internal/intel/debsecan"
 	"github.com/pax-k/warden/pkg/clock"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
@@ -39,13 +40,39 @@ func init() { module.Register("enricher.cve", func() module.Module { return &Enr
 
 // Defaults for the two sources.
 const (
-	KEVURL      = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
-	EPSSURL     = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
-	KEVName     = "cisa-kev"
-	EPSSName    = "first-epss"
-	KEVLicence  = "CISA Known Exploited Vulnerabilities catalog, US government public data (https://www.cisa.gov/known-exploited-vulnerabilities-catalog)"
-	EPSSLicence = "EPSS scores by FIRST (https://www.first.org/epss), free to use with attribution"
+	KEVURL        = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+	EPSSURL       = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
+	KEVName       = "cisa-kev"
+	EPSSName      = "first-epss"
+	KEVLicence    = "CISA Known Exploited Vulnerabilities catalog, US government public data (https://www.cisa.gov/known-exploited-vulnerabilities-catalog)"
+	EPSSLicence   = "EPSS scores by FIRST (https://www.first.org/epss), free to use with attribution"
+	DebianName    = "debian-security"
+	DebianLicence = "Debian Security Tracker data (https://security-tracker.debian.org), free to use"
 )
+
+// DebianRelease returns this host's Debian codename from /etc/os-release, or
+// "" on other systems (Ubuntu has no equivalent feed).
+func DebianRelease() string {
+	b, err := os.ReadFile("/etc/os-release")
+	if err != nil {
+		return ""
+	}
+	id, code := "", ""
+	for _, l := range strings.Split(string(b), "\n") {
+		k, v, _ := strings.Cut(l, "=")
+		v = strings.Trim(v, `"`)
+		switch k {
+		case "ID":
+			id = v
+		case "VERSION_CODENAME":
+			code = v
+		}
+	}
+	if id != "debian" {
+		return ""
+	}
+	return code
+}
 
 // Key turns "CVE-2021-41773" into a number that sorts like the id.
 func Key(id string) (uint64, bool) {
@@ -182,6 +209,10 @@ type Config struct {
 	EPSSURL     string        `yaml:"epss_url"`
 	Refresh     time.Duration `yaml:"refresh"`
 	ReloadEvery time.Duration `yaml:"reload_every"`
+	// DebianRelease selects the Debian Security Tracker feed that maps
+	// pending updates to CVEs (auditor.updates). Default: this host's
+	// codename on Debian, none elsewhere; "none" turns it off.
+	DebianRelease string `yaml:"debian_release"`
 }
 
 // ParseConfig decodes a config block with defaults.
@@ -200,8 +231,11 @@ func ParseConfig(c module.Config) (Config, error) {
 
 func dataPath(dir, name string) string {
 	ext := ".json"
-	if name == EPSSName {
+	switch name {
+	case EPSSName:
 		ext = ".csv.gz"
+	case DebianName:
+		ext = ".zlib"
 	}
 	return filepath.Join(dir, name+ext)
 }
@@ -238,6 +272,12 @@ func (s source) Update(ctx context.Context, client *http.Client, now time.Time) 
 		if out, err = json.Marshal(kev); err != nil {
 			return intel.Result{}, err
 		}
+	case DebianName:
+		db, err := debsecan.Parse(body)
+		if err != nil {
+			return intel.Result{}, err
+		}
+		n, out = db.Vulns(), body
 	default:
 		rows, _, err := ParseEPSS(body)
 		if err != nil {
@@ -259,12 +299,39 @@ func (s source) Update(ctx context.Context, client *http.Client, now time.Time) 
 	return intel.Result{Count: n, Unit: "CVEs"}, err
 }
 
-// Sources returns the two `warden intel update` sources for a config.
+// Sources returns the `warden intel update` sources for a config: KEV,
+// EPSS, and the Debian feed on Debian hosts.
 func Sources(cfg Config) []intel.Source {
-	return []intel.Source{
+	out := []intel.Source{
 		source{name: KEVName, url: cfg.KEVURL, licence: KEVLicence, cfg: cfg, maxBytes: 32 << 20},
 		source{name: EPSSName, url: cfg.EPSSURL, licence: EPSSLicence, cfg: cfg, maxBytes: 64 << 20},
 	}
+	rel := cfg.DebianRelease
+	if rel == "" {
+		rel = DebianRelease()
+	}
+	if rel != "" && rel != "none" {
+		out = append(out, source{name: DebianName, url: debsecan.URL(rel), licence: DebianLicence, cfg: cfg, maxBytes: 64 << 20})
+	}
+	return out
+}
+
+// LoadDebian reads the stored Debian feed, if there is one, for this host's
+// release (or the given one).
+func LoadDebian(dir, release string) (*debsecan.DB, error) {
+	b, err := os.ReadFile(dataPath(dir, DebianName))
+	if err != nil {
+		return nil, err
+	}
+	db, err := debsecan.Parse(b)
+	if err != nil {
+		return nil, err
+	}
+	if release == "" {
+		release = DebianRelease()
+	}
+	db.SetRelease(release)
+	return db, nil
 }
 
 // Load reads both stored datasets; a missing one is simply empty.

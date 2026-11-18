@@ -339,7 +339,15 @@ rules name CVEs (the shipped `nuclei-cves` pack):
   ```
 
 - the analyst and the chat agent can look CVEs up with the read-only
-  `cve_info` tool.
+  `cve_info` tool;
+- `auditor.updates` says which CVEs each pending update fixes, KEV ones first
+  (finding `update-fixes-cves:<package>`, high when one is known exploited):
+  on dnf systems from `dnf updateinfo --with-cve`, on Debian from the Debian
+  Security Tracker feed for the host's release (source `debian-security`,
+  fetched only on Debian; set `debian_release` to override or `none`). The
+  feed lists only vulnerabilities still open in the release, so an update on
+  a long-unpatched host may fix more than it shows. Ubuntu has no such feed
+  yet; there only the counts are reported.
 
 ## Feed sets: dropping whole lists
 
