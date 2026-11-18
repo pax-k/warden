@@ -76,11 +76,6 @@ func newDetector(ctx context.Context, rules []threshold.Rule) (*threshold.Detect
 	return d, nil
 }
 
-// EventSource is what a simulation reads: stored events in time order.
-type EventSource interface {
-	ScanEvents(ctx context.Context, q module.EventQuery, fn func(model.Event) bool) error
-}
-
 // Simulate replays stored events in [since, until) through the rules and
 // reports what would have fired and what policy would have decided. It
 // changes nothing. Rule windows follow event timestamps, so the result is the
