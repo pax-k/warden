@@ -18,13 +18,17 @@ Arguments (all optional):
 - `--full`: also run the slow checks (Playwright e2e, itest and smoke).
 - `--inline`: also post findings as inline PR comments.
 - `--dry`: post nothing and push nothing. Print the report here.
+- `--auto`: only when `/phase --auto` calls this skill under the brief's
+  Autonomy decision. It counts as the go-ahead for `--fix` on that one PR.
+  Findings marked "needs a decision" stay open and go to the run log.
 
 ## Rules for this skill
 
 - **Never merge, approve, close, or force-push.** Push only to the PR's own head
   branch, only with `--fix`, and only a fast-forward. Never push to `main`.
   `--fix` is the user's go-ahead to push for that run (CLAUDE.md leaves
-  pushing to the user); never add it yourself.
+  pushing to the user); never add it yourself. The one exception is
+  `/phase --auto` under the brief's Autonomy decision.
 - **PRs from forks are review-only** (`isCrossRepository: true`). Local CI
   runs their code on this Mac, so ask before running it. Never push to them.
 - **Work in a worktree, never in the main checkout.** Other sessions share it.

@@ -386,7 +386,7 @@ no network by design (ADR 0002, `IPAddressDeny=any`). A cloud actuator would be
 a third component with its own token, which needs an ADR and is not part of
 the pilot.
 
-**Pilot timeline** (targets to agree with RareCloud, not promises):
+**Pilot timeline** (targets to agree with RareCloud, not promises; on hold until there is RareCloud access, 2026-11-19):
 
 1. **Week 0:** D0 lab green on debian-12, ubuntu-22.04 and ubuntu-24.04
    (rocky-9 waits for G10b, v0.6). D1 and D2 done.
@@ -671,8 +671,9 @@ act on it: Fargate, Cloud Run, Railway-style PaaS.
 | D10 OpenRC and no-systemd | #163 | D6 | later (no milestone), on demand |
 
 D0 is G10's distro matrix (#133, v0.4; G10b #175, v0.6). The rest of the D5
-kit (#172) and the pilot soak D11 (#173) are in v0.4 Production on
-RareCloud.
+kit (#172) is in v0.4 Production on RareCloud, built from RareCloud's public
+docs and tested on the local VM lab. The pilot soak D11 (#173) waits for
+RareCloud access (deferred 2026-11-19).
 
 ## Open questions (D6–D10)
 
@@ -690,6 +691,12 @@ RareCloud.
    what limits? (D9)
 
 ## Questions for RareCloud
+
+Answered by the operator on 2026-11-19: **1** customer VMs; **4** no webhook
+alerts for now; **5** Anthropic, with the analyst on by default
+([ADR 0011](adr/0011-outbound-data.md), proposed). 2 and 3 wait for D4.
+Still to ask when access comes: soak hosts and dates, management ranges for
+never-touch, and whether Virtualizor VPSes run on KVM or OpenVZ.
 
 1. **What should warden protect?** RareCloud's own infrastructure (control
    plane, hypervisors, panel), customer VMs as an offering (a "warden VPS"

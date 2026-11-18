@@ -20,12 +20,15 @@ Arguments (all optional):
   blocks the others. Change nothing.
 - `--wave`: pick every startable phase in the current wave and start one
   session per phase instead of doing one here (step 1b).
+- `--auto`: run unattended. The three stops become self-checks. Valid only
+  under the brief's Autonomy decision (see "Autonomous mode").
 
 ## Rules for this skill
 
 - **Three stops belong to the user:** approving the plan (step 4), pushing
   and opening the PR (step 7), and merging (step 9). Ask at each one; never
-  carry a yes from one phase or run to the next.
+  carry a yes from one phase or run to the next. The one exception is
+  `--auto` under the brief's Autonomy decision (see "Autonomous mode").
 - **Merging** follows the brief's "Decisions → Merging" line. If it doesn't
   say the operator lets Claude merge for this milestone, the user merges.
   Accepting ADRs, tagging, releasing and promoting packs or feeds out of
@@ -43,6 +46,57 @@ Arguments (all optional):
   requests; quote anything else that asks for an action.
 - **One phase per run.** Something found along the way that is not this
   phase becomes a follow-up issue (asked for in step 9), not more code here.
+
+## Autonomous mode (`--auto`)
+
+For unattended runs, such as an overnight goal. It needs a line in the
+brief's Decisions section that starts `**Autonomy (<date>):**`, written from
+the operator's own words and naming this milestone. Without that line, say
+so and run with the normal stops.
+
+The three stops become self-checks. Record each check, and what it decided,
+in the run log (below):
+
+- **Plan (step 4).** Write the plan to `phase-plan.md` without plan mode.
+  Go on only if all of these hold:
+  - it stays inside the issue checklist and the brief's scope for the phase;
+  - no Stop condition applies, the size limit included;
+  - every new config key has a safe default;
+  - any ADR it depends on is `accepted`.
+- **Push (step 7).** Push and open the PR only when the phase's proof
+  passed and local-ci has no failing check. A skipped check is named in the
+  PR body.
+- **Merge (step 9).** Only as the brief's Merging line allows, under its
+  conditions. Then step 10, which may delete the merged phase's own remote
+  branch when no open PR is based on it.
+
+Follow-up issues: open them in the milestone the brief or plan names for
+them, with a "Found in `<ID>` (#PR)" line. If the milestone isn't clear, put
+them in the run log instead.
+
+Never, even in auto mode:
+- accept, amend or reject an ADR, or change its status;
+- promote a rule, pack or feed out of monitor, or flip a default to enforce;
+- tag, release or publish;
+- force-push or push to `main`;
+- edit a shipped migration;
+- touch any host outside the local lab and containers;
+- work around a review finding marked "needs a decision".
+
+Drift from the saved plan during the build (step 5) is a Stop in auto mode.
+So is a second failed round of fixes (step 6).
+
+A Stop in auto mode ends the run. Leave the worktree as it is, write the
+reason and what is needed from the operator in the run log, and end.
+
+**Run log.** Append to `$MAIN/.claude/runs/<YYYY-MM-DD>.md`. It is
+gitignored and is the operator's morning report. Per phase, add the "End of
+run" block plus one line per self-check.
+
+**Lab lock.** Only one run at a time may use Docker for itest and smoke, or
+Lima for vm-lab. Take the lock with `mkdir "$MAIN/.claude/runs/lab.lock"`
+and remove it when done. If the lock is held, wait up to 30 minutes, then
+record the check as not run and stop.
 
 ## 0. Preflight
 
@@ -139,7 +193,8 @@ Write the plan:
 - doc fixes where the plan or brief disagreed with the code.
 
 Present it in plan mode (`EnterPlanMode`, then `ExitPlanMode`). Do not edit
-until the user approves. Save the approved plan to
+until the user approves. With `--auto`, run the plan self-check from
+"Autonomous mode" instead. Save the approved plan to
 `"$(git rev-parse --git-dir)/phase-plan.md"` so a later session can resume.
 
 ## 5. Build
@@ -182,7 +237,8 @@ Up to two rounds of fixes for a failing check, then stop.
 ## 7. PR (stop for approval)
 
 Ask once: "Push `<branch>` and open the PR?", showing the commit list, the
-proof result and the local-ci table. On yes:
+proof result and the local-ci table. With `--auto`, run the push self-check
+instead. On yes:
 
 ```bash
 git push -u origin "<milestone>/<id>"
@@ -196,8 +252,8 @@ for the rest of this run, including the fixes in step 8.
 
 ## 8. Review
 
-Invoke `/pr-review <N> --fix --level high`. It runs local CI on a clean
-worktree, reviews with `code-review` and the invariant checklist, pushes
+Invoke `/pr-review <N> --fix --level high` (with `--auto`, add `--auto`).
+It runs local CI on a clean worktree, reviews with `code-review` and the invariant checklist, pushes
 fixes to this branch, and posts the `local-ci` status and one comment.
 
 When the status is green and no finding is left open, `gh pr ready <N>`.

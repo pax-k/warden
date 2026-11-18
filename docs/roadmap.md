@@ -85,8 +85,9 @@ image, Helm chart, RareCloud pilot) is planned in
 [distribution-plan.md](distribution-plan.md) as D0…D10. D6–D10 make the
 platform a detected fact instead of a code path
 ([Platforms](distribution-plan.md#platforms-detect-then-configure)): D6 is
-in v0.4, D7, D8 and D3 in v0.6. The RareCloud kit (D5, #172) and pilot soak
-(D11, #173) are in v0.4. D0 is G10's distro matrix (#133, Debian and Ubuntu;
+in v0.4, D7, D8 and D3 in v0.6. The RareCloud kit (D5, #172) is in v0.4,
+built from RareCloud's public docs. The pilot soak (**D11**, #173) is
+unscheduled until there is RareCloud access (deferred 2026-11-19). D0 is G10's distro matrix (#133, Debian and Ubuntu;
 the RHEL family is G10b, #175). Still unscheduled: **D9** (#161) edge log
 intake for platforms without a host; **D4** (#162) the Helm chart, ingress
 and node modes, including RareCloud Managed Kubernetes; **D10** (#163)
@@ -279,25 +280,29 @@ Milestone brief: [v0.4-production.md](milestones/v0.4-production.md).
 - **P0c** (#3) Decision log: model id/version, evidence hash, per-question
   probabilities, operator feedback.
 - **P0d** (#4) Feedback loop: confirm/reject in the web UI and
-  `warden ctl mark benign|malicious`. P0c and P0d are in v0.4 so the pilot's
-  real incidents get labels for J2.
+  `warden ctl mark benign|malicious`. P0c and P0d are in v0.4 so incidents
+  (the lab's now, the pilot's later) get labels for J2.
 - **T4** (#171) Open incidents survive a daemon restart (check first that the
   v0.1.0 limitation still holds).
 - **D5** (#172) RareCloud kit: snapshot recipe and `warden reset --for-image`,
   a Terraform example, RareCloud management ranges for never-touch,
   `docs/rarecloud-pilot.md`. The first-boot scripts shipped in v0.3.0.
-- **D11** (#173) Pilot soak: at least 7 days in dry-run on the agreed
-  RareCloud hosts, then at least 7 days with SSH rules on enforce. Zero
-  lockouts, zero bans inside never-touch, resource numbers that set a
-  `MemoryMax` for `warden.service`.
+- ~~**D11** (#173) Pilot soak~~: deferred on 2026-11-19 until there is
+  RareCloud access (see [Later](#later)). v0.4 is verified on the local VM
+  lab instead, with a 12-hour lab soak
+  ([brief](milestones/v0.4-production.md)).
+- Operator decisions on 2026-11-19: warden protects customer VMs, there are
+  no webhook alerts, and the Anthropic analyst is on by default
+  ([ADR 0011](adr/0011-outbound-data.md), proposed; R6 writes it).
 
 ### v0.5 MVP
 
 Goal: one thin slice of every pillar, working together: baselines, runtime
 faults, files, process activity, Jev as the decision model, the proactive
 agent, hardening and fleet. Every new feature is off, in monitor or in dry-run,
-and the v0.4 pilot hosts must upgrade with no change in their decisions.
+and the v0.4 lab hosts must upgrade with no change in their decisions.
 Accepted by `make demo-mvp`; see [MVP plan](mvp-plan.md).
+Milestone brief (draft, not yet approved): [v0.5-mvp.md](milestones/v0.5-mvp.md).
 
 - **G4** (#131) LLM provider parity: `chat.openaicompat` (agent on a local
   model), one token ledger for analyst, chat, agent and scorer, a chat tool
@@ -347,7 +352,7 @@ Accepted by `make demo-mvp`; see [MVP plan](mvp-plan.md).
   answers five typed questions about the incident's evidence (no IP, no raw
   lines); answers go to the decision log and the web UI and change nothing.
   [Jev plan](jev-plan.md). P0c and P0d are its J0; P2a measures it (J2).
-- **P2a** (#6) `warden eval` (J2): replays testdata and the v0.4 pilot's
+- **P2a** (#6) `warden eval` (J2): replays testdata and the v0.4
   labels through `scorer.jev` and the LLM analyst's verdict, and the Go
   forecaster over spray and busy-period series. Reports accuracy,
   false-positive rate, calibration, latency and cost, and writes the

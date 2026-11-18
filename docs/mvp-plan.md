@@ -1,7 +1,15 @@
 # Plan: the MVP, breadth first
 
 Status: **accepted (2026-11-19)** and applied to the [roadmap](roadmap.md) and
-GitHub; see [Applied](#applied). The gates below are still open.
+GitHub; see [Applied](#applied).
+
+**Amended 2026-11-19** (operator decisions):
+- warden protects RareCloud customer VMs.
+- No webhook alerts for now.
+- The analyst uses Anthropic and is on by default, as proposed in [ADR 0011](adr/0011-outbound-data.md).
+- There is no RareCloud access yet. The MVP must be fully functional on the local VM lab. D11, the soak on RareCloud hosts, is deferred out of v0.4, and the local lab stands in for the pilot hosts throughout.
+
+The v0.5 gates below are still open.
 
 "MVP" here means the showcase release planned below, not the v0.1 release
 that the [roadmap](roadmap.md) also calls an MVP.
@@ -41,8 +49,8 @@ prevention, v1.0 Fleet.
 - **Production before showcase.** v0.4 adds no new detection on the hot
   path. It hardens, measures and documents what exists.
 - **Safe defaults hold.** Every v0.5 feature is off, monitor or dry-run.
-  v0.5 is accepted only if the v0.4 pilot hosts upgrade to it with no change
-  in their decisions.
+  v0.5 is accepted only if the v0.4 lab hosts upgrade to it with no change
+  in their decisions (the pilot hosts, once RareCloud access exists).
 - **Models stay advisory.** Jev and the agent change what the operator sees
   and whether the LLM is called. They change no ban (ADR 0004, ADR 0010).
 - **Groundwork only when a slice needs it.** G1, G4 and G6 are in because
@@ -64,17 +72,17 @@ prevention, v1.0 Fleet.
 | P0d | #4 | Operator labels: web UI buttons and `warden ctl mark` | |
 | T4 | #171 | Open incidents survive a daemon restart. Check first: the roadmap still lists this as a v0.1 limitation | |
 | D5 | #172 | RareCloud kit: snapshot recipe and `warden reset --for-image`, Terraform example, RareCloud management ranges in never-touch, `docs/rarecloud-pilot.md` | |
-| D11 | #173 | Pilot soak on RareCloud hosts (see [acceptance](#v04-acceptance)) | |
+| D11 | #173 | Deferred 2026-11-19, no milestone: pilot soak on RareCloud hosts once there is access | A 12-hour lab soak stands in for it in v0.4 |
 
-P0c and P0d are in v0.4 so the pilot's real incidents get labels. J2 measures
-Jev against them in v0.5.
+P0c and P0d are in v0.4 so incidents get labels: the lab's now, the pilot's
+later. J2 measures Jev against them in v0.5.
 
 ### v0.4 waves
 
-1. #168, the questions to RareCloud, and the v0.4 brief.
+1. The v0.4 brief (#180, #181). #168 deferred; RareCloud questions 1, 4 and 5 answered.
 2. G10, D6, T1, G1, P0c, T4 (independent).
 3. T3 (T1), G7a, R6 (G1, D6), P0d (P0c), D5.
-4. D11, the soak: fixes found there, then the release.
+4. The release verification on the local lab, with a 12-hour lab soak; fixes, then the release. D11 waits for RareCloud access.
 
 ## v0.5 MVP
 
@@ -105,7 +113,7 @@ Jev against them in v0.5.
 2. A1 (G4, ADR 0010), I7 (G6, ADR 0006), P2a (J1, P1), harden plan.
 3. A2 (A1), J3 (P2a, A1), I8 (I7), hub.
 4. A4 and A3a (A2).
-5. The MVP demo, the regression check on the pilot hosts, then the release.
+5. The MVP demo, the regression check on the v0.4 lab hosts, then the release.
 
 Longest chains: P0c → P0d (v0.4) → J1 → P2a → J3, and G4 → A1 → A2 → A4.
 
@@ -125,30 +133,31 @@ accepted.
       ubuntu-22.04 and ubuntu-24.04, amd64 and arm64.
 - [ ] **Upgrade:** a v0.3.0 package upgrades to v0.4.0 keeping config,
       state and bans; migrations run once.
-- [ ] **First boot:** on a RareCloud Cloud VM (cloud-init) and a RareCloud
-      VPS (Virtualizor recipe), create to `warden doctor` green in under
-      2 minutes with no manual edits.
+- [ ] **First boot:** on the local lab, through RareCloud's two paths
+      (`cloud-init.yaml` for Cloud VMs, `warden-bootstrap.sh` as a Virtualizor
+      recipe), a fresh VM to `warden doctor` green in under 2 minutes with no
+      manual edits. On real RareCloud hosts once there is access (D11).
 - [ ] **Platform verdict:** `doctor` is right on KVM, LXC and OpenVZ, and
       fails when bans would land in the wrong network namespace.
-- [ ] **Soak, dry-run (D11):** at least 7 days on the agreed hosts (proposed:
-      5 or more, both products). Recorded: memory and CPU on the smallest
-      plan (sets a `MemoryMax` for `warden.service`), store size, what would
-      have been banned, unparsed lines.
-- [ ] **Soak, enforce (D11):** SSH rules on enforce on the agreed hosts for
-      at least 7 days. Zero lockouts. Zero bans inside never-touch or
-      RareCloud's management ranges. Every false positive reviewed and fixed
-      or documented.
-- [ ] **No silent failure:** every drop during the soak is counted and shows
-      in health; the store stays within its retention bounds.
-- [ ] **Labels:** pilot incidents carry operator labels in the decision log.
+- [ ] **Lab soak:** 12 hours on a lab VM with the traffic corpus and an SSH
+      brute force looping, SSH rules on enforce. Recorded: memory, CPU and
+      store size (a provisional `MemoryMax` for `warden.service`), bans,
+      unparsed lines. Zero bans inside never-touch.
+- Deferred with D11 (#173) until there is RareCloud access: 7 days dry-run
+  and 7 days SSH enforce on agreed RareCloud hosts, zero lockouts, zero bans
+  inside management ranges, every false positive reviewed.
+- [ ] **No silent failure:** every drop during the lab soak is counted and
+      shows in health; the store stays within its retention bounds.
+- [ ] **Labels:** lab incidents carry operator labels in the decision log.
 - [ ] **Restart:** a restart during an attack keeps the open incident (T4).
 - [ ] **Ubuntu value:** the nightly audit names exploited CVEs fixed by
       pending updates on Ubuntu.
-- [ ] **Rollback:** `apt remove` leaves the host clean and the provider
-      firewall untouched.
+- [ ] **Rollback:** `apt remove` leaves the host clean.
+- [ ] **Analyst:** a fresh `warden init` has the Anthropic analyst on; with no
+      key it is idle with an info health item; with a key it assesses a
+      `high` incident (ADR 0011).
 - [ ] **Docs:** `docs/rarecloud-pilot.md`, install.md, CHANGELOG; the README
-      status line no longer says "not yet battle-tested" without saying where
-      it was tested.
+      status line says where it was tested (the local lab until D11).
 
 ### v0.5 acceptance: the MVP demo
 
@@ -180,7 +189,7 @@ its output:
 
 ### v0.5 acceptance: beyond the demo
 
-- [ ] **Regression:** the v0.4 pilot hosts upgrade to v0.5 with new features
+- [ ] **Regression:** the v0.4 lab hosts upgrade to v0.5 with new features
       off; their decisions are unchanged over the soak window, and the replay
       golden is unchanged.
 - [ ] **Defaults:** a test of the default config shows every v0.5 feature
@@ -200,11 +209,11 @@ its output:
 
 Before v0.4 starts:
 
-- [ ] Merge permission for this milestone (v0.3's does not carry over).
-- [ ] #168: fix CI, or make `/pr-review` the documented gate.
-- [ ] Questions for RareCloud ([distribution plan](distribution-plan.md#questions-for-rarecloud)):
-      what warden protects (their infrastructure, customer VMs, or both),
-      where alerts go, whether the LLM may be used; the soak hosts and dates.
+- [x] Merge permission for v0.4 (2026-11-19).
+- [x] #168: deferred; `/pr-review` is the gate (2026-11-19).
+- [x] Questions for RareCloud 1, 4 and 5 (2026-11-19): customer VMs, no
+      webhook alerts, Anthropic on by default. The soak hosts and dates wait
+      for access (D11).
 
 Before the v0.5 phases that need them:
 
@@ -256,15 +265,16 @@ Done on 2026-11-19:
   extensibility map and the storage audit.
 
 The v0.4 brief is [v0.4-production.md](milestones/v0.4-production.md)
-(2026-11-19). Still to do: `docs/milestones/v0.5-mvp.md` when v0.5 starts.
+(2026-11-19). The v0.5 brief is drafted as [v0.5-mvp.md](milestones/v0.5-mvp.md), not yet
+approved. The overnight run is [mvp-goal.md](milestones/mvp-goal.md).
 
 ## Risks
 
 - **v0.5 is large** (18 phases). The cut order above protects the pillars.
-- **The soak depends on RareCloud's hosts and dates.** v0.5 work can start
-  in parallel, but v0.5 cannot be accepted before the v0.4 pilot hosts exist
-  for its regression check.
-- **Few real labels.** If the pilot sees few incidents, J2's thresholds rest
+- **No RareCloud access yet.** The kit is built from public docs and
+  tested on the lab. The pilot (D11) runs when access comes and may find
+  fixes for a v0.5.x release.
+- **Few real labels.** Until the pilot runs, labels come from the lab, so J2's thresholds rest
   mostly on testdata. J3 then starts conservative, and the eval report says
   how many labels it used.
 - **Jev is an outside service.** Its terms, prices and model versions can
