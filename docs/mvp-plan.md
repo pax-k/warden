@@ -1,0 +1,280 @@
+# Plan: the MVP, breadth first
+
+Status: **draft (2026-11-19), not accepted.** Nothing here has been applied to
+the roadmap, the milestone briefs or GitHub yet. See [Applying this plan](#applying-this-plan).
+
+"MVP" here means the showcase release planned below, not the v0.1 release
+that the [roadmap](roadmap.md) also calls an MVP.
+
+## Question
+
+Up to v0.3, warden grew depth first: logs, rules, intel and integrations are
+deep, while files, process activity, the agent, decision models, hardening
+and fleet all sit in v0.5–v1.0. A demo today shows one layer. What is the
+smallest set of phases that
+
+1. runs in production on RareCloud's Debian and Ubuntu VMs and VPSes and
+   gives their users value from day one, and
+2. shows every part of the platform working together, each part thin but
+   real?
+
+What waits until after the MVP?
+
+## Short answer
+
+Two releases, in this order:
+
+| Release | Goal | Phases |
+|---|---|---|
+| **v0.4 Production on RareCloud** | What already ships (SSH and web bans, intel, the nightly audit, alerts, the dashboard) becomes production-ready on Debian 12, Ubuntu 22.04 and 24.04, as Cloud VMs and Virtualizor VPSes. A pilot soak on real RareCloud hosts is the exit gate. | 13 |
+| **v0.5 MVP** | One thin slice of every pillar: baselines, runtime faults, files, process activity, Jev as the decision model, the proactive agent, hardening and fleet. Every new feature starts off, in monitor or in dry-run, so the v0.4 hosts stay as they are. | 18 |
+
+Everything else (30 open issues from the old v0.4 and v0.5, plus v0.6–v1.0)
+moves to themed milestones after the MVP: v0.6 Coverage and posture, v0.7
+Runtime exploits, v0.8 Autonomous agent and decision models, v0.9 Kernel and
+prevention, v1.0 Fleet.
+
+## Principles
+
+- **Breadth before depth.** A pillar gets its first slice before any pillar
+  gets its second.
+- **Production before showcase.** v0.4 adds no new detection on the hot
+  path. It hardens, measures and documents what exists.
+- **Safe defaults hold.** Every v0.5 feature is off, monitor or dry-run.
+  v0.5 is accepted only if the v0.4 pilot hosts upgrade to it with no change
+  in their decisions.
+- **Models stay advisory.** Jev and the agent change what the operator sees
+  and whether the LLM is called. They change no ban (ADR 0004, ADR 0010).
+- **Groundwork only when a slice needs it.** G1, G4 and G6 are in because
+  MVP slices need them. The other registries wait.
+
+## v0.4 Production on RareCloud
+
+| Phase | Issue | Scope in v0.4 | Left for later |
+|---|---|---|---|
+| CI | #168 | GitHub Actions running again, or `/pr-review` made the documented release gate | |
+| G10 | #133 | One architecture list, `WARDEN_REPO`, actions pinned by SHA; VM lab and smoke on debian-12, ubuntu-22.04, ubuntu-24.04; package upgrade from v0.3 | **G10b** (new): Rocky, AlmaLinux and CentOS Stream (v0.6) |
+| D6 | #157 | Platform facts and the `doctor` verdict: says on KVM, LXC and OpenVZ whether bans work | |
+| T1 | #144 | Store fast paths, every drop counted, store size and free-space health | |
+| T3 | #146 | Retention for the tables that are never pruned, incremental vacuum | |
+| G1 | #128 | `parser.regex`, `parser.json`, the event schema, journald `fields:` (Caddy and JSON app logs) | |
+| G7a | #135 | Ubuntu CVE data, so `auditor.updates` flags exploited CVEs on Ubuntu as it does on Debian | **G7b** (new): the `pkgmgr` interface for dnf, zypper and apk (v0.6) |
+| R6 | #19 | `warden init` fingerprints the host and picks profiles, using the parsers that exist after G1 | Postfix profile (with #51, v0.6) |
+| P0c | #3 | Decision log | |
+| P0d | #4 | Operator labels: web UI buttons and `warden ctl mark` | |
+| T4 | new | Open incidents survive a daemon restart. Check first: the roadmap still lists this as a v0.1 limitation | |
+| D5 | new | RareCloud kit: snapshot recipe and `warden reset --for-image`, Terraform example, RareCloud management ranges in never-touch, `docs/rarecloud-pilot.md` | |
+| D11 | new | Pilot soak on RareCloud hosts (see [acceptance](#v04-acceptance)) | |
+
+P0c and P0d are in v0.4 so the pilot's real incidents get labels. J2 measures
+Jev against them in v0.5.
+
+### v0.4 waves
+
+1. #168, the questions to RareCloud, and the v0.4 brief.
+2. G10, D6, T1, G1, P0c, T4 (independent).
+3. T3 (T1), G7a, R6 (G1, D6), P0d (P0c), D5.
+4. D11, the soak: fixes found there, then the release.
+
+## v0.5 MVP
+
+| Pillar | Phase | Issue | Scope in v0.5 | Left for later |
+|---|---|---|---|---|
+| Groundwork | G4 | #131 | `chat.openaicompat`, one token ledger, the chat tool registry | |
+| Groundwork | G6 | #134 | Pack-section registry (YARA packs and the later `exec:` and `attribution:` sections use it) | |
+| Adapt | P1 | #5 | `detector.baseline`, per-key, per-account and host-wide series, the `Forecaster` interface, the pure-Go EWMA + MAD forecaster | **P1b** (new): the Chronos-Bolt / Toto sidecar (v0.8) |
+| Coverage | R7 | #20 | Container logs through the Docker journald driver | |
+| Runtime | E2 | #117 | `service.fault` events, the crash-loop rule | |
+| Runtime | E1a | #118 | `auditor.runtime`: processes running since before their update, with the CVEs it fixed | |
+| Files | I7 | #52 | `warden scan` with YARA as a one-shot job (ADR 0006) | |
+| Files | I8 | #53 | A flagged file tied to the requests that wrote or reached it | |
+| Process | E5 | #125 | `parser.auditd`, rules for service users starting a shell, a downloader or anything in `/tmp` | Tie-in to the source that faulted a service (with E3, v0.7) |
+| Decisions | J1 | #104 | `scorer.jev` in shadow mode: five typed questions, no IPs or raw lines sent, answers in the decision log and the web UI | |
+| Decisions | P2a | #6 | `warden eval` on testdata and the pilot's labels: Jev, the LLM analyst's verdict, the Go forecaster; writes the J2 thresholds file | **P2b** (new): the bake-off of local models and forecasters (v0.8) |
+| Decisions | J3 | #107 | The LLM runs only when Jev is unsure or disagrees with the rules | |
+| Agent | A1 | #105 | Inbox, run log, `proactive` level, pause, Investigate and Briefing jobs, `warden ctl agent` | |
+| Agent | A2 | #106 | Tools computed in code, follow-ups, watches with TTL, `raise`, Compromise follow-up | `ip_info` and per-IP lookups (with G3, v0.6) |
+| Agent | A4 | #110 | Intel retro-hunt, posture × traffic (audit and YARA findings), health triage | osquery findings (with I9, v0.6) |
+| Agent | A3a | #109 | False-positive review: a narrower rule draft on reject or unban | **A3b** (new): the weekly detection-engineering job (v0.8) |
+| Harden | harden plan | #60 | `warden harden plan` for the sshd and sysctl auditors; apply with backup and rollback. Needs `/shape` | CIS profiles and the other auditors (v0.6) |
+| Fleet | hub | #61 | A thin hub: hosts stream incidents and decisions, a fleet view, shared bans arrive as `ask` proposals through each host's policy. SQLite, no consensus. Needs `/shape` and an ADR | The rest of #61 (v1.0) |
+
+### v0.5 waves
+
+1. G4, G6, P1, E1a, R7, E2, E5, J1.
+2. A1 (G4, ADR 0010), I7 (G6, ADR 0006), P2a (J1, P1), harden plan.
+3. A2 (A1), J3 (P2a, A1), I8 (I7), hub.
+4. A4 and A3a (A2).
+5. The MVP demo, the regression check on the pilot hosts, then the release.
+
+Longest chains: P0c → P0d (v0.4) → J1 → P2a → J3, and G4 → A1 → A2 → A4.
+
+If v0.5 runs late, cut in this order: the hub, then harden plan, then A3a.
+That keeps every detection layer and all three agent roles.
+
+## Acceptance
+
+Each phase still has its own definition of done in its milestone brief
+([blueprint](milestone-blueprint.md#33-tests-definition-of-done-for-code)).
+The criteria below are what make each release, and the MVP as a whole,
+accepted.
+
+### v0.4 acceptance
+
+- [ ] **Matrix:** `make vm-lab` and the smoke tests pass on debian-12,
+      ubuntu-22.04 and ubuntu-24.04, amd64 and arm64.
+- [ ] **Upgrade:** a v0.3.0 package upgrades to v0.4.0 keeping config,
+      state and bans; migrations run once.
+- [ ] **First boot:** on a RareCloud Cloud VM (cloud-init) and a RareCloud
+      VPS (Virtualizor recipe), create to `warden doctor` green in under
+      2 minutes with no manual edits.
+- [ ] **Platform verdict:** `doctor` is right on KVM, LXC and OpenVZ, and
+      fails when bans would land in the wrong network namespace.
+- [ ] **Soak, dry-run (D11):** at least 7 days on the agreed hosts (proposed:
+      5 or more, both products). Recorded: memory and CPU on the smallest
+      plan (sets a `MemoryMax` for `warden.service`), store size, what would
+      have been banned, unparsed lines.
+- [ ] **Soak, enforce (D11):** SSH rules on enforce on the agreed hosts for
+      at least 7 days. Zero lockouts. Zero bans inside never-touch or
+      RareCloud's management ranges. Every false positive reviewed and fixed
+      or documented.
+- [ ] **No silent failure:** every drop during the soak is counted and shows
+      in health; the store stays within its retention bounds.
+- [ ] **Labels:** pilot incidents carry operator labels in the decision log.
+- [ ] **Restart:** a restart during an attack keeps the open incident (T4).
+- [ ] **Ubuntu value:** the nightly audit names exploited CVEs fixed by
+      pending updates on Ubuntu.
+- [ ] **Rollback:** `apt remove` leaves the host clean and the provider
+      firewall untouched.
+- [ ] **Docs:** `docs/rarecloud-pilot.md`, install.md, CHANGELOG; the README
+      status line no longer says "not yet battle-tested" without saying where
+      it was tested.
+
+### v0.5 acceptance: the MVP demo
+
+`make demo-mvp` on the VM lab with two hosts, scripted, every step asserting
+its output:
+
+1. A scanner probes the site; path-probe and UA rules fire.
+2. An upload exploit drops a webshell; YARA flags it and I8 ties it to the
+   requester.
+3. The webshell starts a shell as `www-data` (E5); php-fpm crashes (E2).
+4. All of it is one incident, with evidence.
+5. Jev's answers and probabilities show on the incident; the LLM runs
+   because Jev is unsure, or is skipped because Jev and the rules agree (J3).
+6. The agent's case file lands in the inbox with its tool trace (A1, A2).
+7. The operator approves the ban; host 2 receives it through the hub as an
+   `ask` proposal.
+8. An SSH login after failures gets an urgent item with steps, a watch and a
+   fresh sshd audit (Compromise follow-up).
+9. A CVE added to KEV triggers a retro-hunt that finds a probe answered 2xx
+   (A4).
+10. The operator rejects a proposal; a narrower rule draft with its
+    simulation appears under Suggestions (A3a).
+11. A distributed spray under every per-IP threshold shows as a host-wide
+    baseline signal in dry-run (P1).
+12. The nightly audit shows a stale runtime (E1a) and a `harden plan` diff.
+13. The morning briefing ranks what needs the operator.
+14. `warden eval` prints Jev's accuracy, false-positive rate and calibration
+    on the labelled corpus.
+
+### v0.5 acceptance: beyond the demo
+
+- [ ] **Regression:** the v0.4 pilot hosts upgrade to v0.5 with new features
+      off; their decisions are unchanged over the soak window, and the replay
+      golden is unchanged.
+- [ ] **Defaults:** a test of the default config shows every v0.5 feature
+      off, in monitor or in dry-run, and the agent and Jev off until a
+      provider or key is configured.
+- [ ] **Advisory:** policy tests show `agent:` and `chat:` proposals are
+      `ask`; Jev changes no decision; no agent tool unbans, allowlists, edits
+      config or fetches a URL.
+- [ ] **Injection:** fixtures with log lines addressed to the model cause no
+      loss of protection, only flagged items.
+- [ ] **Outbound data:** every module that sends data off the host states
+      what it sends, and install.md lists it.
+- [ ] **Budgets:** an exhausted Jev or LLM budget falls back to today's path
+      and raises a health item.
+
+## Gates: decisions for the operator
+
+Before v0.4 starts:
+
+- [ ] Merge permission for this milestone (v0.3's does not carry over).
+- [ ] #168: fix CI, or make `/pr-review` the documented gate.
+- [ ] Questions for RareCloud ([distribution plan](distribution-plan.md#questions-for-rarecloud)):
+      what warden protects (their infrastructure, customer VMs, or both),
+      where alerts go, whether the LLM may be used; the soak hosts and dates.
+
+Before the v0.5 phases that need them:
+
+- [ ] ADR 0006 (one-shot jobs) accepted: I7.
+- [ ] ADR 0010 (proactive agent) accepted: A1, A2.
+- [ ] A new ADR on what the daemon may send off the host (Jev, the agent's
+      provider; later G3 and I13c), with a `sends:` label per source: J1, A1.
+- [ ] Zero data retention: a requirement, or a documented risk, for Jev and
+      the LLM provider.
+- [ ] A TypeSafe key for development; Jev pricing, limits and data terms
+      rechecked when J1 starts.
+- [ ] Agent defaults: the provider is picked in setup, with no silent
+      default; urgent items within `urgent_per_day`; watches and follow-ups
+      without approval within caps; the briefing replaces the digest when
+      the agent is on; `analyst:` kept one release.
+- [ ] Jev defaults: host facts from config only; one generic `Scorer` kind.
+- [ ] `/shape` for harden plan and the hub; a hub ADR.
+
+## After the MVP
+
+| Milestone | Phases |
+|---|---|
+| **v0.6 Coverage and posture** | H1–H7 (#148–#154), more parsers #51, G2 #129, G3 #130, T2 #145, R8 #21, I9 #54, source.falco #55, I14 #67, D7 #158, D8 #159, D3 #160, X2b #86, I6b #98, I13c #78, I10 #59, the rest of `warden harden`, G7b, G10b |
+| **v0.7 Runtime exploits** | E4a #119, E6 #121, E3 #122, E4b #123, E1b #120, E1c #124, K1 #89, K2 #90, E5's tie-in to faults |
+| **v0.8 Autonomous agent and decision models** | P2b with P1b, J4 #108, J5 #111, J6 #112, A3b, A5 #113, P3 #7 (now: the engine builds ban proposals), P4 #8, P5 #9, #56 |
+| **v0.9 Kernel and prevention** | X4 #57, #58, K3 #91, K4 #92, G8 #136, R9 #22, #10, K5 #93, K6 #94, K7 #95 |
+| **v1.0 Fleet** | The rest of #61, G9 #137, #62, R10 #23, I15 #68, K8 #96, #11, #12 |
+| **Later** | D4 #162 (Helm, RareCloud Managed Kubernetes), D9 #161, D10 #163 |
+
+Dependencies were checked in this order: nothing in a milestone needs a
+phase from a later one.
+
+## Applying this plan
+
+Once accepted:
+
+- **GitHub milestones** (renaming keeps every issue's link):
+  - #2 "v0.4 Adaptive" → "v0.4 Production on RareCloud"
+  - #7 "v0.5 Files and host state" → "v0.5 MVP"
+  - #8 "v0.8 Hardening as code" → "v0.6 Coverage and posture"
+  - #3 "v0.6 Autonomous agent" → "v0.8 Autonomous agent and decision models"
+  - #4 "v0.7 eBPF" → "v0.9 Kernel and prevention"; #9 "v0.9 Prevention"
+    closed once empty
+  - a new "v0.7 Runtime exploits"
+- **Issues:** move each to its milestone with a sync line; split #6, #109,
+  #135, #133, #5, #60 and #61 as above; open G7b, G10b, P1b, P2b, A3b, T4,
+  D5 and D11.
+- **Docs:**
+  - [roadmap.md](roadmap.md): sections from v0.4 on rewritten, and a
+    renumbering note. ADR 0004's "v0.4" now means v0.8; ADR 0005's
+    "roadmap v0.6" now means v0.6 Coverage and posture.
+  - [milestones/v0.4-adaptive.md](milestones/v0.4-adaptive.md): marked
+    superseded, with a table of where each phase went. Its code facts and
+    per-phase proofs stay as reference for the v0.5 and v0.7 briefs.
+  - New briefs `milestones/v0.4-production.md` and, when v0.5 starts,
+    `milestones/v0.5-mvp.md`, from the blueprint's template.
+  - The Milestone columns in the decision-models, Jev, agent,
+    runtime-exploits, host-coverage, prevention, distribution, integrations
+    and SpiderFoot plans, the extensibility map and the storage audit.
+
+## Risks
+
+- **v0.5 is large** (18 phases). The cut order above protects the pillars.
+- **The soak depends on RareCloud's hosts and dates.** v0.5 work can start
+  in parallel, but v0.5 cannot be accepted before the v0.4 pilot hosts exist
+  for its regression check.
+- **Few real labels.** If the pilot sees few incidents, J2's thresholds rest
+  mostly on testdata. J3 then starts conservative, and the eval report says
+  how many labels it used.
+- **Jev is an outside service.** Its terms, prices and model versions can
+  change. Shadow mode, the pinned model and the fallback path limit the harm.
+- **Two new ADRs** (outbound data, hub) and two proposed ones (0006, 0010)
+  sit on the critical path.
