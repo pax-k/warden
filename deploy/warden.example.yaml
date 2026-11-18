@@ -8,7 +8,9 @@ log_level: info                # debug | info | warn | error
 
 pipeline:
   queue_size: 10000            # raw records buffered; overflow is dropped and counted, never blocks sources
-  retention: 168h              # keep raw events for 7 days (incidents/actions are kept)
+  retention: 168h              # keep raw events for 7 days
+  incident_retention: 0        # prune closed incidents older than this; 0 keeps them all
+  action_retention: 0          # prune finished actions (expired, reverted, denied, ...) older than this; 0 keeps them all
 
 # --- Sources: where log lines come from. `tag` routes records to a parser. ---
 sources:

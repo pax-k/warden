@@ -11,7 +11,7 @@ import (
 
 // SaveFeedSet stores a feed set's prefixes under its hash (idempotent).
 func (s *Store) SaveFeedSet(ctx context.Context, list, hash string, prefixes []string, now time.Time) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO feed_sets(list,hash,count,prefixes,created) VALUES (?,?,?,?,?)
+	_, err := s.w.ExecContext(ctx, `INSERT INTO feed_sets(list,hash,count,prefixes,created) VALUES (?,?,?,?,?)
 		ON CONFLICT(list,hash) DO NOTHING`, list, hash, len(prefixes), strings.Join(prefixes, "\n"), now.UnixNano())
 	return err
 }
@@ -52,7 +52,7 @@ func (s *Store) PruneFeedSets(ctx context.Context, before time.Time, keep map[st
 	}
 	rows.Close()
 	for _, d := range drop {
-		if _, err := s.db.ExecContext(ctx, `DELETE FROM feed_sets WHERE list=? AND hash=?`, d[0], d[1]); err != nil {
+		if _, err := s.w.ExecContext(ctx, `DELETE FROM feed_sets WHERE list=? AND hash=?`, d[0], d[1]); err != nil {
 			return 0, err
 		}
 	}
@@ -62,7 +62,9 @@ func (s *Store) PruneFeedSets(ctx context.Context, before time.Time, keep map[st
 // SourceCounts counts stored events per source address since t (for a feed
 // in monitor mode: "would have dropped N").
 func (s *Store) SourceCounts(ctx context.Context, since time.Time) (map[netip.Addr]int, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT src_ip, COUNT(*) FROM events WHERE time >= ? AND src_ip <> '' GROUP BY src_ip`, since.UnixNano())
+	// INDEXED BY events_time: otherwise SQLite walks the whole events_src_ip
+	// index (every retained event) to group by address.
+	rows, err := s.db.QueryContext(ctx, `SELECT src_ip, COUNT(*) FROM events INDEXED BY events_time WHERE time >= ? AND src_ip <> '' GROUP BY src_ip`, since.UnixNano())
 	if err != nil {
 		return nil, err
 	}

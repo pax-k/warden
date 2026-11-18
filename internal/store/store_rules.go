@@ -26,11 +26,11 @@ func (s *Store) SaveRuleReload(ctx context.Context, r RuleReload) error {
 	if r.OK {
 		ok = 1
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO rule_reloads(id,time,trigger,ok,error,packs) VALUES (?,?,?,?,?,?)`,
+	if _, err := s.w.ExecContext(ctx, `INSERT INTO rule_reloads(id,time,trigger,ok,error,packs) VALUES (?,?,?,?,?,?)`,
 		r.ID, r.Time.UnixNano(), r.Trigger, ok, r.Error, string(packs)); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM rule_reloads WHERE id NOT IN (SELECT id FROM rule_reloads ORDER BY time DESC LIMIT 500)`)
+	_, err := s.w.ExecContext(ctx, `DELETE FROM rule_reloads WHERE id NOT IN (SELECT id FROM rule_reloads ORDER BY time DESC LIMIT 500)`)
 	return err
 }
 

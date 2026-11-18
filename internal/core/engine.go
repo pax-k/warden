@@ -123,6 +123,10 @@ type Engine struct {
 	mu     sync.Mutex // guards corr, active and action decisions
 	corr   *correlate.Correlator
 	active map[string]time.Time // kind|target -> handled until
+	// dirty and savedAt coalesce incident writes (saveIncidentLocked;
+	// guarded by mu).
+	dirty   map[string]*model.Incident
+	savedAt map[string]time.Time
 	// autoTimes: when recent automatic actions were decided, oldest first
 	// (the policy rate limit; guarded by mu).
 	autoTimes []time.Time
@@ -165,6 +169,7 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		alerted: map[string]time.Time{}, healthFns: map[string]func() HealthItem{},
 		Metrics: metrics.New(), replay: opt.Replay, version: opt.Version,
 		corr: correlate.New(cfg.Correlation.Window), active: map[string]time.Time{},
+		dirty: map[string]*model.Incident{}, savedAt: map[string]time.Time{},
 		bus: newBus(),
 	}
 	e.enf = e.enfTrack
@@ -229,6 +234,9 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 	}
 	e.rep = report.New(notifiers, log)
 	e.Metrics.Gauge("warden_reports_dropped_total", func() float64 { return float64(e.rep.Dropped()) })
+	if e.store != nil {
+		e.Metrics.Gauge("warden_store_write_errors_total", func() float64 { return float64(e.store.WriteErrors()) })
+	}
 	for _, s := range cfg.Exporters {
 		x, err := Provision[module.Exporter](ctx, s, deps)
 		if err != nil {
@@ -353,6 +361,7 @@ func (e *Engine) Run(ctx context.Context) error {
 			})
 		}
 		g.Go(func() error { e.housekeeping(gctx); return nil })
+		g.Go(func() error { e.incidentFlusher(gctx); return nil })
 		for _, x := range e.exporters {
 			g.Go(func() error { e.exportLoop(gctx, x); return nil })
 		}
@@ -484,9 +493,7 @@ func (e *Engine) onSignal(ctx context.Context, s model.Signal) {
 	if actioned {
 		inc.State = model.IncidentActioned
 	}
-	if err := e.store.SaveIncident(ctx, inc); err != nil {
-		e.log.Error("save incident", "err", err)
-	}
+	e.saveIncidentLocked(ctx, inc, res.New || res.Escalated || actioned)
 	// A rule in monitor mode records what it sees but does not page anyone
 	// or spend analyst budget until it is promoted (its proposals dry-run).
 	quiet := e.ruleInMonitor("rule:" + s.RuleID)
@@ -506,6 +513,65 @@ func (e *Engine) onSignal(ctx context.Context, s model.Signal) {
 	}
 	if e.analyst != nil && !quiet && (res.New || res.Escalated) && inc.Severity >= e.cfg.Analyst.MinSeverity {
 		e.analyst.enqueue(snapshot.ID, snapshot.Key)
+	}
+}
+
+// incidentSaveGap is the most often one incident is rewritten on repeat
+// signals. Every signal used to rewrite the whole incident (up to 200
+// signals of event ids) on the hot path; a scanner firing hundreds of
+// signals per minute made that a stream of large writes.
+const incidentSaveGap = time.Second
+
+// saveIncidentLocked stores inc now when it is new, escalated or actioned
+// (readers such as the API and chat look it up right away), or when it was
+// not saved within incidentSaveGap; otherwise it is marked dirty and
+// flushDirty writes its latest state. Caller holds e.mu.
+func (e *Engine) saveIncidentLocked(ctx context.Context, inc *model.Incident, important bool) {
+	now := time.Now()
+	if !e.replay && !important && now.Sub(e.savedAt[inc.ID]) < incidentSaveGap {
+		e.dirty[inc.ID] = inc
+		return
+	}
+	delete(e.dirty, inc.ID)
+	e.savedAt[inc.ID] = now
+	if err := e.store.SaveIncident(ctx, inc); err != nil {
+		e.log.Error("save incident", "err", err)
+	}
+}
+
+// flushDirty writes incidents whose save was deferred. It runs every
+// incidentSaveGap and once more when the engine stops.
+func (e *Engine) flushDirty(ctx context.Context) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := time.Now()
+	for id, inc := range e.dirty {
+		if err := e.store.SaveIncident(ctx, inc); err != nil {
+			e.log.Error("save incident", "err", err)
+			continue
+		}
+		e.savedAt[id] = now
+		delete(e.dirty, id)
+	}
+	// Forget save times of incidents that are no longer open.
+	for id, t := range e.savedAt {
+		if now.Sub(t) > time.Hour {
+			delete(e.savedAt, id)
+		}
+	}
+}
+
+func (e *Engine) incidentFlusher(ctx context.Context) {
+	tick := time.NewTicker(incidentSaveGap)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			e.flushDirty(context.WithoutCancel(ctx))
+			return
+		case <-tick.C:
+			e.flushDirty(ctx)
+		}
 	}
 }
 

@@ -50,7 +50,7 @@ func (e *Engine) toOutbox(typ string, data any) {
 	if len(e.exporters) == 0 || e.store == nil {
 		return
 	}
-	var kind string
+	var kind, ref string
 	var v any
 	switch typ {
 	case UpdateIncident:
@@ -58,7 +58,7 @@ func (e *Engine) toOutbox(typ string, data any) {
 		if !ok {
 			return
 		}
-		kind, v = "incident", inc
+		kind, ref, v = "incident", inc.ID, inc // the latest copy replaces earlier ones
 	case UpdateAction:
 		switch a := data.(type) {
 		case model.Action:
@@ -73,7 +73,7 @@ func (e *Engine) toOutbox(typ string, data any) {
 	}
 	b, err := json.Marshal(v)
 	if err == nil {
-		err = e.store.AppendOutbox(context.Background(), kind, e.clock.Now(), b)
+		err = e.store.AppendOutbox(context.Background(), kind, ref, e.clock.Now(), b)
 	}
 	if err != nil {
 		e.Metrics.Inc("warden_export_outbox_errors_total")
@@ -86,7 +86,7 @@ func (e *Engine) outboxFinding(ctx context.Context, f model.Finding, resolved bo
 		return
 	}
 	b, _ := json.Marshal(outboxFinding{Finding: f, Resolved: resolved})
-	if err := e.store.AppendOutbox(ctx, "finding", at, b); err != nil {
+	if err := e.store.AppendOutbox(ctx, "finding", "", at, b); err != nil {
 		e.log.Error("export outbox", "err", err)
 	}
 }

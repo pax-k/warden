@@ -47,7 +47,7 @@ func (s *Store) SaveDraft(ctx context.Context, d RuleDraft) error {
 	if d.Mode == "" {
 		d.Mode = ModeMonitor
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO rule_drafts(id,rule_id,yaml,rationale,by,status,result,created,mode) VALUES (?,?,?,?,?,?,?,?,?)`,
+	_, err := s.w.ExecContext(ctx, `INSERT INTO rule_drafts(id,rule_id,yaml,rationale,by,status,result,created,mode) VALUES (?,?,?,?,?,?,?,?,?)`,
 		d.ID, d.RuleID, d.YAML, d.Rationale, d.By, d.Status, res, d.Created.UnixNano(), d.Mode)
 	return err
 }
@@ -58,7 +58,7 @@ func (s *Store) SetDraftMode(ctx context.Context, id, mode string) error {
 	if mode != ModeMonitor && mode != ModeEnforce {
 		return errors.New("draft mode must be monitor or enforce")
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE rule_drafts SET mode=? WHERE id=? AND status=?`, mode, id, DraftApproved)
+	res, err := s.w.ExecContext(ctx, `UPDATE rule_drafts SET mode=? WHERE id=? AND status=?`, mode, id, DraftApproved)
 	if err != nil {
 		return err
 	}
@@ -129,7 +129,7 @@ func (s *Store) ListDrafts(ctx context.Context, status string, limit int) ([]Rul
 // SetDraftStatus moves a draft from one status to another; it returns
 // ErrNotFound if the draft is not currently in the from status.
 func (s *Store) SetDraftStatus(ctx context.Context, id, from, to string, at time.Time) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE rule_drafts SET status=?, decided=? WHERE id=? AND status=?`, to, at.UnixNano(), id, from)
+	res, err := s.w.ExecContext(ctx, `UPDATE rule_drafts SET status=?, decided=? WHERE id=? AND status=?`, to, at.UnixNano(), id, from)
 	if err != nil {
 		return err
 	}

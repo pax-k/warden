@@ -24,7 +24,7 @@ var ErrKeyExists = errors.New("an integration key with this name exists (names a
 
 // CreateKey stores a new key's hash.
 func (s *Store) CreateKey(ctx context.Context, name, hash string, scopes []string, now time.Time) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO api_keys(name,hash,scopes,created) VALUES (?,?,?,?)`,
+	_, err := s.w.ExecContext(ctx, `INSERT INTO api_keys(name,hash,scopes,created) VALUES (?,?,?,?)`,
 		name, hash, strings.Join(scopes, " "), now.UnixNano())
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return ErrKeyExists
@@ -81,13 +81,13 @@ func (s *Store) KeyByHash(ctx context.Context, hash string) (APIKey, error) {
 
 // TouchKey records one use of a key.
 func (s *Store) TouchKey(ctx context.Context, name string, now time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE api_keys SET last_used=?, uses=uses+1 WHERE name=?`, now.UnixNano(), name)
+	_, err := s.w.ExecContext(ctx, `UPDATE api_keys SET last_used=?, uses=uses+1 WHERE name=?`, now.UnixNano(), name)
 	return err
 }
 
 // RevokeKey revokes a key at once; it keeps its record.
 func (s *Store) RevokeKey(ctx context.Context, name string, now time.Time) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE api_keys SET revoked=? WHERE name=? AND revoked=0`, now.UnixNano(), name)
+	res, err := s.w.ExecContext(ctx, `UPDATE api_keys SET revoked=? WHERE name=? AND revoked=0`, now.UnixNano(), name)
 	if err != nil {
 		return err
 	}

@@ -59,7 +59,7 @@ func scanWatch(sc interface{ Scan(...any) error }) (Watch, error) {
 // SaveWatch inserts a watch.
 func (s *Store) SaveWatch(ctx context.Context, w Watch) error {
 	q, _ := json.Marshal(w.Query)
-	_, err := s.db.ExecContext(ctx, `INSERT INTO watches(id,name,query,window,threshold,severity,notify,enabled,by,created) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+	_, err := s.w.ExecContext(ctx, `INSERT INTO watches(id,name,query,window,threshold,severity,notify,enabled,by,created) VALUES (?,?,?,?,?,?,?,?,?,?)`,
 		w.ID, w.Name, string(q), int64(w.Window), w.Threshold, int(w.Severity), w.Notify, w.Enabled, w.By, w.Created.UnixNano())
 	return err
 }
@@ -110,7 +110,7 @@ func (s *Store) DeleteWatch(ctx context.Context, id string) error {
 }
 
 func (s *Store) execOne(ctx context.Context, q string, args ...any) error {
-	res, err := s.db.ExecContext(ctx, q, args...)
+	res, err := s.w.ExecContext(ctx, q, args...)
 	if err != nil {
 		return err
 	}

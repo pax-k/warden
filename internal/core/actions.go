@@ -377,7 +377,10 @@ func (e *Engine) reconcile(ctx context.Context) error {
 func (e *Engine) housekeeping(ctx context.Context) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
-	lastPrune, lastReconcile, lastFeeds := time.Time{}, time.Now(), time.Now()
+	// The first prune waits ~10 minutes: right after a restart following
+	// downtime it may have days of events to delete, and startup is busy.
+	lastPrune, lastReconcile, lastFeeds := e.clock.Now().Add(-50*time.Minute), time.Now(), time.Now()
+	lastOptimize := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
@@ -400,6 +403,8 @@ func (e *Engine) housekeeping(ctx context.Context) {
 		closed := e.corr.Expire(now)
 		for _, inc := range closed {
 			inc.State = model.IncidentClosed
+			delete(e.dirty, inc.ID) // saved now, in its final state
+			delete(e.savedAt, inc.ID)
 			if err := e.store.SaveIncident(ctx, inc); err != nil {
 				e.log.Error("close incident", "err", err)
 			}
@@ -408,12 +413,34 @@ func (e *Engine) housekeeping(ctx context.Context) {
 		e.mu.Unlock()
 		e.evalWatches(ctx, now)
 		if now.Sub(lastPrune) > time.Hour {
-			if n, err := e.store.Prune(ctx, now.Add(-e.cfg.Pipeline.Retention)); err == nil && n > 0 {
+			if n, err := e.store.Prune(ctx, now.Add(-e.cfg.Pipeline.Retention)); err != nil {
+				e.Metrics.Inc("warden_store_prune_errors_total")
+				e.log.Error("prune events", "err", err, "deleted", n)
+			} else if n > 0 {
 				e.log.Info("pruned events", "count", n)
+			}
+			var incBefore, actBefore time.Time
+			if r := e.cfg.Pipeline.IncidentRetention; r > 0 {
+				incBefore = now.Add(-r)
+			}
+			if r := e.cfg.Pipeline.ActionRetention; r > 0 {
+				actBefore = now.Add(-r)
+			}
+			if n, err := e.store.PruneHistory(ctx, incBefore, actBefore); err != nil {
+				e.Metrics.Inc("warden_store_prune_errors_total")
+				e.log.Error("prune history", "err", err, "deleted", n)
+			} else if n > 0 {
+				e.log.Info("pruned closed incidents and finished actions", "count", n)
 			}
 			e.pruneFeedSets(ctx, now)
 			e.pruneOutbox(ctx, now)
 			lastPrune = now
+		}
+		if time.Since(lastOptimize) > 24*time.Hour {
+			if err := e.store.Optimize(ctx); err != nil {
+				e.log.Warn("sqlite optimize", "err", err)
+			}
+			lastOptimize = time.Now()
 		}
 		if time.Since(lastFeeds) > 5*time.Minute {
 			e.syncFeeds(ctx)

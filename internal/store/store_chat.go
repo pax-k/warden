@@ -32,7 +32,7 @@ type ChatRow struct {
 
 // CreateConversation inserts a new, empty conversation.
 func (s *Store) CreateConversation(ctx context.Context, c Conversation) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO chat_conversations(id,title,created,updated) VALUES (?,?,?,?)`,
+	_, err := s.w.ExecContext(ctx, `INSERT INTO chat_conversations(id,title,created,updated) VALUES (?,?,?,?)`,
 		c.ID, c.Title, c.Created.UnixNano(), c.Updated.UnixNano())
 	return err
 }
@@ -74,7 +74,7 @@ func (s *Store) ListConversations(ctx context.Context, limit int) ([]Conversatio
 
 // DeleteConversation removes a conversation and its messages.
 func (s *Store) DeleteConversation(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM chat_conversations WHERE id=?`, id)
+	res, err := s.w.ExecContext(ctx, `DELETE FROM chat_conversations WHERE id=?`, id)
 	if err != nil {
 		return err
 	}
@@ -88,7 +88,7 @@ func (s *Store) DeleteConversation(ctx context.Context, id string) error {
 // assigns its sequence number and bumps the conversation. title, if not
 // empty, is set when the conversation has none yet.
 func (s *Store) AppendChat(ctx context.Context, convID string, m ChatRow, title string) (int, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
