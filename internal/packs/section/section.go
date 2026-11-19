@@ -58,6 +58,25 @@ type Section struct {
 	// Install, for data sections, hands the section's content from every
 	// active operator pack to the module that uses it.
 	Install func(all []Installed) error
+	// Draft, when set, lets internal/drafts take a single entry of this
+	// section as a rule draft (G6b). nil: the section can't be drafted.
+	Draft *Draft
+}
+
+// Draft is what a section adds to drafting. A draft is one entry that
+// compiles to exactly one detector; internal/drafts checks that, the id and
+// clashes, then simulates, queues, attaches and retires it through Units.
+type Draft struct {
+	// Validate refuses what a section doesn't let a draft set (drafts are
+	// often model-written: labels that steer policy, a ban on a field the
+	// attacker writes). The entry has already passed Decode.
+	Validate func(r Rules) error
+	// Canonical is the text stored and reviewed for the entry. nil: the
+	// section's own key over a one-item list.
+	Canonical func(r Rules) ([]byte, error)
+	// ProposesKind is the action kind the entry proposes, for the
+	// simulation's report ("" when it proposes nothing).
+	ProposesKind func(r Rules) string
 }
 
 // Installed is one active pack's content for a section.

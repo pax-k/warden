@@ -327,7 +327,12 @@ packs, fixtures, backtest and coverage through it (what I7's YARA packs
 need); G6b (#195, v0.5, after G6a) is drafts for any section and the
 `Condition` interface (H6's drafted parsers need it). G6a done (2026-11-19): the
 registry is `internal/packs/section`; the replay simulator moved to
-`internal/simulate`, so `internal/packs` no longer depends on drafts. In v0.5 because I7's
+`internal/simulate`, so `internal/packs` no longer depends on drafts. G6b
+done (2026-11-19): a section opts into drafts with `section.Draft`
+(`Validate`, `Canonical`, `ProposesKind`); `internal/drafts` parses
+`<section>: [entry]` (a bare rule is a threshold draft) and imports no
+detector; threshold's `when:` compiles through `threshold.RegisterLang`
+(`lang:`, `expr` by default). In v0.5 because I7's
 YARA packs need it; the runtime-exploits plan
 adds two more sections in v0.7: `attribution:` (E3, #122) and `shape:` (E4b,
 #123). Land G6 before E3, so those are registered sections instead of two more
