@@ -12,6 +12,12 @@
   is refused when you have no SSH key. A running daemon records each result
   as a `host.harden` event (`warden_harden_total{result}`), and the audits
   report warden's files edited by hand or overridden.
+- `detector.filetraffic` (I8a) ties YARA hits from `warden scan` to web
+  traffic. A request for a flagged file, and a POST to an upload endpoint
+  followed by a flagged file in an upload dir within 10 minutes (by the
+  file's mtime, however late the scan), become critical incidents keyed
+  on the requester, proposing a ban. It starts in monitor (dry runs).
+  `file.yara` events now carry the file's `mtime`.
 
 ## v0.4.0 — 2026-11-19
 

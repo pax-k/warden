@@ -113,7 +113,8 @@ func (e *Engine) SubmitScan(ctx context.Context, rep scan.Report) (ScanResult, e
 			raw, _ := json.Marshal(h)
 			evs = append(evs, model.Event{ID: model.NewID(now), Time: now, Source: "job:scan", Kind: model.KindFileYara, Raw: string(raw),
 				Fields: map[string]string{model.FieldFile: h.Path, model.FieldRule: r.ID, model.FieldPack: r.Pack, model.FieldSHA256: h.SHA256,
-					model.FieldAuthor: r.Author, model.FieldLicense: r.License, model.FieldSeverity: sev.String()}})
+					model.FieldAuthor: r.Author, model.FieldLicense: r.License, model.FieldSeverity: sev.String(),
+					model.FieldMTime: h.MTime.UTC().Format(time.RFC3339Nano)}})
 		}
 	}
 	e.Metrics.Add("warden_scan_hits_dropped_total", uint64(res.Rejected+max(rep.DroppedHits, 0)))

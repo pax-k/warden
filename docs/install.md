@@ -1048,6 +1048,17 @@ sent. `warden rules check FILE` refuses a rule yargo can't run.
 The `scan` health item warns when no results arrived for two days, when a
 run ran out of budget, and when hits were dropped or refused.
 
+To act on what a scan finds, add `detector.filetraffic`. A request for a
+flagged file, and a POST to an upload endpoint followed by a flagged file
+in an upload dir, become critical incidents keyed on the requester, with a
+ban proposal. The detector starts in monitor (dry runs). See
+[rules.md](rules.md#files--traffic).
+
+```yaml
+detectors:
+  - module: detector.filetraffic   # mode: monitor by default
+```
+
 ## Feed sets: dropping whole lists
 
 A list in `enricher.iplist` can also be dropped in the firewall before any of
