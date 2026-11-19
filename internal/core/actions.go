@@ -413,25 +413,14 @@ func (e *Engine) housekeeping(ctx context.Context) {
 		e.mu.Unlock()
 		e.evalWatches(ctx, now)
 		if now.Sub(lastPrune) > time.Hour {
-			if n, err := e.store.Prune(ctx, now.Add(-e.cfg.Pipeline.Retention)); err != nil {
+			evDeleted, err := e.store.Prune(ctx, now.Add(-e.cfg.Pipeline.Retention))
+			if err != nil {
 				e.Metrics.Inc("warden_store_prune_errors_total")
-				e.log.Error("prune events", "err", err, "deleted", n)
-			} else if n > 0 {
-				e.log.Info("pruned events", "count", n)
+				e.log.Error("prune events", "err", err, "deleted", evDeleted)
+			} else if evDeleted > 0 {
+				e.log.Info("pruned events", "count", evDeleted)
 			}
-			var incBefore, actBefore time.Time
-			if r := e.cfg.Pipeline.IncidentRetention; r > 0 {
-				incBefore = now.Add(-r)
-			}
-			if r := e.cfg.Pipeline.ActionRetention; r > 0 {
-				actBefore = now.Add(-r)
-			}
-			if n, err := e.store.PruneHistory(ctx, incBefore, actBefore); err != nil {
-				e.Metrics.Inc("warden_store_prune_errors_total")
-				e.log.Error("prune history", "err", err, "deleted", n)
-			} else if n > 0 {
-				e.log.Info("pruned closed incidents and finished actions", "count", n)
-			}
+			e.pruneHistory(ctx, now, evDeleted)
 			e.pruneFeedSets(ctx, now)
 			e.pruneOutbox(ctx, now)
 			lastPrune = now

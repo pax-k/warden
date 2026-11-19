@@ -170,24 +170,30 @@ const (
 
 // storeHealth reports the store's size and the free space left for it.
 func (e *Engine) storeHealth() HealthItem {
-	return storeItem(e.store.Size(), func() (uint64, bool) { return diskFree(e.store.Dir()) })
+	return storeItem(e.store.Size(), e.cfg.Store.WarnBytes, func() (uint64, bool) { return diskFree(e.store.Dir()) })
 }
 
-func storeItem(size int64, free func() (uint64, bool)) HealthItem {
+// storeItem: warnBytes (store.warn_bytes) warns once the store is that big;
+// 0 never warns on size.
+func storeItem(size, warnBytes int64, free func() (uint64, bool)) HealthItem {
 	it := HealthItem{Component: "store", Status: HealthOK, volatile: true}
 	avail, ok := free()
-	if !ok {
-		it.Reason = fmt.Sprintf("%s on disk; free space unknown", bytesText(uint64(max(size, 0))))
-		return it
+	it.Reason = bytesText(uint64(max(size, 0))) + " on disk"
+	if ok {
+		it.Reason += ", " + bytesText(avail) + " free"
+	} else {
+		it.Reason += "; free space unknown"
 	}
-	it.Reason = fmt.Sprintf("%s on disk, %s free", bytesText(uint64(max(size, 0))), bytesText(avail))
 	switch {
-	case avail < storeFreeFail:
+	case ok && avail < storeFreeFail:
 		it.Status = HealthFail
 		it.Reason += ": the disk is nearly full and the store will stop writing"
-	case avail < storeFreeWarn:
+	case ok && avail < storeFreeWarn:
 		it.Status = HealthWarn
 		it.Reason += ": less than 1 GiB left in data_dir"
+	case warnBytes > 0 && size >= warnBytes:
+		it.Status = HealthWarn
+		it.Reason += fmt.Sprintf(": past store.warn_bytes (%s); set store.retention or raise the limit", bytesText(uint64(warnBytes)))
 	}
 	return it
 }

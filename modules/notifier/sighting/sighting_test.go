@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -111,3 +112,39 @@ func TestSTIXFile(t *testing.T) {
 	}
 	_ = io.EOF
 }
+
+func TestSTIXFileRotation(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sightings.jsonl")
+	// Off by default: the file only grows.
+	n := provision(t, "target: stix-file\npath: "+path+"\n")
+	for range 5 {
+		n.Notify(ctx, incident(model.SevHigh))
+	}
+	if _, err := os.Stat(path + ".1"); err == nil {
+		t.Fatal("rotated without max_bytes")
+	}
+	one, _ := os.Stat(path)
+	line := one.Size() / 5
+
+	os.Remove(path)
+	n = provision(t, "target: stix-file\npath: "+path+"\nmax_bytes: "+itoa(2*line)+"\nkeep: 2\n")
+	for range 7 {
+		n.Notify(ctx, incident(model.SevHigh))
+	}
+	for _, p := range []string{path, path + ".1", path + ".2"} {
+		st, err := os.Stat(p)
+		if err != nil {
+			t.Fatalf("%s: %v", p, err)
+		}
+		if st.Size() > 2*line {
+			t.Errorf("%s is %d bytes, over max_bytes %d", p, st.Size(), 2*line)
+		}
+	}
+	if _, err := os.Stat(path + ".3"); err == nil {
+		t.Fatal("kept more than keep: 2 rotated files")
+	}
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }

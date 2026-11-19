@@ -109,7 +109,10 @@ func TestUpdateReloadAndLastGood(t *testing.T) {
 		t.Fatalf("cloud is not an edge: %q", got)
 	}
 	m1, _ := intel.ReadMeta(cfg.Dir, SourceName)
-	data1, _ := os.ReadFile(filepath.Join(cfg.Dir, SourceName+".json"))
+	data1, err := os.ReadFile(filepath.Join(cfg.Dir, SourceName+".json.gz"))
+	if err != nil || len(data1) < 2 || data1[0] != 0x1f || data1[1] != 0x8b {
+		t.Fatalf("refreshed copy is not stored gzip: %v", err)
+	}
 
 	// Upstream changes its format: the update fails, the last good copy stays.
 	os.WriteFile(src, []byte(`{"version":2,"ranges":[]}`), 0o644)
@@ -118,7 +121,7 @@ func TestUpdateReloadAndLastGood(t *testing.T) {
 		t.Fatalf("schema change must fail loudly: %+v", res[0])
 	}
 	m2, _ := intel.ReadMeta(cfg.Dir, SourceName)
-	data2, _ := os.ReadFile(filepath.Join(cfg.Dir, SourceName+".json"))
+	data2, _ := os.ReadFile(filepath.Join(cfg.Dir, SourceName+".json.gz"))
 	if m2 != m1 || string(data2) != string(data1) {
 		t.Fatal("a failed update replaced the last good copy")
 	}
@@ -168,4 +171,47 @@ func yamlConfig(m map[string]any) module.Config {
 		panic(err)
 	}
 	return n.Content[0]
+}
+
+// A copy written uncompressed by v0.3 still loads, and the next update
+// replaces it with the gzip one.
+func TestLegacyUncompressedCopy(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "upstream.json")
+	os.WriteFile(src, []byte(upstream("198.51.100.0/24")), 0o644)
+	intelDir := filepath.Join(dir, "intel")
+	c := map[string]any{"dir": intelDir, "url": "file://" + src}
+	e := &Enricher{}
+	if err := e.Provision(context.Background(), module.Deps{Clock: clock.Real{}}, yamlConfig(c)); err != nil {
+		t.Fatal(err)
+	}
+	srcs, _ := e.IntelSources(yamlConfig(c))
+	if res := intel.UpdateSources(context.Background(), nil, srcs, time.Now().UTC(), false); res[0].Err != nil {
+		t.Fatal(res[0].Err)
+	}
+	// Turn the stored copy back into the v0.3 layout.
+	b, err := readCopy(intelDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(dataPath(intelDir))
+	if err := os.WriteFile(legacyPath(intelDir), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e2 := &Enricher{}
+	if err := e2.Provision(context.Background(), module.Deps{Clock: clock.Real{}}, yamlConfig(c)); err != nil {
+		t.Fatal(err)
+	}
+	if got := e2.Edge(netip.MustParseAddr("198.51.100.7")); got != "waf:cloudflare" {
+		t.Fatalf("legacy copy not loaded: %q", got)
+	}
+	if res := intel.UpdateSources(context.Background(), nil, srcs, time.Now().UTC(), true); res[0].Err != nil {
+		t.Fatal(res[0].Err)
+	}
+	if _, err := os.Stat(legacyPath(intelDir)); err == nil {
+		t.Fatal("legacy copy left behind after an update")
+	}
+	if _, err := os.Stat(dataPath(intelDir)); err != nil {
+		t.Fatal(err)
+	}
 }
