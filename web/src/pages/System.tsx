@@ -1,11 +1,13 @@
-import { useConfig, useHealth, useStatus } from "../api/queries";
+import { useAgent, useConfig, useHealth, useStatus } from "../api/queries";
 import type { ModuleView, PolicyRule, Sends } from "../api/types";
 import { KeysPanel } from "../components/Keys";
 import { Badge, cn, Empty, ErrorNote, Field, PageHeader, Panel, Spinner, TimeAgo } from "../components/kit";
+import { analystRole } from "../lib/decisions";
 import { compactNumber, formatDuration } from "../lib/format";
 
 export function System() {
   const status = useStatus();
+  const agent = useAgent().data;
   const config = useConfig();
   const health = useHealth().data;
   const s = status.data;
@@ -152,12 +154,14 @@ export function System() {
             <Field label="Analyst">
               {c.analyst.enabled ? (
                 <span>
-                  <span className="mono">{c.analyst.module}</span>, {c.analyst.min_severity}+ incidents,{" "}
-                  {c.analyst.daily_budget} calls/day
+                  <span className="mono">{c.analyst.module}</span>, {c.analyst.daily_budget} calls/day
                 </span>
               ) : (
                 <span className="text-faint">off</span>
               )}
+              <div className="text-[11px] text-faint">
+                {analystRole(c.analyst, agent, c.audit.summarize).hint}
+              </div>
             </Field>
             <Field label="Scorer">
               {c.scorer.enabled ? (

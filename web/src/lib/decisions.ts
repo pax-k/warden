@@ -45,3 +45,28 @@ export function cascadeState(scorer?: { enabled: boolean; shadow: boolean }): "o
   if (!scorer?.enabled) return "off";
   return scorer.shadow ? "shadow" : "on";
 }
+
+/**
+ * What the analyst does, for its tile and field. While the agent is
+ * proactive and running, its Investigate job takes every incident from the
+ * analyst (ADR 0010), so an enabled analyst only summarises audits.
+ */
+export function analystRole(
+  analyst: { enabled: boolean; module: string; min_severity: string } | undefined,
+  agent: { configured: boolean; level: string } | undefined,
+  summarize: boolean,
+): { value: string; hint: string } {
+  const agentJudges = agent?.configured === true && agent.level === "proactive";
+  if (!analyst?.enabled) {
+    return {
+      value: agentJudges ? "replaced by the agent" : "off",
+      hint: agentJudges ? "the agent's Investigate job judges incidents" : "incidents get no model verdict",
+    };
+  }
+  const value = analyst.module || "on";
+  if (!agentJudges) return { value, hint: `judges ${analyst.min_severity}+ incidents` };
+  return {
+    value,
+    hint: summarize ? "summarises audits; the agent judges incidents" : "idle: the agent judges incidents",
+  };
+}

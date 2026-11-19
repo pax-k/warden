@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { useAllLabels, useConfig, useDecisions } from "../api/queries";
+import { useAgent, useAllLabels, useConfig, useDecisions } from "../api/queries";
 import type { DecisionLabel, DecisionRecord } from "../api/types";
 import { columnHelper, DataTable } from "../components/DataTable";
 import {
@@ -15,7 +15,7 @@ import {
   Stat,
   TimeAgo,
 } from "../components/kit";
-import { cascadeState, summarizeDecisions } from "../lib/decisions";
+import { analystRole, cascadeState, summarizeDecisions } from "../lib/decisions";
 import { compactNumber } from "../lib/format";
 import { latestLabel } from "../lib/labels";
 
@@ -119,6 +119,8 @@ export function Decisions() {
   const summary = useMemo(() => summarizeDecisions(rows), [rows]);
   const deciders = useMemo(() => [...new Set((all.data ?? []).map((r) => r.by))].sort(), [all.data]);
   const cascade = cascadeState(cfg?.scorer);
+  const agent = useAgent().data;
+  const analyst = cfg ? analystRole(cfg.analyst, agent, cfg.audit.summarize) : undefined;
 
   return (
     <div className="mx-auto flex max-w-[1300px] flex-col gap-3">
@@ -128,10 +130,7 @@ export function Decisions() {
       />
       {(all.error || labels.error) && <ErrorNote error={all.error ?? labels.error} />}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat
-          label="Analyst"
-          value={cfg ? (cfg.analyst.enabled ? cfg.analyst.module || "on" : "off") : "…"}
-        />
+        <Stat label="Analyst" value={analyst?.value ?? "…"} hint={analyst?.hint} />
         <Stat label="Scorer" value={cfg ? (cfg.scorer.enabled ? cfg.scorer.module || "on" : "off") : "…"} />
         <Stat
           label="Cascade"

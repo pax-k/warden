@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DecisionLabel, DecisionRecord } from "../api/types";
-import { cascadeState, summarizeDecisions } from "./decisions";
+import { analystRole, cascadeState, summarizeDecisions } from "./decisions";
 
 const row = (id: string, by: string, extra: Partial<DecisionRecord> = {}): DecisionRecord =>
   ({
@@ -51,5 +51,31 @@ describe("cascadeState", () => {
     expect(cascadeState({ enabled: false, shadow: false })).toBe("off");
     expect(cascadeState({ enabled: true, shadow: true })).toBe("shadow");
     expect(cascadeState({ enabled: true, shadow: false })).toBe("on");
+  });
+});
+
+describe("analystRole", () => {
+  const on = { enabled: true, module: "analyst.anthropic", min_severity: "medium" };
+  const off = { ...on, enabled: false };
+  const proactive = { configured: true, level: "proactive" };
+  it("says the agent replaced the analyst while the agent judges incidents", () => {
+    expect(analystRole(off, proactive, false).value).toBe("replaced by the agent");
+    expect(analystRole(on, proactive, true)).toEqual({
+      value: "analyst.anthropic",
+      hint: "summarises audits; the agent judges incidents",
+    });
+    expect(analystRole(on, proactive, false).hint).toBe("idle: the agent judges incidents");
+  });
+  it("judges incidents itself when the agent is not running proactive", () => {
+    expect(analystRole(on, { configured: false, level: "proactive" }, false).hint).toBe(
+      "judges medium+ incidents",
+    );
+    expect(analystRole(on, { configured: true, level: "assist" }, false).hint).toBe(
+      "judges medium+ incidents",
+    );
+    expect(analystRole(off, undefined, false)).toEqual({
+      value: "off",
+      hint: "incidents get no model verdict",
+    });
   });
 });

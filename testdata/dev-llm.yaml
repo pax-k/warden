@@ -4,8 +4,16 @@
 # instead of the offline script; the Jev scorer in dev.yaml runs once .env
 # sets TYPESAFE_API_KEY. Live traffic keeps opening incidents, so the
 # agent's tokens are capped per day.
+#
+# The analyst is on too. While the agent is proactive it takes every
+# incident, so here the analyst only summarises each host audit.
 chat:
   module: chat.anthropic
 agent:
   module: chat.anthropic
   daily_token_budget: 500000
+analyst:
+  enabled: true
+  module: analyst.anthropic
+audit:
+  summarize: true
