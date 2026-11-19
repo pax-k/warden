@@ -527,6 +527,20 @@ Goal: see every service and the host state, and fix what the audit finds.
   reboot-required check per distro.
 - **G10b** (#175) The RHEL family in the test matrix: Rocky, AlmaLinux,
   CentOS Stream.
+- Network evidence ([network plan](network-plan.md)): Suricata or Zeek, run
+  by the operator as a passive IDS, is the network sensor; warden reads its
+  JSON output and links no code from either.
+  - **N1** (#286) `net.flow`, `net.alert`, `net.anomaly` kinds;
+    `src_port`, `dst_ip`, `dst_port`, `community_id`, `proven` fields;
+    Community ID v1.
+  - **N2** (#287) Suricata EVE ingest: alerts, anomalies and flows as
+    events, with handshake proof per flow; catalogue entry and `warden init`
+    detection; health when EVE goes silent.
+  - **N3** (#288) Zeek JSON ingest (`conn`, `notice`, `weird`), proof from
+    `conn_state`; TSV logs reported, not guessed.
+  - **N4** (#289) `network` pack in monitor: port scans, closed-port
+    sweeps, per-port floods, high-severity IDS alerts. Unproven (spoofable)
+    flows are capped at `ask` by policy.
 
 ### v0.7 Runtime exploits
 
@@ -571,6 +585,17 @@ E4a and E1b in parallel; then E6; then E3; then E4b.
   executables in writable dirs, executable anonymous memory outside JITs,
   `LD_PRELOAD`) and runs YARA over those regions; findings correlate with web
   and SSH incidents; it never kills or dumps.
+- Virtual patches for the operator's WAF ([network plan](network-plan.md#n5-the-waf-pack-section-and-seclang-export)):
+  warden backtests and exports them; it never evaluates a request
+  ([ADR 0008](adr/0008-deployment-model-and-integrations.md) §3).
+  - **N5** (#290) `waf:` pack section, `warden rules import
+    crowdsec-vpatch` (MIT), `warden waf export --format seclang` as a CRS
+    plugin for Coraza; monitor exports log only.
+  - **N6** (#291) WAF backtest over stored `http.req` events and the CRS
+    corpora; rules that logs can't show are reported, not passed.
+  - **N7** (#292) `warden waf export --format suricata`: alert-only
+    Suricata rules for hosts without a proxy WAF; alerts come back as
+    `net.alert`.
 
 ### v0.8 Autonomous agent and decision models
 

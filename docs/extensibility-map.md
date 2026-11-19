@@ -50,7 +50,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | `parser.nginx` | Hardcoded | Combined/common format only, fixed time layout ([nginx.go:49-51](../modules/parser/nginx/nginx.go)) | Configurable `log_format` compiled to a regex (M) |
 | Generic regex / JSON parser | **Missing** | Every new format (Caddy, Traefik JSON, Postfix, auditd, Docker, Falco) needs Go code | `parser.regex` / `parser.json`: named captures or JSON paths mapped onto Event (M) |
 | `uaclass` | Pluggable data (G6a) | The built-in table, plus `ua_classes` from operator packs, which come first ([uaclass/pack.go](../modules/parser/uaclass/pack.go)) | — |
-| Event kinds and fields | Hardcoded | 5 kinds ([model.go:24-30](../pkg/model/model.go)); `integration.finding` is defined in core ([keys.go:35](../internal/core/keys.go)); field names are bare strings in enrichers, evidence, the chat prompt, rules YAML and the web UI | Field/kind registry in `pkg/model`, exported to TS through tygo (M) |
+| Event kinds and fields | Hardcoded | 5 kinds ([model.go:24-30](../pkg/model/model.go)); `integration.finding` is defined in core ([keys.go:35](../internal/core/keys.go)); field names are bare strings in enrichers, evidence, the chat prompt, rules YAML and the web UI | Field/kind registry in `pkg/model`, exported to TS through tygo (M); N1 adds `net.*` kinds and `src_port`, `dst_ip`, `dst_port`, `community_id`, `proven` ([network plan](network-plan.md)) |
 
 ### Detection and rules
 
@@ -59,7 +59,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | `detector.threshold` engine | Configurable rules, hardcoded engine | Rule types switched in Go; fixed `when` environment ([threshold.go:44-50,495-516](../modules/detector/threshold/threshold.go)) | — |
 | expr-lang/expr | Hardcoded | `*vm.Program` stored in Rule ([threshold.go:113,149,448,525](../modules/detector/threshold/threshold.go)); the Sigma generator emits expr text ([sigma.go:519-525](../internal/packs/gen/sigma/sigma.go)) | `Condition` interface plus `lang:` on rules, so CEL or others can sit beside expr (M) |
 | `detector.pathprobe` | Mixed | `http.req` only; fixed path/uri/status fields; key is src_ip; ATT&CK label fixed ([pathprobe.go:183,206-228,331](../modules/detector/pathprobe/pathprobe.go)) | Config keys `kind`, `fields`, `key`, `labels` (S) |
-| Rule packs | Pluggable (G6a) | Sections register from their own packages (`internal/packs/section`: threshold, pathprobe, ua_classes, yara); a data section's `Install` gets each active pack's id with its content; `internal/packs` loads, compiles, tests, backtests and lists coverage through the registry and imports no concrete detector; unknown keys are unknown sections | A new engine (attribution, shape, exec) is one `section.Register`; YARA registered in I7a (`internal/scan`); its engines, yargo (in the binary) and the YARA-X `yr` binary (`engine: yr`, run only by the scan job), sit behind `internal/scan`'s `engine` (I7c) |
+| Rule packs | Pluggable (G6a) | Sections register from their own packages (`internal/packs/section`: threshold, pathprobe, ua_classes, yara); a data section's `Install` gets each active pack's id with its content; `internal/packs` loads, compiles, tests, backtests and lists coverage through the registry and imports no concrete detector; unknown keys are unknown sections | A new engine (attribution, shape, exec) is one `section.Register`; YARA registered in I7a (`internal/scan`); its engines, yargo (in the binary) and the YARA-X `yr` binary (`engine: yr`, run only by the scan job), sit behind `internal/scan`'s `engine` (I7c); N5 plans a data-only `waf:` section exported as SecLang and Suricata rules ([network plan](network-plan.md)) |
 | Drafts (chat and UI) | Hardcoded | Threshold rules only, `block_ip` only ([drafts/service.go:60-76](../internal/drafts/service.go), [sim.go:63-77](../internal/drafts/sim.go)) | Follows the section registry (S) |
 | Pack fixtures | Mixed | Parsers are provisioned with `EmptyConfig`, so a config-driven parser can't be fixture-tested ([fixtures.go:90-113](../internal/packs/fixtures.go)) | Fixtures carry parser config (S) |
 | rulestest coverage | Hardcoded | Switches on `"detector.threshold"` ([rulestest/fixtures.go:111](../internal/rulestest/fixtures.go)) | Use `RuleLister` (S) |
@@ -212,6 +212,9 @@ These limits are the safety model; making them configurable would weaken it.
   before anything is decoded), at most 2 requests decoded at once and at
   most 1M receipts per reconcile ([rpc.go:40-48](../internal/enforcer/rpc.go)).
   Keep these closed even if actuators become more pluggable.
+- A proposal whose evidence includes a `net.*` event with `proven: no`
+  (no handshake or reply, so the source address may be spoofed) is decided
+  `ask` at most ([network plan](network-plan.md) N4, planned).
 - Integration scopes, which include no approve or unban scope.
 - Hub proposals (`by: hub:<origin>`) are always forced to `ask`, and at most
   100 wait at once; only operator-approved bans are shared
