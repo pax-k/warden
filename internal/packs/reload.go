@@ -119,7 +119,7 @@ func (r *Reloader) install(ctx context.Context, res *Result) {
 	r.applyOverrides(ctx, res)
 	r.attachBacktests(ctx, res)
 	r.e.SetPacks(res.Detectors, res.Modes, res.Info)
-	res.installData()
+	res.InstallData()
 	r.cache, r.current = res.Cache, res
 	r.scheduleBacktests(res)
 }

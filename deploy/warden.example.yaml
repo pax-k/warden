@@ -361,3 +361,17 @@ llm:
 # acknowledges the "behind a CDN" health warning; from v0.7 (R9) warden will
 # take the client address from their forwarding headers.
 # trusted_proxies: [waf:cloudflare]
+
+# --- YARA file scanning (I7a; off while roots is empty). warden-scan.service
+# runs `warden scan --submit` nightly as the warden-scan user, with no network
+# and capped CPU and IO, matching files against the yara sections of the
+# packs in rules.dirs (yara-webshells ships in monitor). Hits become audit
+# findings and file.yara events; nothing is quarantined or deleted.
+# Enable with: systemctl enable --now warden-scan.timer ---
+scan:
+  roots: []                    # e.g. [/var/www, /tmp, /var/tmp, /dev/shm]
+  # user: warden-scan          # the job's user; on the ctl socket it may only send results
+  # max_file_size: 8388608     # bytes; larger files are skipped and counted
+  # file_timeout: 10s          # per file
+  # budget: 1h                 # per run; the next run continues from the cache
+  # cache: /var/lib/warden-scan/cache.json

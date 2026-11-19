@@ -109,6 +109,8 @@ func (e *Engine) RunAudit(ctx context.Context) (*AuditResult, error) {
 		}
 		all = append(all, fs...)
 	}
+	// YARA hits from warden-scan.service's last run (I7a).
+	all = append(all, e.submittedScanFindings(now)...)
 	sort.SliceStable(all, func(i, j int) bool { return all[i].Severity > all[j].Severity })
 
 	runID := model.NewID(now)

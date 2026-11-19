@@ -23,6 +23,12 @@ func Fixtures(ctx context.Context, w io.Writer, file string, generate bool) (int
 		return 0, err
 	}
 	if len(p.Tests) == 0 {
+		// A pack of data sections that test themselves on load (yara
+		// samples) needs no log tests.
+		if n := selfTested(p); n > 0 {
+			fmt.Fprintf(w, "%s v%d: no log tests; its sections checked %d samples of their own when it loaded\n", p.Meta.ID, p.Meta.Version, n)
+			return 0, nil
+		}
 		return 0, fmt.Errorf("%s has no tests: section", file)
 	}
 	parsers, err := packs.FixtureParsers(ctx, clock.Real{})
@@ -172,4 +178,21 @@ func FormatCoverage(w io.Writer, rows []CoverageRow) int {
 	_ = tw.Flush()
 	fmt.Fprintf(w, "\n%d of %d rules have no test\n", missing, len(rows))
 	return missing
+}
+
+// selfTested counts the samples a pack's sections ran on load, or 0 when a
+// section compiles to detectors (those need log tests) or has none.
+func selfTested(p *packs.Pack) int {
+	n := 0
+	for _, s := range p.Sections {
+		if units, err := s.Rules.Units(p.Meta.ID); err != nil || len(units) > 0 {
+			return 0
+		}
+		st, ok := s.Rules.(interface{ SelfTested() int })
+		if !ok || st.SelfTested() == 0 {
+			return 0
+		}
+		n += st.SelfTested()
+	}
+	return n
 }
