@@ -23,9 +23,11 @@ any address banned without compromising anything.
   with the kit. See [docs/rarecloud-pilot.md](docs/rarecloud-pilot.md).
 - `WARDEN_ANTHROPIC_API_KEY` for `warden init` and `install.sh` stores the
   analyst's key in `/etc/warden/warden.env` (mode 0600).
-- `scripts/lab-soak.sh` replays the traffic corpus and an SSH brute force on
-  the lab VM and samples memory, CPU, store size, drops and unparsed lines
-  into a CSV. `make vm-lab-kit` proves the first-boot kit on a fresh VM.
+- `scripts/lab-soak.sh` replays the traffic corpus and SSH brute forces on
+  the lab VM, with the SSH rules on enforce and a short retention window,
+  and samples memory, CPU, store size, the oldest event, drops, bans, bans
+  inside never_touch and never_touch refusals into a CSV. It fails on a ban
+  inside never_touch, on no bans, and on events kept past the window. `make vm-lab-kit` proves the first-boot kit on a fresh VM.
 - **`chat.openaicompat`**: the dashboard chat on any OpenAI-compatible
   server with tool calls (Ollama, llama.cpp, vLLM), so it can run on a local
   model.
