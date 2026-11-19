@@ -32,6 +32,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/pax-k/warden/internal/agent"
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/core"
 	"github.com/pax-k/warden/internal/ctl"
@@ -194,7 +195,11 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("ctl socket: %w", err)
 			}
-			api := apiHandler(ctx, cfg, e, log, filepath.Join(cfg.DataDir, "rules.d"), reloader.Register(st))
+			// The proactive agent (ADR 0010): off unless agent.level is
+			// proactive; then its Investigate job takes new incidents from
+			// the analyst.
+			ag := agent.Start(ctx, e, cfg, log.With("component", "agent"))
+			api := apiHandler(ctx, cfg, e, log, filepath.Join(cfg.DataDir, "rules.d"), reloader.Register(st), ag.Register)
 			ctlSrv := &http.Server{Handler: api, ReadHeaderTimeout: 10 * time.Second, ConnContext: ctl.ConnContext}
 			go func() { _ = ctlSrv.Serve(ln) }()
 			defer ctlSrv.Close()
@@ -353,7 +358,8 @@ TAG selects a parser (sshd, nginx); without it every parser is tried.`,
 						token = hex.EncodeToString(raw[:])
 					}
 					wlog := slog.New(slog.NewTextHandler(os.Stderr, nil))
-					ws, err := newWebServer(cfg, apiHandler(ctx, cfg, e, wlog, ""), wlog, token)
+					ag := agent.Start(ctx, e, cfg, wlog.With("component", "agent"))
+					ws, err := newWebServer(cfg, apiHandler(ctx, cfg, e, wlog, "", ag.Register), wlog, token)
 					if err != nil {
 						return err
 					}
@@ -745,6 +751,48 @@ func ctlCmd(load func() (*config.Config, error)) *cobra.Command {
 	decisionLog.Flags().StringVar(&dlLimit, "limit", "", "at most this many rows, newest first (default 100, max 1000)")
 	decisionLog.Flags().StringVar(&dlSince, "since", "", "only assessments after this (RFC3339 or a duration like 24h)")
 
+	agentCmd := &cobra.Command{Use: "agent", Short: "The proactive agent: its inbox, runs, and pause"}
+	var inboxState, runsJob, agentLimit string
+	inbox := simple("inbox", "List inbox items (open by default; --state done|dismissed|all)", "GET", "/v1/agent/inbox",
+		func([]string) url.Values { return url.Values{"state": {inboxState}, "limit": {agentLimit}} }, anyOut)
+	inbox.Flags().StringVar(&inboxState, "state", "", "open (default), done, dismissed or all")
+	inbox.Flags().StringVar(&agentLimit, "limit", "", "at most this many, newest first")
+	runs := simple("runs", "List agent runs, newest first, with trigger, tools and tokens", "GET", "/v1/agent/runs",
+		func([]string) url.Values { return url.Values{"job": {runsJob}, "limit": {agentLimit}} }, anyOut)
+	runs.Flags().StringVar(&runsJob, "job", "", "only this job")
+	runs.Flags().StringVar(&agentLimit, "limit", "", "at most this many")
+	post := func(use, short, path string, body func(args []string) any) *cobra.Command {
+		return &cobra.Command{Use: use, Short: short, Args: cobra.ExactArgs(strings.Count(use, " ")),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				c, err := client()
+				if err != nil {
+					return err
+				}
+				p := path
+				for _, a := range args {
+					p = strings.Replace(p, "{}", url.PathEscape(a), 1)
+				}
+				b, _ := json.Marshal(body(args))
+				var v any
+				if err := c.DoBody(cmd.Context(), "POST", p, nil, bytes.NewReader(b), &v); err != nil {
+					return err
+				}
+				return printJSON(cmd, v)
+			}}
+	}
+	agentCmd.AddCommand(
+		simple("status", "Show the agent's level, pause state and tokens used today", "GET", "/v1/agent", nil, anyOut),
+		inbox,
+		simple("show ITEM", "Show an inbox item and the run that made it", "GET", "/v1/agent/items/{}", nil, anyOut),
+		post("dismiss ITEM REASON", "Dismiss an inbox item with a reason (\"not relevant\", \"wrong\", \"already handled\")", "/v1/agent/items/{}/dismiss",
+			func(args []string) any { return map[string]string{"reason": args[1]} }),
+		post("run JOB REF", "Run a job now (investigate <incident-id>)", "/v1/agent/run",
+			func(args []string) any { return map[string]string{"job": args[0], "ref": args[1]} }),
+		runs,
+		post("pause", "Stop all agent jobs (chat keeps working); kept across restarts", "/v1/agent/pause", func([]string) any { return struct{}{} }),
+		post("resume", "Start agent jobs again", "/v1/agent/resume", func([]string) any { return struct{}{} }),
+	)
+
 	var markNote string
 	mark := &cobra.Command{
 		Use:   "mark ID benign|malicious|confirm|reject",
@@ -787,6 +835,7 @@ a history; the newest one counts.`,
 		decisionLog,
 		mark,
 		labels,
+		agentCmd,
 		actions,
 		simple("approve ID", "Approve a pending action", "POST", "/v1/actions/{}/approve", nil, anyOut),
 		simple("reject ID", "Reject a pending action", "POST", "/v1/actions/{}/reject", nil, anyOut),

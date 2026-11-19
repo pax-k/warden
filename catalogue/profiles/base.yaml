@@ -16,6 +16,12 @@ rules:
   dirs: [/etc/warden/rules.d, /usr/share/warden/packs]
   on_error: keep
 
+parsers:
+  # service.fault events (crashes, core dumps, OOM kills) from sources tagged
+  # fault: the journal's kernel, systemd-coredump and PID 1 records (a
+  # journald source with kernel: true), nginx's error log, PHP-FPM's log
+  - module: parser.fault
+
 enrichers:
   # Country and network owner; run "warden geoip update" once, then monthly
   # (warden-geoip.timer). IP geolocation by DB-IP (https://db-ip.com), CC BY 4.0.

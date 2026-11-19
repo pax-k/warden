@@ -35,10 +35,26 @@ sources:
     module: source.file
     tag: nginx
     config: { path: /var/log/nginx/access.log }
+  # Service faults (E2): segfaults, core dumps, OOM kills and unit crashes
+  # from the kernel, systemd-coredump and PID 1 (journald trusts only those),
+  # and nginx's and PHP-FPM's own reports. parser.fault makes them
+  # service.fault events; they alert, never ban.
+  - name: journal-faults
+    module: source.journald
+    config: { kernel: true, matches: [[SYSLOG_IDENTIFIER=systemd-coredump], [_PID=1]] }
+  - name: nginx-errors
+    module: source.file
+    tag: fault
+    config: { path: /var/log/nginx/error.log }
+  # - name: php-fpm
+  #   module: source.file
+  #   tag: fault
+  #   config: { path: /var/log/php8.2-fpm.log }
 
 parsers:
   - module: parser.sshd
   - module: parser.nginx
+  - module: parser.fault                # tags: [fault] by default
   # Other formats are config: parser.json maps JSON paths onto events (Caddy,
   # Traefik, Docker, app logs), parser.regex maps named captures. Examples
   # with tests: packs/examples/example-caddy-json.yaml, example-app-regex.yaml.
@@ -269,7 +285,25 @@ chat:
   # module: chat.openaicompat
   # config: { base_url: "http://127.0.0.1:11434/v1", model: "qwen3:14b" }
 
-# One daily token cap shared by the analyst and chat (and later the agent and
+# --- Proactive agent (ADR 0010; off by default). At level proactive, jobs run
+# on their own and fill an inbox (warden ctl agent inbox); its Investigate job
+# takes new incidents over from the analyst, with the same evidence and the
+# same rule that its block proposals wait for your approval. ---
+agent:
+  level: off                   # off | assist | proactive
+  module: chat.anthropic       # or chat.openaicompat for a local model
+  config:
+    model: claude-opus-5-5
+    effort: medium
+    api_key_env: ANTHROPIC_API_KEY
+  daily_token_budget: 0        # the agent's own daily cap, shared by its jobs; 0: only llm.daily_tokens
+  max_concurrent: 2
+  max_turns: 8                 # model calls per run (at most 32)
+  timeout: 3m
+  # investigate: { min_severity: high }   # default: analyst.min_severity
+  # paused: false              # warden ctl agent pause|resume switch it at run time
+
+# One daily token cap shared by the analyst, chat and the agent (and later
 # the scorer), on top of their own limits. 0 adds no shared cap.
 llm:
   daily_tokens: 0

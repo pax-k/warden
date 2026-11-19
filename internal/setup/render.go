@@ -140,7 +140,14 @@ sources:
     tag: {{.Tag}}
     config: { path: {{q .Path}} }
 {{- end}}
-{{- if and (not .F.Journald) (not .F.AuthLog) (not .F.Logs)}} []
+{{- if .F.Faults}}
+  # Service faults (segfaults, core dumps, OOM kills, unit crashes) from the
+  # kernel, systemd-coredump and PID 1; parser.fault reads them.
+  - name: journal-faults
+    module: source.journald
+    config: { kernel: true, matches: [[SYSLOG_IDENTIFIER=systemd-coredump], [_PID=1]] }
+{{- end}}
+{{- if and (not .F.Journald) (not .F.AuthLog) (not .F.Logs) (not .F.Faults)}} []
 {{- end}}
 
 detectors:
@@ -188,6 +195,21 @@ analyst:
   enabled: true
 {{- end}}
   module: analyst.anthropic
+  config:
+    model: claude-opus-5-5
+    api_key_env: ANTHROPIC_API_KEY
+
+agent:
+{{- if eq .O.Analyst "off"}}
+  level: off                   # warden init --analyst=off; proactive runs jobs that fill an inbox
+{{- else}}
+  # Proactive: jobs run on their own and fill an inbox (warden ctl agent
+  # inbox). Its Investigate job takes the analyst's place with the same
+  # evidence, and its proposals ask first too. Idle until ANTHROPIC_API_KEY
+  # is set, like the analyst. warden ctl agent pause stops it.
+  level: proactive
+{{- end}}
+  module: chat.anthropic
   config:
     model: claude-opus-5-5
     api_key_env: ANTHROPIC_API_KEY

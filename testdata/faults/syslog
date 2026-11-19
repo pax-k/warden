@@ -1,0 +1,7 @@
+Nov 18 10:01:00 web1 systemd-coredump[7100]: Process 5678 (nginx) of user 33 dumped core.
+Nov 18 10:01:01 web1 systemd-coredump[7101]: Process 7003 (java) of user 998 terminated abnormally with signal 6/ABRT, processing...
+Nov 18 10:01:02 web1 systemd[1]: jira.service: Main process exited, code=dumped, status=11/SEGV
+Nov 18 10:01:03 web1 systemd[1]: php8.2-fpm.service: Main process exited, code=killed, status=6/ABRT
+Nov 18 10:01:04 web1 systemd[1]: jira.service: Scheduled restart job, restart counter is at 3.
+Nov 18 10:01:05 web1 systemd[1]: Stopping nginx.service - A high performance web server and a reverse proxy server...
+Nov 18 10:01:06 web1 systemd[1]: Started nginx.service - A high performance web server and a reverse proxy server.

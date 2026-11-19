@@ -1,12 +1,16 @@
 import type {
   Action,
   ActionRow,
+  AgentItem,
+  AgentRun,
+  AgentStatus,
   APIKey,
   AuditResult,
   BacktestSummary,
   ConfigView,
   DecisionLabel,
   DecisionRecord,
+  DismissReason,
   EventsPage,
   EvidenceView,
   FeedStatus,
@@ -177,6 +181,20 @@ export const api = {
         ips: ips.join(","),
       },
     ),
+
+  agent: () => get<AgentStatus>("/v1/agent"),
+  inbox: (state?: "open" | "done" | "dismissed" | "all") => get<AgentItem[]>("/v1/agent/inbox", { state }),
+  agentItem: (id: string) =>
+    get<{ item: AgentItem; run?: AgentRun }>(`/v1/agent/items/${encodeURIComponent(id)}`),
+  dismissItem: (a: { id: string; reason: DismissReason }) =>
+    request<{ status: string }>("POST", `/v1/agent/items/${encodeURIComponent(a.id)}/dismiss`, undefined, {
+      reason: a.reason,
+    }),
+  agentRuns: (job?: string) => get<AgentRun[]>("/v1/agent/runs", { job }),
+  agentRun: (body: { job: string; ref: string }) =>
+    request<AgentRun>("POST", "/v1/agent/run", undefined, body),
+  pauseAgent: (pause: boolean) =>
+    request<{ paused: boolean }>("POST", pause ? "/v1/agent/pause" : "/v1/agent/resume"),
 
   watches: () => get<Watch[]>("/v1/watches"),
   createWatch: (body: {

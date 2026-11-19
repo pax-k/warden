@@ -224,6 +224,30 @@ and the dashboard show `platform: warn` on a bad deployment.
 
 Run it after any change.
 
+### Service faults
+
+`warden init` adds a `journal-faults` source when journalctl is there, and
+the base profile adds `parser.fault`:
+
+```yaml
+sources:
+  - name: journal-faults
+    module: source.journald
+    config: { kernel: true, matches: [[SYSLOG_IDENTIFIER=systemd-coredump], [_PID=1]] }
+  # nginx's own crash reports (and PHP-FPM's log, if you run it):
+  - name: nginx-errors
+    module: source.file
+    tag: fault
+    config: { path: /var/log/nginx/error.log }
+```
+
+Crashes become `service.fault` events (docs/rules.md, "Service faults"). The
+dashboard shows them, the `faults` health item lists the last day's per
+program, and `service-crash-loop` alerts when a program crashes 5 times in
+10 minutes. They never lead to a ban. `matches` and `kernel` go in a source
+of their own, without `units` or `identifiers`. `warden doctor` notes (info)
+when `parser.fault` has no source feeding it.
+
 ## What leaves the host
 
 Every module declares what it sends off the host ([ADR 0011](adr/0011-outbound-data.md)):
@@ -444,8 +468,58 @@ plus `max_tokens`, `temperature` and `max_turns` (default 8, at most 32).
 An answer cut off at `max_tokens`, or refused, ends the assessment without a
 result.
 
-Analyst and chat tokens are counted together per UTC day. Each keeps its own
-limit (`analyst.daily_budget` calls, `chat.daily_token_budget` tokens);
+### The proactive agent
+
+With `agent.level: proactive` and a provider, warden runs jobs on its own
+and leaves what it finds in an inbox. In this release the job is
+**Investigate**: it takes new and escalated incidents over from the analyst,
+with the same evidence and checks, and leaves a case item for each one. Its
+block proposals wait for your approval, like the analyst's. It is off by
+default.
+
+```yaml
+agent:
+  level: proactive
+  module: chat.anthropic          # the same key as the analyst; or chat.openaicompat
+  daily_token_budget: 1000000     # optional: the agent's own daily cap
+```
+
+```bash
+warden ctl agent status             # level, pause, tokens today
+warden ctl agent inbox              # open items
+warden ctl agent show <item>        # the item and the run behind it: tools, tokens
+warden ctl agent dismiss <item> "not relevant"
+warden ctl agent run investigate <incident-id>
+warden ctl agent runs
+warden ctl agent pause              # stops every job (kept across restarts); chat keeps working
+warden ctl agent resume
+```
+
+In the dashboard, the **Inbox** is the home page while the agent runs:
+pending approvals with the agent's case summary, its investigations, and
+its briefings. Dismiss an item with a reason. "wrong" and "already handled"
+also label the case's assessment (reject, confirm) in the decision log;
+"not relevant" only closes it. **Agent activity** lists every run with its
+trigger, tools and tokens, and has the pause switch.
+
+The **briefing** takes the digest's place (`reporting.digest_every`, daily by
+default). The agent writes what happened and what needs you, and warden
+appends its own counts, so the numbers never depend on the model. It goes
+to the configured notifiers and to the inbox. If a briefing fails, the
+digest goes out as before.
+
+`warden init` writes `agent.level: proactive` wherever it writes the
+Anthropic analyst on (the same key, idle until it is set), and `level: off`
+with `--analyst=off`.
+
+`warden ctl health` shows `agent: off (not configured: …)` when the level is
+proactive but the provider has no key, and warns when its token budget is used
+up or runs fail. `analyst:` still works, and runs as before at the other
+levels.
+
+Analyst, chat and agent tokens are counted together per UTC day. Each keeps
+its own limit (`analyst.daily_budget` calls, `chat.daily_token_budget` and
+`agent.daily_token_budget` tokens);
 `llm.daily_tokens` adds one cap for all of them (0, the default, adds none):
 
 ```yaml

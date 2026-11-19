@@ -257,6 +257,11 @@ browser ──HTTP (loopback, session cookie)──▶ internal/web ──▶ co
   happened live) and reports what policy would decide for each proposal. An
   approved draft is attached to the running pipeline and written to
   `data_dir/rules.d/`.
+- **Planned: thin hub.** The [hub plan](hub-plan.md) (W1–W3) adds a separate
+  `warden hub serve` for one customer's hosts. Hosts push incidents and
+  actions with `exporter.http` and pull shared bans, which arrive as `hub:`
+  proposals that policy always turns into `ask`. The hub never connects to a
+  host and cannot ban anything ([ADR 0013](adr/0013-thin-hub.md)).
 - **Planned: hardening fixes.** The [harden plan](harden-plan.md) (F1, F2)
   gives sshd and sysctl findings a typed fix. `warden harden plan` shows the
   diff; only `sudo warden harden apply`, run by the operator, writes, with a

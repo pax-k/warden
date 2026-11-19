@@ -88,7 +88,13 @@ type Engine struct {
 	analyst  *analystRunner
 	// analystIdle says why an enabled analyst is not running ("no API key").
 	analystIdle string
-	bus         *Bus
+	// investigate, when set, receives new and escalated incidents instead
+	// of the analyst (the agent's Investigate job). It must not block.
+	investigate func(id, key string, sev model.Severity)
+	// briefer, when set, turns each digest period into a briefing report
+	// (the agent's Briefing job). digest is nil when nothing happened.
+	briefer func(ctx context.Context, digest *model.Report, since, now time.Time) (*model.Report, error)
+	bus     *Bus
 	// extra holds detectors added at runtime (approved rule drafts). It is
 	// replaced wholesale, never mutated, so the hot path reads it lock-free.
 	extra atomic.Pointer[[]namedDetector]
@@ -100,6 +106,9 @@ type Engine struct {
 	// configMonitor holds the rule ids of configured detectors that run in
 	// monitor mode (RuleInfo.Mode, e.g. detector.baseline); set once in New.
 	configMonitor map[string]bool
+	// faults tracks service.fault events for the "faults" health item; nil
+	// when no configured parser makes them.
+	faults *faultLog
 	// draftModes: approved draft rule id -> monitor|enforce. Approved drafts
 	// start in monitor; only the operator promotes them.
 	draftModes sync.Map
@@ -239,6 +248,10 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		if st := pipe.edgeStats(); st != nil {
 			e.RegisterHealth("cdn", func() HealthItem { return edgeHealth(st, len(cfg.TrustedProxies) > 0) })
 		}
+		if pipe.parsersEmit(model.KindServiceFault) {
+			e.faults = &faultLog{}
+			e.RegisterHealth("faults", func() HealthItem { return e.faults.health(e.clock.Now()) })
+		}
 		if il := pipe.intelLists(); il != nil {
 			e.RegisterHealth("intel", func() HealthItem { return intelHealth(il.ListStatuses(), e.clock.Now()) })
 		}
@@ -307,6 +320,17 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		return float64(free)
 	})
 	return e, nil
+}
+
+// SetInvestigator hands new and escalated incidents to fn instead of the
+// analyst (the agent's Investigate job). Call it before Run; fn must not
+// block.
+func (e *Engine) SetInvestigator(fn func(id, key string, sev model.Severity)) { e.investigate = fn }
+
+// SetBriefer replaces each digest with fn's briefing; a failed briefing
+// falls back to the digest. Call it before Run.
+func (e *Engine) SetBriefer(fn func(ctx context.Context, digest *model.Report, since, now time.Time) (*model.Report, error)) {
+	e.briefer = fn
 }
 
 // Ledger is the daily token ledger shared by every model consumer.
@@ -502,6 +526,9 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 		e.store.AppendEvent(*ev)
 		e.publish(UpdateEvent, *ev)
 		e.Metrics.Inc(e.metricName("warden_events_total", "kind", ev.Kind))
+		if ev.Kind == model.KindServiceFault && e.faults != nil {
+			e.faults.note(ev)
+		}
 		sigs := e.pipe.Detect(ev)
 		if extra := e.extra.Load(); extra != nil {
 			for _, d := range *extra {
@@ -569,7 +596,13 @@ func (e *Engine) onSignal(ctx context.Context, s model.Signal) {
 		// (sightings) see it.
 		e.rep.SendFiltered(report.Incident(e.cfg.Host, &snapshot, acts))
 	}
-	if e.analyst != nil && !quiet && (res.New || res.Escalated) && inc.Severity >= e.cfg.Analyst.MinSeverity {
+	switch {
+	case quiet || !(res.New || res.Escalated):
+	case e.investigate != nil:
+		// The agent's Investigate job took over from the analyst (A1a). It
+		// queues without blocking and applies its own severity floor.
+		e.investigate(snapshot.ID, snapshot.Key, inc.Severity)
+	case e.analyst != nil && inc.Severity >= e.cfg.Analyst.MinSeverity:
 		e.analyst.enqueue(snapshot.ID, snapshot.Key)
 	}
 }

@@ -16,8 +16,8 @@ export const KindHTTPRequest = "http.req";
  */
 export const KindIntegrationFinding = "integration.finding";
 /**
- * KindServiceFault is a service crash or fault (segfault, core dump,
- * sanitizer report). Planned for the runtime-exploits phase E2.
+ * KindServiceFault is a service crash or fault (segfault, core dump, OOM
+ * kill, memory limit, JVM fatal error, a restart). parser.fault (E2).
  */
 export const KindServiceFault = "service.fault";
 /**
@@ -54,10 +54,22 @@ export const FieldInvalidUser = "invalid_user";
 export const FieldTitle = "title";
 export const FieldRef = "ref";
 /**
+ * service.fault (E2)
+ */
+export const FieldFault = "fault"; // segv, abort, core, oom, memlimit, jvm-fatal, restart
+export const FieldUnit = "unit"; // systemd unit
+export const FieldComm = "comm"; // program name
+export const FieldPID = "pid"; // the process that broke
+export const FieldUID = "uid"; // its user id
+export const FieldSignal = "signal"; // SEGV, ABRT, …
+export const FieldOrigin = "origin"; // kernel, systemd-coredump, systemd, nginx, php-fpm, php, jvm
+export const FieldPlanned = "planned"; // "true" for an operator's restart
+export const FieldPool = "pool"; // PHP-FPM pool
+/**
  * Well-known event field names. Parsers that fill one of these use the
  * name here, so rules and detectors work the same on every log format.
  */
-export type Field = typeof FieldService | typeof FieldMethod | typeof FieldPort | typeof FieldPath | typeof FieldURI | typeof FieldStatus | typeof FieldBytes | typeof FieldReferer | typeof FieldUA | typeof FieldUAClass | typeof FieldProto | typeof FieldReason | typeof FieldInvalidUser | typeof FieldTitle | typeof FieldRef;
+export type Field = typeof FieldService | typeof FieldMethod | typeof FieldPort | typeof FieldPath | typeof FieldURI | typeof FieldStatus | typeof FieldBytes | typeof FieldReferer | typeof FieldUA | typeof FieldUAClass | typeof FieldProto | typeof FieldReason | typeof FieldInvalidUser | typeof FieldTitle | typeof FieldRef | typeof FieldFault | typeof FieldUnit | typeof FieldComm | typeof FieldPID | typeof FieldUID | typeof FieldSignal | typeof FieldOrigin | typeof FieldPlanned | typeof FieldPool;
 /**
  * KindInfo describes one event kind.
  */

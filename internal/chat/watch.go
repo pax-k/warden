@@ -53,7 +53,7 @@ func watchTool() tool {
 				}
 				sev = v
 			}
-			w, err := s.watches.CreateWatch(ctx, store.Watch{Name: in.Name, By: "chat:" + s.name, Severity: sev,
+			w, err := s.watches.CreateWatch(ctx, store.Watch{Name: in.Name, By: s.actor(ctx), Severity: sev,
 				Query:  store.WatchQuery{Kind: in.Kind, SrcIP: in.SrcIP, User: in.User, Text: in.Text},
 				Window: time.Duration(in.WindowMinutes) * time.Minute, Threshold: in.Threshold})
 			if errors.Is(err, core.ErrInvalid) {
