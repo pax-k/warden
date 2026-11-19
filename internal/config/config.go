@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"net/url"
 	"os"
 	"regexp"
 	"time"
@@ -283,6 +284,18 @@ type Config struct {
 	TrustedProxies []string `yaml:"trusted_proxies"`
 	// Integrations is the API for other systems with scoped keys (ADR 0008).
 	Integrations Integrations `yaml:"integrations"`
+	// Hub pulls the bans other hosts' operators approved, as ask proposals
+	// (W2, ADR 0013). Off while URL is empty.
+	Hub Hub `yaml:"hub"`
+}
+
+// Hub is the pull side of warden-hub. The push side is an exporter.http
+// aimed at /hub/v1/ingest.
+type Hub struct {
+	URL       string        `yaml:"url"`        // the hub's base URL, e.g. https://hub.example:9480; empty = off
+	TokenEnv  string        `yaml:"token_env"`  // the variable with this host's key (bans:read); default WARDEN_HUB_KEY
+	PullEvery time.Duration `yaml:"pull_every"` // default 1m, at least 10s
+	CAFile    string        `yaml:"ca_file"`    // pins the hub's CA (a hub with its own certificate)
 }
 
 // Integrations configures the integration listener (off when Listen is
@@ -358,6 +371,12 @@ func (c *Config) applyDefaults() {
 	}
 	if c.DataDir == "" {
 		c.DataDir = "/var/lib/warden"
+	}
+	if c.Hub.TokenEnv == "" {
+		c.Hub.TokenEnv = "WARDEN_HUB_KEY"
+	}
+	if c.Hub.PullEvery == 0 {
+		c.Hub.PullEvery = time.Minute
 	}
 	if c.CtlSocket == "" {
 		c.CtlSocket = "/run/wardend/ctl.sock"
@@ -590,10 +609,32 @@ func (c *Config) Validate() error {
 			errs = append(errs, fmt.Errorf("integrations.listen %q is not loopback: set tls_cert and tls_key (keys travel in headers)", l))
 		}
 	}
+	if c.Hub.URL != "" {
+		u, err := url.Parse(c.Hub.URL)
+		switch {
+		case err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "":
+			errs = append(errs, fmt.Errorf("hub.url %q: want https://host:port", c.Hub.URL))
+		case u.Scheme == "http" && !loopbackHost(u.Hostname()):
+			errs = append(errs, fmt.Errorf("hub.url %q is not loopback: use https (the host key travels in a header)", c.Hub.URL))
+		case c.Hub.CAFile != "" && u.Scheme != "https":
+			errs = append(errs, errors.New("hub.ca_file needs an https:// url"))
+		}
+		if c.Hub.PullEvery < 10*time.Second {
+			errs = append(errs, fmt.Errorf("hub.pull_every %s: at least 10s", c.Hub.PullEvery))
+		}
+	}
 	if err := c.Policy.Validate(); err != nil {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
+}
+
+func loopbackHost(h string) bool {
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }
 
 // NeverTouch returns the parsed never-touch prefixes.

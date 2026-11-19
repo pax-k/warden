@@ -39,6 +39,7 @@ import (
 	"github.com/pax-k/warden/internal/drafts"
 	"github.com/pax-k/warden/internal/enforcer"
 	"github.com/pax-k/warden/internal/hostid"
+	"github.com/pax-k/warden/internal/hubclient"
 	"github.com/pax-k/warden/internal/integrations"
 	"github.com/pax-k/warden/internal/packs"
 	"github.com/pax-k/warden/internal/replay"
@@ -225,6 +226,19 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 						log.Error("integrations server", "err", err)
 					}
 				}()
+			}
+
+			// Bans other hosts' operators approved, offered here as asks (W2).
+			if cfg.Hub.URL != "" {
+				hc, err := hubclient.New(cfg.Hub, os.Getenv(cfg.Hub.TokenEnv), e, st, e.Metrics, clock.Real{}, log.With("component", "hub"))
+				if err != nil {
+					log.Warn("hub pulls off", "err", err)
+					item := core.HealthItem{Component: "hub", Status: core.HealthWarn, Reason: err.Error()}
+					e.RegisterHealth("hub", func() core.HealthItem { return item })
+				} else {
+					e.RegisterHealth("hub", hc.Health)
+					go hc.Run(ctx)
+				}
 			}
 
 			if cfg.Metrics.Listen != "" {
