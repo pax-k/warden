@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/pax-k/warden/internal/intel/debsecan"
 	"github.com/pax-k/warden/modules/enricher/cve"
 	"github.com/pax-k/warden/pkg/model"
 )
@@ -158,14 +157,31 @@ func cveFindings(fixes map[string][]string, db *cve.DB, fix func(pkg string) str
 	return out
 }
 
-// aptFixes maps apt upgrades to the CVEs they fix, from the Debian feed.
-func aptFixes(ups []Update, deb *debsecan.DB) map[string][]string {
+// aptCVEFindings says which CVEs the pending apt upgrades in out
+// (`apt-get -s upgrade`) fix, from the Debian or Ubuntu feed db holds, KEV
+// ones first. Nothing without a feed.
+func aptCVEFindings(out []byte, db *cve.DB) []model.Finding {
+	if !db.HasFixes() {
+		return nil
+	}
+	return cveFindings(aptFixes(ParseApt(out), db), db, func(p string) string {
+		return "apt-get install --only-upgrade " + p
+	})
+}
+
+// fixer says which CVEs an update fixes (cve.DB: the Debian or Ubuntu feed).
+type fixer interface {
+	Fixes(bin, installed, candidate string) []string
+}
+
+// aptFixes maps apt upgrades to the CVEs they fix.
+func aptFixes(ups []Update, db fixer) map[string][]string {
 	res := map[string][]string{}
-	if deb == nil {
+	if db == nil {
 		return res
 	}
 	for _, u := range ups {
-		if ids := deb.Fixes(u.Name, u.Installed, u.Candidate); len(ids) > 0 {
+		if ids := db.Fixes(u.Name, u.Installed, u.Candidate); len(ids) > 0 {
 			res[u.Name] = ids
 		}
 	}
