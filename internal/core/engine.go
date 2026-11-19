@@ -91,8 +91,11 @@ type Engine struct {
 	// investigate, when set, receives new and escalated incidents instead
 	// of the analyst (the agent's Investigate job). It must not block.
 	investigate func(id, key string, sev model.Severity)
-	scorer      *scorerRunner
-	scorerIdle  string
+	// signalHook, when set, sees every signal outside monitor mode with its
+	// incident (the agent's triggers). It must not block.
+	signalHook func(incidentID, key string, s model.Signal)
+	scorer     *scorerRunner
+	scorerIdle string
 	// briefer, when set, turns each digest period into a briefing report
 	// (the agent's Briefing job). digest is nil when nothing happened.
 	briefer func(ctx context.Context, digest *model.Report, since, now time.Time) (*model.Report, error)
@@ -339,6 +342,14 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 // analyst (the agent's Investigate job). Call it before Run; fn must not
 // block.
 func (e *Engine) SetInvestigator(fn func(id, key string, sev model.Severity)) { e.investigate = fn }
+
+// SetSignalHook hands every signal (outside monitor mode) and its incident
+// to fn. Call it before Run; fn must not block.
+func (e *Engine) SetSignalHook(fn func(incidentID, key string, s model.Signal)) { e.signalHook = fn }
+
+// SendReport sends a report through the configured notifiers (the agent's
+// urgent items, A2b).
+func (e *Engine) SendReport(r model.Report) { e.rep.Send(r) }
 
 // SetBriefer replaces each digest with fn's briefing; a failed briefing
 // falls back to the digest. Call it before Run.
@@ -617,6 +628,11 @@ func (e *Engine) onSignal(ctx context.Context, s model.Signal) {
 		// Below the alert threshold: only notifiers with their own threshold
 		// (sightings) see it.
 		e.rep.SendFiltered(report.Incident(e.cfg.Host, &snapshot, acts))
+	}
+	if e.signalHook != nil && !quiet {
+		// The agent's code triggers (A2b: a valid-account login after
+		// failures starts the Compromise follow-up). Must not block.
+		e.signalHook(snapshot.ID, snapshot.Key, s)
 	}
 	if e.scorer != nil && !quiet && (res.New || res.Escalated) && inc.Severity >= e.cfg.Scorer.MinSeverity {
 		e.scorer.enqueue(snapshot.ID)

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -44,6 +45,39 @@ func (e *Engine) LastAuditNote(ctx context.Context) (*AuditNote, error) {
 		return nil, err
 	}
 	return &n, nil
+}
+
+// ErrNoAuditor is returned by AuditOne for an auditor that isn't configured.
+var ErrNoAuditor = errors.New("no such auditor")
+
+// Auditors lists the configured auditors by name.
+func (e *Engine) Auditors() []string {
+	out := make([]string, len(e.auditors))
+	for i, a := range e.auditors {
+		out[i] = a.name
+	}
+	return out
+}
+
+// AuditOne runs one configured auditor (read only, as all auditors are) and
+// returns its findings without storing them: a partial run would make the
+// next full run report every other auditor's findings as resolved.
+func (e *Engine) AuditOne(ctx context.Context, name string) ([]model.Finding, error) {
+	for _, a := range e.auditors {
+		if a.name != name {
+			continue
+		}
+		actx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		fs, err := a.a.Audit(actx)
+		for i := range fs {
+			if fs[i].Auditor == "" {
+				fs[i].Auditor = a.name
+			}
+		}
+		return fs, err
+	}
+	return nil, fmt.Errorf("%w %q", ErrNoAuditor, name)
 }
 
 // RunAudit runs all auditors, stores the findings, diffs against the previous
