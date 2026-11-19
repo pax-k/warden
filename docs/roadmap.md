@@ -68,7 +68,6 @@ summaries. Safe to run unattended (starts in dry-run).
 ### Known limitations of v0.1.0
 
 - Systemd filesystem hardening (`ProtectSystem`, `PrivateTmp`, enforcer `NoNewPrivileges`) is verified only to load; OrbStack's LXC test machines override it. Verify on a full VM with `make vm-lab` ([vm-lab.md](vm-lab.md)).
-- Open incidents live in memory: a daemon restart during an attack starts a new incident.
 - The analyst has no IP lookup tool (`ip_info`); the audit schedule is `every:` only (no cron syntax).
 - Detection rules stay quiet for one rule window after firing for a key, so a ban can lag up to one window behind a policy change.
 
