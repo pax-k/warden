@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -583,6 +584,7 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 		if ev.Source == "" {
 			ev.Source = r.Source
 		}
+		containerFields(ev, &r)
 		if e.fake != nil {
 			e.fake.Jump(ev.Time)
 		}
@@ -606,15 +608,48 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 		}
 		for _, s := range sigs {
 			e.Metrics.Inc(e.metricName("warden_signals_total", "rule", s.RuleID))
-			e.onSignal(ctx, s)
+			e.onSignal(ctx, s, ev)
 		}
 	}
 }
 
-func (e *Engine) onSignal(ctx context.Context, s model.Signal) {
+// containerFields puts the container a record came from (source.journald's
+// containers, R7) on its events, so rules, the store and the dashboard see
+// it whatever parser read the line.
+func containerFields(ev *model.Event, r *model.RawRecord) {
+	c := r.Meta[model.FieldContainer]
+	if c == "" {
+		return
+	}
+	if ev.Fields == nil {
+		ev.Fields = map[string]string{}
+	}
+	ev.Fields[model.FieldContainer] = c
+	if img := r.Meta[model.FieldImage]; img != "" {
+		ev.Fields[model.FieldImage] = img
+	}
+}
+
+// addContainer records the event's container on the incident, at most
+// model.MaxIncidentContainers of them.
+func addContainer(inc *model.Incident, ev *model.Event) {
+	if ev == nil {
+		return
+	}
+	c := ev.Fields[model.FieldContainer]
+	if c == "" || slices.Contains(inc.Containers, c) || len(inc.Containers) >= model.MaxIncidentContainers {
+		return
+	}
+	inc.Containers = append(inc.Containers, c)
+}
+
+// onSignal handles one signal; ev is the event that raised it (nil when
+// none, as for signals replayed in tests).
+func (e *Engine) onSignal(ctx context.Context, s model.Signal, ev *model.Event) {
 	e.mu.Lock()
 	res := e.corr.Add(s)
 	inc := res.Incident
+	addContainer(inc, ev)
 	var acts []model.Action
 	var autos []*autoApply
 	for _, p := range s.Proposes {
@@ -754,6 +789,7 @@ func (e *Engine) incidentFlusher(ctx context.Context) {
 func cloneIncident(in *model.Incident) model.Incident {
 	out := *in
 	out.Signals = append([]model.Signal(nil), in.Signals...)
+	out.Containers = slices.Clone(in.Containers)
 	if in.Assessment != nil {
 		a := *in.Assessment
 		out.Assessment = &a
