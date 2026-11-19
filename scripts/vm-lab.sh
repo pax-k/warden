@@ -8,6 +8,8 @@
 #   scripts/vm-lab.sh all       up + install + smoke (default)
 #   scripts/vm-lab.sh matrix    all, on every lab distro in turn; stops each VM after
 #   scripts/vm-lab.sh upgrade   fresh VM: v0.3.0 .deb, a ban, upgrade to this tree's .deb
+#   scripts/vm-lab.sh kit       fresh VM: the RareCloud first-boot kit from a local mirror (recipe,
+#                               apt remove, cloud-init, snapshot clone with a new host id)
 #   scripts/vm-lab.sh logs      follow the journal of both services
 #   scripts/vm-lab.sh shell     open a shell in the VM
 #   scripts/vm-lab.sh stop      stop the VM (keeps its disk)
@@ -168,6 +170,41 @@ build_branch_deb() {
   echo "$deb"
 }
 
+# kit: on a fresh VM, the RareCloud kit (deploy/rarecloud) installs this
+# tree's package from a mirror inside the VM: as a Virtualizor recipe, then
+# (after apt remove and purge) through cloud-init. Each must reach doctor
+# green within 2 minutes. Then the snapshot recipe, a clone of the stopped
+# VM, and the clone's first boot with a new host id. Both VMs are deleted
+# first and kept after, for a look (WARDEN_KIT_VM names them).
+kit() {
+  VM="${WARDEN_KIT_VM:-$(default_vm "$DISTRO")-kit}"
+  local clone="$VM-clone" goarch deb version mirror
+  for v in "$clone" "$VM"; do
+    [ -z "$(limactl list --format '{{.Status}}' "$v" 2>/dev/null)" ] || limactl delete --force "$v"
+  done
+  up
+  goarch=$(vm_goarch) || return 1
+  deb=$(build_branch_deb "$goarch") || return 1
+  version=$(basename "$deb" | sed -E "s/^warden_(.*)_linux_${goarch}\.deb$/\1/")
+  mirror=$(mktemp -d)
+  cp "$deb" dist/checksums.txt scripts/install.sh "$mirror/"
+  echo "kit on $VM ($DISTRO): warden $version from a mirror in the VM"
+  COPYFILE_DISABLE=1 tar -czf - -C "$mirror" . | vm sudo sh -c "rm -rf $STAGE_DIR && mkdir -p $STAGE_DIR/mirror && tar --no-same-owner --warning=no-unknown-keyword -xzf - -C $STAGE_DIR/mirror"
+  COPYFILE_DISABLE=1 tar -czf - deploy/rarecloud deploy/vm/guest-kit.sh | vm sudo tar --no-same-owner --warning=no-unknown-keyword -xzf - -C "$STAGE_DIR"
+  rm -rf "$mirror"
+  local g="$STAGE_DIR/deploy/vm/guest-kit.sh"
+  vm sudo bash "$g" recipe "$version" &&
+    vm sudo bash "$g" remove &&
+    vm sudo bash "$g" cloudinit "$version" &&
+    vm sudo bash "$g" image || return 1
+  local old
+  old=$(vm sudo cat /root/old-host-id)
+  limactl stop "$VM"
+  limactl clone --tty=false "$VM" "$clone"
+  limactl start --tty=false "$clone"
+  VM=$clone vm sudo bash "$g" clone "$old"
+}
+
 # upgrade: on a fresh VM, install the $UPGRADE_FROM package, enforce, get an
 # attacker banned, then install this tree's package over it and check that
 # config, state and the ban are kept and that migrations ran once.
@@ -194,9 +231,10 @@ case "${1:-all}" in
   all)     up; install; smoke ;;
   matrix)  matrix ;;
   upgrade) upgrade ;;
+  kit)     kit ;;
   logs)    require_running; vm sudo journalctl -u warden -u warden-enforcer -f ;;
   shell)   require_running; limactl shell "$VM" ;;
   stop)    limactl stop "$VM" ;;
   destroy) limactl delete --force "$VM" ;;
-  *) sed -n '2,23p' "$SELF" >&2; exit 2 ;;
+  *) sed -n '2,24p' "$SELF" >&2; exit 2 ;;
 esac

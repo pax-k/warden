@@ -34,6 +34,8 @@ if [ "$action" = upgrade ]; then
   systemctl try-restart warden-enforcer.service warden.service || true
   exit 0
 fi
+# warden-firstboot is enabled by "warden reset --for-image", not here: it
+# would order the services after network-online on every boot.
 systemctl enable warden-enforcer.service warden.service >/dev/null 2>&1 || true
 if [ "${WARDEN_NO_START:-0}" = 1 ] || [ ! -e /etc/warden/warden.yaml ]; then
   echo "warden: installed, not started. Start with: systemctl start warden-enforcer warden"
