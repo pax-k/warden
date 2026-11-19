@@ -83,7 +83,7 @@ budget share. Jobs are listed in priority order.
 | **Health triage** | A health item turns failing (source stopped, drop alert, enforcer unreachable, stale feed) | Explains the likely cause from status, metrics and logs of warden itself | FYI item with the fix |
 | **Intel retro-hunt** | A CVE added to KEV, a feed or warninglist update | Code searches stored events for matching paths, prefixes or CVE labels; the agent explains hits | Item; **urgent** if a probe was answered 2xx |
 | **Posture × traffic** | An audit run whose findings changed | Links new findings to live probing ("6379 newly listening, and Redis scans in the last day") | Findings ranked by real exposure; watch |
-| **Briefing** | Daily at `agent.briefing.at` | What happened, what is new, what needs the operator (pending approvals ranked), health, posture changes, the agent's own activity | One briefing item; extends the digest |
+| **Briefing** | Each digest period (`reporting.digest_every`, daily) | What happened, what is new, what needs the operator (pending approvals ranked), health, posture changes, the agent's own activity | One briefing item; replaces the digest |
 | **Detection engineering** | Weekly | Per rule: fire rate, verdict mix, rejected and reverted share, monitor-mode backtests; Jev "likely misses" (J4); unparsed record volume; unknown User-Agent and path classes | Narrower drafts with simulation, promote or demote suggestions, gap-filling drafts |
 | **False-positive review** | The operator rejects a proposal or unbans an address | Finds the pattern behind it across similar decisions | A narrower rule draft with simulation; never an allowlist |
 
@@ -208,7 +208,6 @@ drafts") on the agent page and in the pilot report (P5).
     urgent_per_day: 5
     quiet_hours: "22:00-07:00"
     jobs:
-      briefing: {at: "08:00"}
       investigate: {min_severity: medium}
       engineering: {every: 168h}
   ```
@@ -299,9 +298,9 @@ docs/failure-modes.md, CHANGELOG.
 
 ### A1b: briefing and the inbox in the dashboard
 
-- Briefing job, daily at `agent.briefing.at`: what happened, what needs the
-  operator, health, posture changes and the agent's own activity, as one
-  item. It replaces the digest while the agent is on (the brief's agent
+- Briefing job, on the digest's schedule (`reporting.digest_every`, daily;
+  built without an `agent.briefing.at` key, 2026-11-19): what happened, what
+  needs the operator, health and the agent's own activity, as one item. It replaces the digest while the agent is on (the brief's agent
   defaults); with no webhook it goes to the inbox and `notifier.stdout`.
 - Dashboard: the Inbox as the home page (Needs you, Investigations,
   Suggestions, FYI), dismiss with a one-tap reason stored as a P0d label,

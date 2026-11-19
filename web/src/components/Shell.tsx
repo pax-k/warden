@@ -3,7 +3,9 @@ import {
   Activity,
   Ban,
   BookOpenCheck,
+  Bot,
   FileSearch,
+  Inbox,
   LogOut,
   type LucideIcon,
   MessageSquare,
@@ -36,13 +38,15 @@ interface NavItem {
 }
 
 const NAV: NavItem[] = [
-  { to: "/", label: "Live", icon: Activity, key: "1" },
+  { to: "/live", label: "Live", icon: Activity, key: "1" },
   { to: "/incidents", label: "Incidents", icon: ShieldAlert, key: "2" },
   { to: "/actions", label: "Approvals & bans", icon: Ban, key: "3" },
   { to: "/events", label: "Events", icon: ScrollText, key: "4" },
   { to: "/posture", label: "Posture", icon: BookOpenCheck, key: "5" },
   { to: "/rules", label: "Rules", icon: FileSearch, key: "6" },
   { to: "/system", label: "System", icon: Server, key: "7" },
+  { to: "/inbox", label: "Inbox", icon: Inbox, key: "8" },
+  { to: "/agent", label: "Agent activity", icon: Bot, key: "9" },
 ];
 
 function isTyping(e: KeyboardEvent): boolean {

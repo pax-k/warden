@@ -6,6 +6,14 @@ Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
 ### Added
+- **The agent's inbox and briefing.** While the agent runs, the dashboard
+  opens on the Inbox: pending approvals with the agent's case summary,
+  investigations and briefings, with a one-tap dismiss whose reason labels
+  the assessment ("wrong" → reject, "already handled" → confirm). Agent
+  activity lists every run. The briefing replaces the digest, with warden's
+  own counts appended, and falls back to the digest when it fails. `warden
+  init` writes the agent proactive where it writes the Anthropic analyst on.
+  The Live page moves to `/live`.
 - **Proactive agent, first job** (ADR 0010). With `agent.level: proactive`,
   the Investigate job takes new incidents over from the analyst, on the
   chat tool loop with read-only tools, and leaves a case item in an inbox.

@@ -26,6 +26,7 @@ import (
 // Jobs in A1a. A1b adds the briefing; A2 and A4 add the rest.
 const (
 	JobInvestigate = "investigate"
+	JobBriefing    = "briefing"
 )
 
 // job describes one kind of work: its priority (higher runs first) and its
@@ -39,6 +40,7 @@ type job struct {
 
 var jobs = map[string]job{
 	JobInvestigate: {name: JobInvestigate, priority: 50, share: 0.8, run: investigate},
+	JobBriefing:    {name: JobBriefing, priority: 20, share: 0.2, run: brief},
 }
 
 // queueCap bounds the queue; past it a task is dropped and counted.
@@ -50,6 +52,10 @@ const pausedKey = "agent.paused"
 type task struct {
 	job, ref, trigger string
 	priority          int
+	// briefing input (the Briefing job only)
+	digest     *model.Report
+	since, now time.Time
+	out        *model.Report // the briefing to send, set by the job
 }
 
 // Agent runs jobs. Methods are safe for concurrent use.
@@ -91,6 +97,7 @@ func New(ctx context.Context, e *core.Engine, cfg config.Agent, svc *chat.Servic
 	}
 	e.RegisterHealth("agent", a.health)
 	if a.active() {
+		e.SetBriefer(a.briefer)
 		min := model.SevHigh
 		if cfg.Investigate.MinSeverity != nil {
 			min = *cfg.Investigate.MinSeverity
@@ -301,13 +308,41 @@ func (a *Agent) Resume(ctx context.Context) error {
 // Paused reports whether jobs are paused.
 func (a *Agent) Paused() bool { return a.paused.Load() }
 
-// Dismiss closes an inbox item with a reason.
+// Dismiss reasons the dashboard offers. Two of them are feedback on the
+// case's assessment and are stored as P0d labels too; any other text is
+// kept on the item only.
+const (
+	ReasonNotRelevant = "not relevant"
+	ReasonWrong       = "wrong"           // → reject on the assessment
+	ReasonHandled     = "already handled" // → confirm on the assessment
+)
+
+// Dismiss closes an inbox item with a reason. For a case, "wrong" and
+// "already handled" also label the latest assessment of its incident
+// (reject, confirm), so the decision log records the feedback.
 func (a *Agent) Dismiss(ctx context.Context, id, reason string) error {
 	reason = strings.TrimSpace(reason)
 	if reason == "" || len(reason) > 200 {
 		return errors.New("a reason of 1 to 200 characters is required")
 	}
-	return a.e.Store().DismissItem(ctx, id, reason, a.e.Now())
+	st := a.e.Store()
+	it, err := st.Item(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := st.DismissItem(ctx, id, reason, a.e.Now()); err != nil {
+		return err
+	}
+	label := map[string]string{ReasonWrong: "reject", ReasonHandled: "confirm"}[strings.ToLower(reason)]
+	if label == "" || it.Kind != store.ItemCase || it.Ref == "" {
+		return nil
+	}
+	ds, err := st.FindDecisions(ctx, store.DecisionFilter{IncidentID: it.Ref, Limit: 1})
+	if err != nil || len(ds) == 0 {
+		return err
+	}
+	_, err = a.e.Label(ctx, ds[0].ID, label, "inbox: "+reason)
+	return err
 }
 
 func (a *Agent) why() string {
