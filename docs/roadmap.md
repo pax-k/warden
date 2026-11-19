@@ -302,44 +302,49 @@ open while `/pr-review` is the gate.
   no webhook alerts, and the Anthropic analyst is on by default
   ([ADR 0011](adr/0011-outbound-data.md), accepted 2026-11-19; R6 writes it).
 
-### v0.5 MVP
+### v0.5 MVP — released as v0.5.0
 
 Goal: one thin slice of every pillar, working together: baselines, runtime
 faults, files, process activity, Jev as the decision model, the proactive
 agent, hardening and fleet. Every new feature is off, in monitor or in dry-run,
 and the v0.4 lab hosts must upgrade with no change in their decisions.
 Accepted by `make demo-mvp`; see [MVP plan](mvp-plan.md).
-Milestone brief (draft, not yet approved): [v0.5-mvp.md](milestones/v0.5-mvp.md).
+Milestone brief: [v0.5-mvp.md](milestones/v0.5-mvp.md).
 
-- **G4** (#131) LLM provider parity: `chat.openaicompat` (agent on a local
+Shipped in v0.5.0 (2026-11-19, see [CHANGELOG](../CHANGELOG.md)): every
+phase below, verified on the local VM lab (Step 4, PR #253) and by
+`make demo-mvp` on two VMs with live Anthropic and Jev. Not yet run on
+RareCloud hosts.
+
+- ✅ **G4** (#131, PR #198) LLM provider parity: `chat.openaicompat` (agent on a local
   model), one token ledger for analyst, chat, agent and scorer, a chat tool
   registry. Before A1 and J1.
-- **G6** Pack-section registry, split on 2026-11-19: **G6a** (#134, v0.5)
+- ✅ **G6** Pack-section registry, split on 2026-11-19: **G6a** (#134, PR #223)
   packs, fixtures, backtest and coverage for any section, which I7's YARA
-  packs use; **G6b** (#195, v0.5, after G6a) drafts for any section and a `Condition`
+  packs use; **G6b** (#195, PR #242, after G6a) drafts for any section and a `Condition`
   interface, which H6 uses. E3's `attribution:`, E4b's `shape:`, I9's osquery
   and K4's `exec:` sections come later.
   [Extensibility map](extensibility-map.md#g6-pack-section-registry).
-- **P1** (#5) `detector.baseline`: per-minute series per key, per account and
+- ✅ **P1** (#5, PR #204) `detector.baseline`: per-minute series per key, per account and
   host-wide; per-account profile (usual sources, hours). Prediction behind a
   `Forecaster` interface, with the pure-Go EWMA + MAD forecaster. Target:
   low-and-slow distributed spraying. The foundation-model sidecar is P1b
   (#177, v0.8).
-- **R7** (#20) Container logs through the Docker journald
+- ✅ **R7** (#20, PR #241) Container logs through the Docker journald
   driver; container name on events and incidents; parser chosen per container
   (an explicit `parser:` on the source, G1's journald `fields:` and generic
   parsers).
-- **E2** (#117) `service.fault` events: `parser.fault` for kernel
+- ✅ **E2** (#117, PR #213) `service.fault` events: `parser.fault` for kernel
   segfaults, systemd-coredump, unit core dumps, OOM kills, nginx and PHP-FPM
   worker crashes, PHP memory-limit errors and JVM fatal errors;
   `source.journald` gains raw field matches, kernel messages and per-record
   tags; an alert-only crash-loop rule and a health item.
-- **E1a** (#118) `auditor.runtime`, unprivileged: inventory of running
+- ✅ **E1a** (#118, PR #219) `auditor.runtime`, unprivileged: inventory of running
   runtimes (including JREs bundled with Jira, Keycloak, …), processes running
   since before their package was updated (start time against package install
   time) with the CVEs that update fixed; `internal/pkgdb` (file → package);
   `warden ctl runtimes`.
-- **I7** (#52) `warden scan`: YARA file scanning as a one-shot systemd job outside
+- ✅ **I7** (#52, PR #229; I7b #224, PR #250; I7c #247, PR #255) `warden scan`: YARA file scanning as a one-shot systemd job outside
   the daemon (no network, CPU / IO quotas, its own hardening; ADR 0006).
   Engines: pure-Go `yargo` (default, in the static binary) and an optional
   pinned YARA-X `yr` binary for modules. Webroots, upload dirs, tmp,
@@ -347,65 +352,65 @@ Milestone brief (draft, not yet approved): [v0.5-mvp.md](milestones/v0.5-mvp.md)
   MIT/DRL rules with attribution in findings; larger sets fetched at runtime.
   New YARA packs start in monitor and are checked against a clean scan
   first. No quarantine or delete.
-- **I8** (#53) Files × traffic correlation: `file.yara` events in the same store as
+- ✅ **I8** (#53, PR #240; I8b #236, PR #243; I8c #237, PR #246) Files × traffic correlation: `file.yara` events in the same store as
   web events (requests to a flagged path → block the requester; upload
   followed by a flagged file → critical). `source.fswatch` (inotify) triggers
   single-path scans in the scan unit. The chat agent may draft YARA rules for
   review, not promote them.
-- **E5** (#125) `parser.auditd`: `execve` by web and app service users
+- ✅ **E5** (#125, PR #245) `parser.auditd`: `execve` by web and app service users
   as `proc.exec` events (a documented audit rule set; warden does not install
   it). Shipped rules for a service user starting a shell, a downloader or
   anything in `/tmp`. The tie-in to the source that faulted the service comes
   with E3 (#122, v0.7). The bridge until the eBPF sensor (K3, v0.9).
-- **J1** (#104) `scorer.jev` in shadow mode: a new `module.Scorer` kind
+- ✅ **J1** (#104, PR #207) `scorer.jev` in shadow mode: a new `module.Scorer` kind
   answers five typed questions about the incident's evidence (no IP, no raw
   lines); answers go to the decision log and the web UI and change nothing.
   [Jev plan](jev-plan.md). P0c and P0d are its J0; P2a measures it (J2).
-- **P2a** (#6) `warden eval` (J2): replays testdata and the v0.4
+- ✅ **P2a** (#6, PR #221) `warden eval` (J2): replays testdata and the v0.4
   labels through `scorer.jev` and the LLM analyst's verdict, and the Go
   forecaster over spray and busy-period series. Reports accuracy,
   false-positive rate, calibration, latency and cost, and writes the
   thresholds file J3 reads. The model and forecaster bake-off is P2b (#178,
   v0.8).
-- **J3** (#107) Cascade: the LLM runs only when Jev is uncertain or
+- ✅ **J3** (#107, PR #226) Cascade: the LLM runs only when Jev is uncertain or
   disagrees with the rules; `urgency` can bring a notification forward.
   [Jev plan](jev-plan.md).
-- **A1a** (#105) Agent core: `internal/agent` jobs on the
+- ✅ **A1a** (#105, PR #205) Agent core: `internal/agent` jobs on the
   `internal/chat` tool loop, run log and inbox store, the analyst moved over
   as the Investigate job, the `proactive` level, pause, `warden ctl agent`.
   [Agent plan](agent-plan.md), [ADR 0010](adr/0010-proactive-agent.md)
   (accepted 2026-11-19).
-- **A1b** (#202) The daily Briefing job in place of the digest, the Inbox
+- ✅ **A1b** (#202, PR #206) The daily Briefing job in place of the digest, the Inbox
   and Agent activity pages in the dashboard, and `warden init` asking for a
   provider. [Agent plan](agent-plan.md).
-- **A2a** (#106) Agent tools computed in code (`timeline`,
+- ✅ **A2a** (#106, PR #218) Agent tools computed in code (`timeline`,
   `related_keys`, `evidence`, `rule_stats`, `retro_hunt`, `simulate_rule`,
   `scores` behind J1), with a test that no tool can reduce protection.
-- **A2b** (#214) Bounded follow-ups, read-only audit runs, notes, `raise`,
+- ✅ **A2b** (#214, PR #222) Bounded follow-ups, read-only audit runs, notes, `raise`,
   watches with TTL; the Compromise follow-up job. Per-IP lookup tools (`ip_info`) come with G3
   (#130, v0.6).
-- **A4** (#110) Agent jobs: posture × traffic (audit and YARA findings
+- ✅ **A4** (#110, PR #235) Agent jobs: posture × traffic (audit and YARA findings
   linked to live probing), intel retro-hunt on KEV and feed updates, health
   triage. osquery findings come with I9 (#54, v0.6).
-- **A3a** (#109) False-positive review: when the operator rejects or unbans,
+- ✅ **A3a** (#109, PR #227) False-positive review: when the operator rejects or unbans,
   a narrower rule draft with its simulation, never an allowlist. The weekly
   detection-engineering job is A3b (#179, v0.8).
-- **F1** (#199) The sshd and sysctl auditors attach a typed fix to their
+- ✅ **F1** (#199, PR #230) The sshd and sysctl auditors attach a typed fix to their
   findings, and `warden harden plan` shows the diff of the two files warden
   would write, which fixes are risky, and which another file overrides.
   [Harden plan](harden-plan.md).
-- **F2** (#200) `sudo warden harden apply` with a backup, `sshd -t`, a read
+- ✅ **F2** (#200, PR #234) `sudo warden harden apply` with a backup, `sshd -t`, a read
   back and a rollback window that undoes sshd changes unless confirmed from a
   new SSH session; `rollback` and `status`. Never automatic
   ([ADR 0012](adr/0012-operator-applied-hardening.md)). Closes #60. Other
   auditors and CIS profiles are #176 (v0.6). [Harden plan](harden-plan.md).
-- **W1** (#208) `warden hub serve` for one customer's hosts: per-host keys,
+- ✅ **W1** (#208, PR #228) `warden hub serve` for one customer's hosts: per-host keys,
   incidents and actions pushed by the existing `exporter.http`, a fleet API.
   [Hub plan](hub-plan.md), [ADR 0013](adr/0013-thin-hub.md).
-- **W2** (#209) A ban an operator approves on one host arrives on the others
+- ✅ **W2** (#209, PR #233) A ban an operator approves on one host arrives on the others
   as an `ask` proposal through their own policy and never_touch; an unban
   withdraws it. [Hub plan](hub-plan.md).
-- **W3** (#210) The hub's read-only Fleet view. Closes #61.
+- ✅ **W3** (#210, PR #249) The hub's read-only Fleet view. Closes #61.
   [Hub plan](hub-plan.md).
 
 ### v0.6 Coverage and posture

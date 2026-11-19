@@ -2,6 +2,54 @@
 
 ## Unreleased
 
+## v0.5.0 — 2026-11-19
+
+"MVP": one thin slice of every pillar, working together on one host and
+across a few. warden learns each host's normal rate (`detector.baseline`),
+reads service crashes (`parser.fault`), audits running services against
+their packages (`auditor.runtime`), scans files with YARA (`warden scan`,
+yargo or the pinned YARA-X `yr`, with curated packs) and ties a flagged
+file to the request that uploaded it (`detector.filetraffic`), sees what a
+service user executes (`parser.auditd`) and reads container logs. A
+webshell upload, the shell it starts and the crashes that follow land in
+one incident. Jev scores incidents as a second decision model (in shadow,
+or as a cascade in front of the LLM), and `warden eval` measures both
+against labelled incidents. The proactive agent investigates incidents,
+writes the briefing, follows up a compromise, hunts back through stored
+incidents for newly exploited CVEs and reviews rules you reject, all as
+items in an Inbox and all `ask`. `warden harden plan` and `sudo warden
+harden apply` fix sshd and sysctl findings with a self-rollback window,
+and `warden hub serve` gives one view of several hosts and shares
+operator-approved bans between them as `ask`. Every new feature is off, in
+monitor, in shadow or in dry-run, and a host upgraded from v0.4.0 makes
+the same decisions as before. Shown end to end by `make demo-mvp` (14
+steps on two local VMs, live Anthropic and Jev), not yet on RareCloud
+hosts.
+
+### Upgrading from v0.4.0
+- No new store migrations: v0.4.0 already shipped 0012 to 0015 with the
+  early v0.5 work, so the schema stays at 15.
+- Units: `warden-runtime.service` + `.timer` (`auditor.runtime`),
+  `warden-scan.service` + `.timer` and `warden-hub.service` came with
+  v0.4.0. New in v0.5.0: `warden-scan-queue.service` + `.timer` (scans
+  files `source.fswatch` queued; idle unless that source is configured).
+  The packages install the units and enable none of them. A manual install
+  copies them as docs/install.md says.
+- `warden.service` gains `InaccessiblePaths=` for Docker's and
+  containerd's paths. Run `systemctl daemon-reload` after a manual install.
+- No new binary: the hub is `warden hub serve` of the same binary, run by
+  `warden-hub.service` as its own `warden-hub` user (created by the
+  package; `useradd` it for a manual install).
+- New opt-in config, all off unless set: `scan.yr` (`path`, `sha256`; also
+  needs a `MemoryDenyWriteExecute=no` drop-in on `warden-scan.service`),
+  `scan.clean_roots`, `source.fswatch`, `detector.filetraffic` (monitor
+  when enabled), `source.journald` `containers:`, and `dashboards:` in
+  `hub.yaml`. The new vendored YARA packs (`sigbase-webshells`, `rl-linux`,
+  `bartblaze-webshells`) load in monitor and need `engine: yr`.
+- Your config is not changed. The agent written as `proactive` by v0.4.0's
+  `warden init` stays idle until `ANTHROPIC_API_KEY` is set.
+- Evidence sent to the analyst is version 5 (`linked`).
+
 ### Fixed
 - **Release assets.** The release ships `cloud-init.yaml` and
   `warden-bootstrap.sh` from the RareCloud kit, as meant. v0.4.0 also
