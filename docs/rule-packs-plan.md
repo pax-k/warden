@@ -6,7 +6,7 @@ in-container runtime firewall: what fits a host daemon that reads logs, and
 what does not.
 
 **Progress:** R0–R5 shipped in v0.2.0 (#25, #28–#31, #33); see the
-[roadmap](roadmap.md) for what each delivered. R6 shipped in v0.4.0 (#19, PR #191). R7 is on `main` for v0.5 (#20, PR #241). R8–R10 are open (#21–#23). Pack tests,
+[roadmap](roadmap.md) for what each delivered. R6 shipped in v0.4.0 (#19, PR #191). R7 shipped in v0.5.0 (#20, PR #241). R8–R10 are open (#21–#23). Pack tests,
 which complement the backtest, shipped as I2 in the [integrations plan](integrations-plan.md) (#39).
 
 ## Principle

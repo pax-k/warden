@@ -90,6 +90,12 @@ later. J2 measures Jev against them in v0.5.
 
 ## v0.5 MVP
 
+**Progress:** released as v0.5.0 on 2026-11-19: every phase below, verified
+on the local VM lab (Step 4, PR #253; re-verified on the release merge) and
+by `make demo-mvp` on two VMs with live Anthropic and Jev. RareCloud hosts
+wait for access (D11). Most v0.5 phases were already in the v0.4.0 tag,
+off, idle or in shadow; v0.5.0 is the release that verifies them together.
+
 | Pillar | Phase | Issue | Scope in v0.5 | Left for later |
 |---|---|---|---|---|
 | Groundwork | G4 | #131 | `chat.openaicompat`, one token ledger, the chat tool registry | |
