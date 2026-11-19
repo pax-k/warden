@@ -1,0 +1,19 @@
+# Profile "traefik": Traefik's JSON access log (accessLog.format: json),
+# read from sources tagged traefik. The User-Agent is in the log only when
+# accessLog.fields.headers.names.User-Agent is keep.
+parsers:
+  - name: traefik
+    module: parser.json
+    config:
+      tags: [traefik]
+      kind: http.req
+      src_ip: ClientHost
+      time: StartUTC
+      fields:
+        method: RequestMethod
+        uri: RequestPath
+        proto: RequestProtocol
+        status: DownstreamStatus
+        bytes: DownstreamContentSize
+        ua: request_User-Agent
+        host: RequestHost

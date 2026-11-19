@@ -1,0 +1,7 @@
+# Profile "ssh": OpenSSH logins. warden init writes the source (auth.log,
+# secure or the journal) into warden.yaml, since where sshd logs differs by
+# distribution.
+parsers:
+  - module: parser.sshd
+auditors:
+  - module: auditor.sshd
