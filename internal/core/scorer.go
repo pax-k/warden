@@ -129,8 +129,14 @@ func (r *scorerRunner) handle(ctx context.Context, id string) {
 	cached, hit := r.cache[st.Hash()]
 	r.mu.Unlock()
 	if hit {
+		// A row for the incident's judgement, with no latency or tokens:
+		// no call was made.
 		e.Metrics.Inc("warden_scorer_cache_hits_total")
 		cached.Time = e.clock.Now()
+		r.logDecision(ctx, store.DecisionRecord{ID: model.NewID(e.clock.Now()), IncidentID: inc.ID, Time: e.clock.Now(), By: cached.By,
+			Model: cached.Model, ModelVersion: cached.ModelVersion, EvidenceHash: ev.Hash, StateHash: st.Hash(), QuestionsVersion: cached.QuestionsVersion,
+			Verdict: cached.Verdict, Confidence: cached.Confidence, Answers: cached.Answers, ActionIDs: []string{}})
+		cached.TokensIn, cached.TokensOut = 0, 0
 		r.attach(ctx, inc, &cached)
 		return
 	}
@@ -268,4 +274,24 @@ func (e *Engine) hostFacts() evidence.HostFacts {
 	slices.Sort(hf.Services)
 	hf.BehindCDN = len(e.cfg.TrustedProxies) > 0
 	return hf
+}
+
+// ScoreNow scores one incident now, on the caller's goroutine, as the
+// scorer runner would (warden eval judges each incident once its replay is
+// complete). It reports false when no scorer runs.
+func (e *Engine) ScoreNow(ctx context.Context, id string) bool {
+	if e.scorer == nil {
+		return false
+	}
+	e.scorer.handle(ctx, id)
+	return true
+}
+
+// AssessNow does the same with the analyst.
+func (e *Engine) AssessNow(ctx context.Context, id string) bool {
+	if e.analyst == nil {
+		return false
+	}
+	e.analyst.handle(ctx, id)
+	return true
 }

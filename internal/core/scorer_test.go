@@ -120,6 +120,9 @@ func TestScorerShadow(t *testing.T) {
 	if o, _ := st.GetIncident(ctx, other.ID); o.Scores == nil {
 		t.Fatal("a cache hit left no scores on the incident")
 	}
+	if ds, _ := st.FindDecisions(ctx, store.DecisionFilter{IncidentID: other.ID}); len(ds) != 1 || ds[0].TokensIn != 0 || ds[0].Verdict != "malicious" {
+		t.Fatalf("a cache hit's decision row: %+v", ds)
+	}
 	if h := healthOf(e, "scorer"); h.Status != HealthOK {
 		t.Fatalf("health %+v", h)
 	}

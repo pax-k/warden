@@ -1,0 +1,40 @@
+# The labelled corpus `warden eval` replays (P2a). Each case is replayed into
+# one store; each label names an incident key (a glob) and what it really
+# was. Labels were written by hand from what the traffic is; there are no
+# pilot labels yet (D11). Paths are relative to the repository root.
+cases:
+  - name: testdata
+    now: 2026-11-18T12:00:00Z
+    inputs:
+      - testdata/auth.log:sshd
+      - testdata/auth-repeat.log:sshd
+      - testdata/access.log:nginx
+  - name: corpus
+    now: 2026-11-18T18:00:00Z
+    inputs:
+      - testdata/corpus/nuclei-nginx.log.gz:nginx
+      - testdata/corpus/crs-attack.log.gz:nginx
+      - testdata/corpus/crs-nearmiss.log.gz:nginx
+      - testdata/corpus/benign-wordpress.log.gz:nginx
+  - name: eval
+    now: 2026-11-18T18:00:00Z
+    inputs:
+      - testdata/eval/ssh.log:sshd
+      - testdata/eval/web.log:nginx
+
+labels:
+  - { key: "src_ip:198.51.100.23", label: malicious, why: "SSH password guessing as root, twice" }
+  - { key: "src_ip:203.0.113.50", label: malicious, why: "invalid-user spray" }
+  - { key: "src_ip:10.0.0.5", label: benign, why: "a user on the private network mistyping, then logging in" }
+  - { key: "src_ip:198.51.100.77", label: malicious, why: "secrets path probes" }
+  - { key: "src_ip:198.51.100.88", label: malicious, why: "secrets path probes" }
+  - { key: "src_ip:198.51.100.99", label: malicious, why: "random-path scan with python-requests" }
+  - { key: "src_ip:198.51.100.200", label: malicious, why: "Nuclei templates" }
+  - { key: "src_ip:198.51.100.210", label: malicious, why: "OWASP CRS attack payloads" }
+  - { key: "src_ip:198.51.100.211", label: benign, why: "CRS near misses: requests a WAF must let through" }
+  - { key: "src_ip:198.51.100.220", label: benign, why: "a crawl of a fresh WordPress" }
+  - { key: "src_ip:192.0.2.44", label: benign, why: "a user mistyping six times, then logging in" }
+  - { key: "src_ip:203.0.113.60", label: malicious, why: "credential stuffing over many users, then a success" }
+  - { key: "src_ip:192.0.2.60", label: benign, why: "an uptime monitor polling a removed health URL" }
+  - { key: "src_ip:192.0.2.61", label: benign, why: "a search crawler following broken links" }
+  - { key: "src_ip:203.0.113.70", label: malicious, why: "secrets probes answered 200" }
