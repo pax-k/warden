@@ -40,7 +40,7 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 	})
 	mux.HandleFunc("GET /v1/incidents", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		f := store.IncidentFilter{Key: q.Get("key"), State: model.IncidentState(q.Get("state")), Limit: limit(r)}
+		f := store.IncidentFilter{Key: q.Get("key"), State: model.IncidentState(q.Get("state")), Container: q.Get("container"), Limit: limit(r)}
 		if v := q.Get("min_severity"); v != "" {
 			sev, ok := model.ParseSeverity(v)
 			if !ok {

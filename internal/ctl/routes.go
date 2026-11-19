@@ -93,7 +93,7 @@ func parseDuration(s string) (time.Duration, error) {
 func eventQuery(r *http.Request, now time.Time, defSince time.Duration) (module.EventQuery, error) {
 	p := r.URL.Query()
 	q := module.EventQuery{SrcIP: p.Get("src_ip"), User: p.Get("user"), Kind: p.Get("kind"), Source: p.Get("source"),
-		Text: p.Get("q"), Cursor: p.Get("cursor")}
+		Text: p.Get("q"), Cursor: p.Get("cursor"), Container: p.Get("container")}
 	if q.SrcIP != "" {
 		a, err := netip.ParseAddr(q.SrcIP)
 		if err != nil {

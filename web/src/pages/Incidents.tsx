@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { Input } from "@/components/ui/input";
 import { api } from "../api/client";
 import { useActions, useDecisionLog, useIncident, useIncidents, useLabels } from "../api/queries";
 import { type Event, type Incident, SEVERITIES, type Severity } from "../api/types";
@@ -16,6 +17,7 @@ import {
   ErrorNote,
   Field,
   IpChip,
+  inputClass,
   LabelBadges,
   PageHeader,
   Panel,
@@ -32,6 +34,7 @@ import { latestLabel, rowFor } from "../lib/labels";
 export interface IncidentSearch {
   state?: string;
   min_severity?: Severity;
+  container?: string;
 }
 
 const col = columnHelper<Incident>();
@@ -49,6 +52,12 @@ const incidentColumns = [
       const ip = ipFromKey(c.getValue());
       return ip ? <IpChip addr={ip} /> : <span className="mono">{c.getValue()}</span>;
     },
+  }),
+  col.accessor((inc) => (inc.containers ?? []).join(", "), {
+    id: "containers",
+    header: "Container",
+    enableSorting: false,
+    meta: { className: "mono max-w-[12rem] truncate text-[12px]" },
   }),
   col.accessor(ruleSummary, {
     id: "rules",
@@ -88,7 +97,14 @@ const NO_INCIDENTS: Incident[] = [];
 
 export function Incidents({ search }: { search: IncidentSearch }) {
   const navigate = useNavigate();
-  const q = useIncidents({ state: search.state, min_severity: search.min_severity, limit: 200 });
+  const q = useIncidents({
+    state: search.state,
+    min_severity: search.min_severity,
+    container: search.container,
+    limit: 200,
+  });
+  const [container, setContainer] = useState(search.container ?? "");
+  useEffect(() => setContainer(search.container ?? ""), [search.container]);
   const list = q.data ?? NO_INCIDENTS;
   const setSearch = (patch: IncidentSearch) =>
     navigate({ to: "/incidents", search: { ...search, ...patch }, replace: true });
@@ -123,6 +139,22 @@ export function Incidents({ search }: { search: IncidentSearch }) {
             ...SEVERITIES.slice(1).map((x) => ({ value: x, label: `${x} and above` })),
           ]}
         />
+        <form
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setSearch({ container: container.trim() || undefined });
+          }}
+        >
+          <Input
+            aria-label="Container"
+            placeholder="Container"
+            className={`${inputClass} mono w-32`}
+            value={container}
+            onChange={(e) => setContainer(e.target.value)}
+            onBlur={() => setSearch({ container: container.trim() || undefined })}
+          />
+        </form>
       </PageHeader>
       <Panel>
         {q.error ? (

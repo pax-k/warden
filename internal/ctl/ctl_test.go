@@ -201,6 +201,15 @@ func TestAPI(t *testing.T) {
 		if strings.TrimSpace(string(raw)) != "[]" {
 			t.Fatalf("empty incidents list = %s, want []", raw)
 		}
+		// The replay has no container logs: a container filter finds nothing
+		// (R7), and the parameter is accepted.
+		var incs []model.Incident
+		if code := get(t, srv, "/v1/incidents?container=shop-web", &incs); code != 200 || len(incs) != 0 {
+			t.Fatalf("incidents by container: %d %d", code, len(incs))
+		}
+		if code := get(t, srv, "/v1/events?container=shop-web", &evs); code != 200 || len(evs.Events) != 0 {
+			t.Fatalf("events by container: %d %d", code, len(evs.Events))
+		}
 	})
 }
 
