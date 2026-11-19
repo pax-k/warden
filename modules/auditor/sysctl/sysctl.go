@@ -25,6 +25,13 @@ type Check struct {
 	Why      string
 }
 
+// risky marks settings whose fix needs care (harden plan, F1): they are
+// applied only when named.
+var risky = map[string]string{
+	"kernel.unprivileged_bpf_disabled": "1 cannot be undone until a reboot",
+	"net.ipv4.conf.all.rp_filter":      "breaks some multi-homed, Docker and Kubernetes hosts",
+}
+
 // Checks are conservative defaults suitable for a typical server.
 var Checks = []Check{
 	{"net.ipv4.tcp_syncookies", []string{"1"}, model.SevMedium, "SYN flood protection"},
@@ -75,6 +82,7 @@ func (a *Auditor) Audit(context.Context) ([]model.Finding, error) {
 			CheckID: c.Key, Severity: c.Severity,
 			Title:       c.Key + " = " + v + " (" + c.Why + ")",
 			Remediation: "sysctl -w " + c.Key + "=" + c.Want[0] + " and persist it in /etc/sysctl.d/",
+			Fix:         &model.Fix{Kind: model.FixSysctl, Key: c.Key, Value: c.Want[0], Risk: risky[c.Key]},
 		})
 	}
 	return fs, nil

@@ -77,11 +77,13 @@ Checked on origin/main 84c499b, 2026-11-19.
     whether it can take effect, and why not.
   - An sshd fix takes effect only if no file read earlier sets the key
     (another drop-in sorting before `10-warden.conf`, or the main file before
-    its `Include`) and no `Match` block sets it. The planner checks this. Run
-    as root, it reads the effective config with `sshd -T` and every
-    included file, including cloud-init's `50-cloud-init.conf`, which is
-    often mode 0600. Without root it says the result is partial and lists
-    the files it couldn't read.
+    its `Include`) and no `Match` block sets it. The planner checks this by
+    walking sshd's read order itself, with the warden drop-in inserted where
+    an `Include` glob would pick it up (`sshd -T` shows the result but not
+    which file set it). Run as root, it reads every included file, including
+    cloud-init's `50-cloud-init.conf`, which is often mode 0600. Without
+    root it says the result is partial and lists the files it couldn't
+    read.
   - A sysctl fix is checked against `/etc/sysctl.conf` and every
     `/etc/sysctl.d` file that sorts after the warden file. `sysctl --system`
     applies `/etc/sysctl.conf` last, so a value set there is reported as an
@@ -92,7 +94,8 @@ Checked on origin/main 84c499b, 2026-11-19.
     hardcoded" item in the extensibility map).
 - `warden harden plan [--json] [-o FILE]` loads the config and runs the two
   auditors in process, with no daemon needed. It prints one unified diff per
-  file, then the skipped, overridden and risky entries. `-o` saves the plan
+  file (what a plain apply writes, so risky fixes are not in it), then every
+  entry with its status. `-o` saves the plan
   with a SHA-256 of every file it read, for F2's `apply FILE`. It writes
   nothing else.
 - No config keys.

@@ -1,0 +1,3 @@
+Include sshd_config.d/*.conf
+PasswordAuthentication yes
+X11Forwarding yes
