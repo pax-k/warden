@@ -25,6 +25,10 @@ import (
 // for rules that need what yargo lacks (modules such as math, hash and elf,
 // and most of YARA's syntax). The job runs both; the daemon runs neither
 // for a yr pack and reads its rules' names and meta with yrRules.
+//
+// engine matches the bytes Run read. yr reads files itself, so it matches
+// in batches instead (yrEngine.matchFiles), and Run checks afterwards that
+// each file is still the one it hashed.
 type engine interface {
 	match(buf []byte, timeout time.Duration) ([]string, error)
 }
@@ -33,21 +37,6 @@ type yargoEngine []Pack
 
 func (e yargoEngine) match(buf []byte, timeout time.Duration) ([]string, error) {
 	return Match(e, buf, timeout)
-}
-
-type engines []engine
-
-func (es engines) match(buf []byte, timeout time.Duration) ([]string, error) {
-	var ids []string
-	var errs []error
-	for _, e := range es {
-		got, err := e.match(buf, timeout)
-		ids = append(ids, got...)
-		if err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return ids, errors.Join(errs...)
 }
 
 // YR is the yr binary a run may use: its path and the sha256 it must have.
@@ -65,6 +54,7 @@ const (
 	maxYRBinary = 256 << 20
 	maxYROutput = 1 << 20
 	yrCompileTO = 2 * time.Minute
+	yrBatch     = 500 // files per run of yr scan
 )
 
 // CheckYR reads a yr section's rules: the names and meta of the rules yr
@@ -127,9 +117,9 @@ func CheckYR(src, author, license string) ([]Rule, error) {
 // yrEngine runs the yr packs of one run, compiled together with one
 // namespace per pack.
 type yrEngine struct {
-	bin, rules, input, dir string
-	packs                  map[string]string // namespace -> pack id
-	cleanup                bool
+	bin, rules, list, dir string
+	packs                 map[string]string // namespace -> pack id
+	cleanup               bool
 }
 
 // newYR checks the binary and compiles the packs. A pack that yr cannot
@@ -157,7 +147,7 @@ func newYR(ctx context.Context, cfg YR, packs []Pack) (e *yrEngine, notRun map[s
 		e.close()
 		return nil, nil, err
 	}
-	e.bin, e.rules, e.input = filepath.Join(e.dir, "yr"), filepath.Join(e.dir, "rules.yarc"), filepath.Join(e.dir, "input")
+	e.bin, e.rules, e.list = filepath.Join(e.dir, "yr"), filepath.Join(e.dir, "rules.yarc"), filepath.Join(e.dir, "files")
 	if err := writePrivate(e.bin, b, 0o700); err != nil {
 		return fail(err)
 	}
@@ -217,25 +207,30 @@ func writePrivate(path string, b []byte, mode os.FileMode) error {
 	return f.Close()
 }
 
-// run runs the checked copy of yr with no environment, in its work dir.
-// yr prints errors on stderr and may still exit 0, so any "error" line
-// there fails the call.
-func (e *yrEngine) run(ctx context.Context, timeout time.Duration, args ...string) ([]byte, error) {
+// exec runs the checked copy of yr with no environment, in its work dir.
+func (e *yrEngine) exec(ctx context.Context, timeout time.Duration, args ...string) (stdout, stderr []byte, err error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, e.bin, args...)
 	cmd.Dir, cmd.Env = e.dir, []string{}
 	var out, errb capped
-	out.max, errb.max = maxYROutput, 4096
+	out.max, errb.max = maxYROutput, 64<<10
 	cmd.Stdout, cmd.Stderr = &out, &errb
-	err := cmd.Run()
-	if err == nil && bytes.Contains(errb.Bytes(), []byte("error")) {
+	err = cmd.Run()
+	return out.Bytes(), errb.Bytes(), err
+}
+
+// run is exec for compiling: yr prints errors on stderr and may still exit
+// 0, so any "error" line there fails the call. It returns stderr on error.
+func (e *yrEngine) run(ctx context.Context, timeout time.Duration, args ...string) ([]byte, error) {
+	out, errb, err := e.exec(ctx, timeout, args...)
+	if err == nil && bytes.Contains(errb, []byte("error")) {
 		err = errors.New("yr reported an error")
 	}
 	if err != nil {
-		return errb.Bytes(), err
+		return errb, err
 	}
-	return out.Bytes(), nil
+	return out, nil
 }
 
 // capped keeps the first max bytes written to it.
@@ -264,38 +259,80 @@ func yrError(stderr []byte, err error) string {
 	return err.Error()
 }
 
-// match writes the bytes Run read and hashed to the work dir and has yr
-// scan that copy, so yr sees what was hashed and never follows a link.
-func (e *yrEngine) match(buf []byte, timeout time.Duration) ([]string, error) {
-	if err := writePrivate(e.input, buf, 0o600); err != nil {
-		return nil, err
+// matchFiles has yr scan files Run has read, hashed and matched with
+// yargo, listed with --scan-list: one run of yr loads the rules once for
+// the whole batch. It returns the rule ids per path, and the paths yr
+// could not scan (all of them when yr itself failed). Run checks after it
+// that each file is still the one it hashed.
+func (e *yrEngine) matchFiles(ctx context.Context, paths []string, timeout time.Duration) (ids map[string][]string, failed map[string]bool) {
+	ids, failed = map[string][]string{}, map[string]bool{}
+	var list strings.Builder
+	for _, p := range paths {
+		if strings.ContainsAny(p, "\n\r") {
+			failed[p] = true // one path per line
+			continue
+		}
+		list.WriteString(p + "\n")
+	}
+	failAll := func() (map[string][]string, map[string]bool) {
+		for _, p := range paths {
+			failed[p] = true
+		}
+		return map[string][]string{}, failed
+	}
+	if err := writePrivate(e.list, []byte(list.String()), 0o600); err != nil {
+		return failAll()
 	}
 	secs := max(1, int((timeout+time.Second-1)/time.Second))
-	out, err := e.run(context.Background(), timeout+5*time.Second,
-		"scan", "-C", "-e", "-w", "-o", "ndjson", "-a", strconv.Itoa(secs), e.rules, e.input)
+	out, stderr, err := e.exec(ctx, time.Duration(len(paths))*timeout+30*time.Second,
+		"scan", "-C", "-e", "-w", "--no-mmap", "-o", "ndjson", "-a", strconv.Itoa(secs), "--scan-list", e.rules, e.list)
 	if err != nil {
-		return nil, fmt.Errorf("yr scan: %s", yrError(out, err))
+		return failAll()
 	}
-	var ids []string
+	// yr names a file it could not scan on stderr and goes on; an error
+	// that names no file means the whole batch is in doubt.
+	for _, l := range strings.Split(string(stderr), "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(l), "error") {
+			continue
+		}
+		named := false
+		for _, quoted := range []bool{true, false} { // yr quotes paths in backticks
+			for _, p := range paths {
+				if quoted && strings.Contains(l, "`"+p+"`") || !quoted && strings.Contains(l, p) {
+					failed[p], named = true, true
+				}
+			}
+			if named {
+				break
+			}
+		}
+		if !named {
+			return failAll()
+		}
+	}
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	sc.Buffer(make([]byte, 0, 64<<10), maxYROutput)
 	for sc.Scan() {
 		var line struct {
+			Path  string `json:"path"`
 			Rules []struct {
 				Identifier string `json:"identifier"`
 				Namespace  string `json:"namespace"`
 			} `json:"rules"`
 		}
 		if err := json.Unmarshal(sc.Bytes(), &line); err != nil {
-			return nil, fmt.Errorf("yr scan output: %w", err)
+			return failAll()
 		}
 		for _, r := range line.Rules {
 			if id, ok := e.packs[r.Namespace]; ok {
-				ids = append(ids, RuleID(id, r.Identifier))
+				ids[line.Path] = append(ids[line.Path], RuleID(id, r.Identifier))
 			}
 		}
 	}
-	return ids, nil
+	if sc.Err() != nil {
+		return failAll()
+	}
+	return ids, failed
 }
 
 func (e *yrEngine) close() {
@@ -306,7 +343,7 @@ func (e *yrEngine) close() {
 		_ = os.RemoveAll(e.dir)
 		return
 	}
-	for _, f := range []string{e.bin, e.rules, e.input, filepath.Join(e.dir, "check.yarc")} {
+	for _, f := range []string{e.bin, e.rules, e.list, filepath.Join(e.dir, "check.yarc")} {
 		_ = os.Remove(f)
 	}
 	if m, _ := filepath.Glob(filepath.Join(e.dir, "p*.yar")); m != nil {
@@ -320,34 +357,32 @@ func (e *yrEngine) close() {
 // notRun with the reason, never dropped silently; the rules key covers
 // only the packs that run (and yr's hash), so a pack that runs again
 // later rescans every file.
-func prepare(ctx context.Context, o Options, packs []Pack) (eng engines, notRun map[string]string, key string, done func()) {
-	var yargo, yr, ran []Pack
+func prepare(ctx context.Context, o Options, packs []Pack) (eng engine, yr *yrEngine, notRun map[string]string, key string, done func()) {
+	var yargo, yrPacks, ran []Pack
 	for _, p := range packs {
 		if p.Engine == EngineYR {
-			yr = append(yr, p)
+			yrPacks = append(yrPacks, p)
 		} else {
 			yargo = append(yargo, p)
 		}
 	}
 	done = func() {}
-	if len(yargo) > 0 {
-		eng = append(eng, yargoEngine(yargo))
-	}
+	eng = yargoEngine(yargo)
 	ran = append(ran, yargo...)
 	extra := ""
-	if len(yr) > 0 {
+	if len(yrPacks) > 0 {
 		var reason string
 		var e *yrEngine
 		bad := map[string]string{}
 		if o.YR == nil || o.YR.Path == "" {
 			reason = "engine yr: scan.yr is not set"
-		} else if ye, nr, err := newYR(ctx, *o.YR, yr); err != nil {
+		} else if ye, nr, err := newYR(ctx, *o.YR, yrPacks); err != nil {
 			reason = err.Error()
 		} else {
 			e, bad = ye, nr
 		}
 		notRun = map[string]string{}
-		for _, p := range yr {
+		for _, p := range yrPacks {
 			switch {
 			case reason != "":
 				notRun[p.ID] = reason
@@ -358,12 +393,11 @@ func prepare(ctx context.Context, o Options, packs []Pack) (eng engines, notRun 
 			}
 		}
 		if e != nil {
-			eng = append(eng, e)
-			done = e.close
+			yr, done = e, e.close
 			extra = strings.ToLower(o.YR.SHA256)
 		}
 	}
-	return eng, notRun, rulesKey(ran) + extra, done
+	return eng, yr, notRun, rulesKey(ran) + extra, done
 }
 
 // CompileYR compiles a yr section's source with the yr binary at bin, for

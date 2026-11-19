@@ -15,9 +15,6 @@ import (
 	"github.com/pax-k/warden/internal/scan"
 )
 
-// fakeYR stands in for the yr binary: compile fails on a source holding
-// BROKEN, and scan reports Evil_Rule in namespace p0 (the first yr pack)
-// for a file holding EVIL.
 const fakeYR = `#!/bin/sh
 case "$1" in
 compile)
@@ -26,11 +23,20 @@ compile)
   ;;
 scan)
   for a in "$@"; do last="$a"; done
-  grep -q EVIL "$last" && echo '{"path":"x","rules":[{"identifier":"Evil_Rule","namespace":"p0"},{"identifier":"Other","namespace":"p9"}]}'
+  while read -r p; do
+    case "$p" in *mutate*) echo changed >> "$p" ;; esac
+    case "$p" in *flaky*) echo "error: can not scan $p: timeout" >&2; continue ;; esac
+    grep -q EVIL "$p" && printf '{"path":"%s","rules":[{"identifier":"Evil_Rule","namespace":"p0"},{"identifier":"Other","namespace":"p9"}]}\n' "$p"
+  done < "$last"
   ;;
 esac
 exit 0
 `
+
+// fakeYR stands in for the yr binary (above): compile fails on a source
+// holding BROKEN; scan reads the --scan-list and reports Evil_Rule in
+// namespace p0 (the first yr pack) for each file holding EVIL, changes a
+// file named *mutate* under its feet, and fails on *flaky*.
 
 func yrPacks(t *testing.T, extra ...string) []scan.Pack {
 	t.Helper()
@@ -138,6 +144,17 @@ func TestYREngine(t *testing.T) {
 	// Same rules, same binary: from the cache.
 	if rep, _ = scan.Run(ctx, opts, ps); rep.Cached != 2 || len(rep.Hits) != 2 {
 		t.Fatalf("cached: %+v", rep)
+	}
+	// A file that changes after it was read loses yr's hits and is read
+	// again next run; a file yr names in an error is not scanned by it.
+	write(t, root, "c/mutate-evil.php", "EVIL")
+	write(t, root, "d/flaky-evil.php", "EVIL")
+	rep, _ = scan.Run(ctx, opts, ps)
+	if rep.Scanned != 2 || rep.Errors != 2 || len(rep.Hits) != 2 {
+		t.Fatalf("changed and failed files: %+v", rep)
+	}
+	if rep, _ = scan.Run(ctx, opts, ps); rep.Scanned != 2 || rep.Cached != 2 {
+		t.Fatalf("they are read again: %+v", rep)
 	}
 }
 

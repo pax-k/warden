@@ -226,7 +226,7 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 	}
 	rep := Report{Started: clk.Now(), Roots: o.Roots, Hits: []Hit{}}
 	deadline := rep.Started.Add(o.Budget)
-	eng, notRun, key, done := prepare(ctx, o, packs)
+	eng, yr, notRun, key, done := prepare(ctx, o, packs)
 	defer done()
 	rep.NotRun = notRun
 	old, prevRun := loadCache(o.CachePath, key)
@@ -267,6 +267,31 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 		for _, id := range ids {
 			addHit(Hit{Rule: id, Path: path, SHA256: e.SHA256, Size: e.Size, MTime: e.MTime, New: isNew})
 		}
+	}
+	var pending []pendingFile
+	var finish func(pendingFile)
+	// flush has yr match the files read since the last flush. Before a
+	// hit counts, the file must still be the one that was read and hashed:
+	// otherwise yr's hits are dropped and the file is read again next run.
+	flush := func() {
+		if len(pending) == 0 {
+			return
+		}
+		paths := make([]string, len(pending))
+		for i, f := range pending {
+			paths[i] = f.path
+		}
+		got, failed := yr.matchFiles(ctx, paths, o.FileTimeout)
+		for _, f := range pending {
+			if failed[f.path] || !sameFile(f.path, f.e) {
+				rep.Errors++
+				f.e.Incomplete = true
+			} else {
+				f.ids = append(f.ids, got[f.path]...)
+			}
+			finish(f)
+		}
+		pending = pending[:0]
 	}
 	visit := func(path string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
@@ -316,9 +341,23 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 			rep.Errors++ // a timeout: read again next run
 			e.Incomplete = true
 		}
+		rep.Scanned++
+		f := pendingFile{path: path, e: e, ids: ids, prev: prev, had: had}
+		if yr == nil {
+			finish(f)
+			return nil
+		}
+		// yr reads the files itself, many per run of it.
+		pending = append(pending, f)
+		if len(pending) >= yrBatch {
+			flush()
+		}
+		return nil
+	}
+	finish = func(f pendingFile) {
+		path, e, ids, prev, had := f.path, f.e, f.ids, f.prev, f.had
 		e.Hits = ids
 		next.Files[path] = e
-		rep.Scanned++
 		// Same content, same rule: the daemon has seen this hit already.
 		// Same content, rule that did not match it last run: only the
 		// rules changed.
@@ -329,7 +368,6 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 			h.Unchanged = ran && !last.Incomplete && last.SHA256 == e.SHA256 && !slices.Contains(last.Hits, id)
 			addHit(h)
 		}
-		return nil
 	}
 	var walkErr error
 	if len(o.Files) > 0 {
@@ -351,6 +389,7 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 				break
 			}
 		}
+		flush()
 		rep.Paths = o.Files
 		o.Roots = nil
 	}
@@ -362,7 +401,9 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 		if !strings.HasSuffix(start, "/") {
 			start += "/"
 		}
-		if err := filepath.WalkDir(start, visit); err != nil {
+		err := filepath.WalkDir(start, visit)
+		flush()
+		if err != nil {
 			if errors.Is(err, errBudget) {
 				rep.Partial = true
 				// What the budget did not reach keeps its cache entry and
@@ -390,7 +431,9 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 			if !strings.HasSuffix(start, "/") {
 				start += "/"
 			}
-			if err := filepath.WalkDir(start, visit); err != nil {
+			err := filepath.WalkDir(start, visit)
+			flush()
+			if err != nil {
 				if errors.Is(err, errBudget) {
 					rep.Partial = true
 					// The clean files the budget did not reach keep their
@@ -422,6 +465,25 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 		return rep, fmt.Errorf("scan cache %s: %w", o.CachePath, err)
 	}
 	return rep, nil
+}
+
+// pendingFile is a file read and matched by yargo, waiting for yr.
+type pendingFile struct {
+	path string
+	e    cacheEntry
+	ids  []string
+	prev cacheEntry
+	had  bool
+}
+
+// sameFile reports whether path is still the regular file e describes.
+func sameFile(path string, e cacheEntry) bool {
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() != e.Size || !fi.ModTime().Equal(e.MTime) {
+		return false
+	}
+	ct, ino := changeID(fi)
+	return ct == e.CTime && ino == e.Inode
 }
 
 func sortHits(hs []Hit) {
