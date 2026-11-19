@@ -6,6 +6,13 @@ Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
 ### Added
+- **warden-hub (W1).** `warden hub serve` collects a customer's hosts'
+  incidents and actions from their `exporter.http` (one key per host; the
+  key decides the host; deduplicated, capped and rate limited) and serves
+  `GET /hub/v1/hosts`, `/incidents` and `/bans` with an operator token.
+  `warden hub key add|list|revoke`. Its own user and `warden-hub.service`,
+  not enabled by the package. Exported actions carry `approved_by` and
+  `approved_at`.
 - **Compromise follow-up.** A login right after repeated failures (a T1078
   rule) makes the agent watch the account, run the sshd audit and leave an
   urgent item with the steps to take, even if the model fails. Agent jobs

@@ -80,6 +80,8 @@ sudo dnf install ./warden_0.3.0_linux_amd64.rpm
 | `/etc/warden/warden.env` | secrets (API key, webhook URL, dashboard token), mode 0600 |
 | `/etc/warden/init.env` | settings the first-boot kit saved for clones (`WARDEN_NEVER_TOUCH`, ...) |
 | `/var/lib/warden/host-id` | this host's generated id, made on the daemon's first start |
+| `/usr/lib/systemd/system/warden-hub.service` | the hub (`warden hub serve`), not enabled by the package; its user `warden-hub` is created |
+| `/usr/share/doc/warden/hub.example.yaml` | the hub's config, to copy to `/etc/warden/hub.yaml` |
 | `/usr/lib/systemd/system/warden-firstboot.service` | enabled by `warden reset --for-image`: writes a config with `init --write` on a clone's first boot, then disables itself |
 | `/usr/share/doc/warden/warden.example.yaml` | every option, commented |
 
@@ -1002,6 +1004,51 @@ policy:
     - match: { kind: block_ip, by: "soar:soar-playbooks", max_ttl: 24h }
       decide: auto
 ```
+
+## warden-hub: one view of several hosts
+
+`warden hub serve` (the same binary) collects one customer's hosts'
+incidents and actions, pushed with the `exporter.http` they already have,
+and shows them through a small fleet API. It runs as its own unprivileged
+user (`warden-hub`), keeps its own `hub.db`, sends nothing off its host and
+has no privilege on the hosts ([ADR 0013](adr/0013-thin-hub.md)).
+
+On the hub machine:
+
+```bash
+sudo install -m 0644 /usr/share/doc/warden/hub.example.yaml /etc/warden/hub.yaml   # edit customer, listen, TLS
+echo "WARDEN_HUB_TOKEN=$(openssl rand -hex 24)" | sudo tee /etc/warden/hub.env >/dev/null; sudo chmod 600 /etc/warden/hub.env
+sudo systemctl enable --now warden-hub          # creates /var/lib/warden-hub
+sudo -u warden-hub warden hub key add web1     # prints the key once; repeat per host
+```
+
+It listens on `127.0.0.1:9480`; any other address needs `tls_cert` and
+`tls_key`, since host keys travel in headers. On each host, put the key in
+`/etc/warden/warden.env` as `WARDEN_HUB_KEY=...` and add:
+
+```yaml
+exporters:
+  - module: exporter.http
+    config: { url: https://hub.example.net:9480/hub/v1/ingest, token_env: WARDEN_HUB_KEY }
+```
+
+What the hub keeps and enforces:
+
+- The key decides the host: a record naming another host is stored under
+  the key's own. `warden hub key list` and `key revoke HOST` manage keys;
+  a revoked host's data stays.
+- Only incident and action records are kept (findings and the rest are
+  counted and dropped). Each record is stored once, so the outbox's retries
+  change nothing. Bodies are capped at 4 MiB, lines at 64 KiB, and each
+  key at 120 requests a minute.
+- Exported actions carry `approved_by` and `approved_at` when an operator
+  approved them.
+
+The fleet API, with `Authorization: Bearer <WARDEN_HUB_TOKEN>`:
+`GET /hub/v1/hosts` (each host with first and last seen and its open
+incidents), `GET /hub/v1/incidents[?host=web1]`, and `GET /hub/v1/bans`
+(applied `block_ip` actions still in force, from every host; a host key
+with the `bans:read` scope may read it too).
 
 ## Sending warden's conclusions to a SIEM
 
