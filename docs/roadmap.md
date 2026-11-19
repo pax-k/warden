@@ -52,7 +52,7 @@ summaries. Safe to run unattended (starts in dry-run).
 |---|---|
 | Sources | `source.file` (tail with rotation), `source.journald` (linux, via `journalctl -o json`), `source.replay` |
 | Parsers | `parser.sshd`, `parser.nginx` (combined) |
-| Detectors | `detector.threshold` (generic YAML rules), `detector.pathprobe` (known-bad paths) |
+| Detectors | `detector.threshold` (generic YAML rules), `detector.pathprobe` (known-bad paths), `detector.baseline` (host baselines, distributed spraying; v0.5, monitor by default) |
 | Correlation | group signals by key (`ip:`, `user:`) within a window, severity escalation |
 | Policy | enforce/dryrun mode, never-touch CIDRs, first-match rules, rate limit, escalating TTLs |
 | Enforcement | separate enforcer process over a unix socket; `actuator.nftables` (linux) and `actuator.dryrun` |

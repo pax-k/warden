@@ -87,12 +87,15 @@ const shedWarnFor = 10 * time.Minute
 // of distinct sources has filled them and new sources go undetected.
 func (e *Engine) detectorsHealth() HealthItem {
 	it := HealthItem{Component: "detectors", Status: HealthOK}
-	var total uint64
+	var total, stateErrs uint64
 	var rules []string
 	for k, v := range e.Metrics.Snapshot() {
 		if strings.HasPrefix(k, "warden_detector_keys_shed_total") && v > 0 {
 			total += v
 			rules = append(rules, strings.TrimSuffix(strings.TrimPrefix(k, `warden_detector_keys_shed_total{rule="`), `"}`))
+		}
+		if strings.HasPrefix(k, "warden_detector_state_errors_total") {
+			stateErrs += v
 		}
 	}
 	now := e.clock.Now()
@@ -100,8 +103,15 @@ func (e *Engine) detectorsHealth() HealthItem {
 	if total > e.shedSeen {
 		e.shedSeen, e.shedAt = total, now
 	}
-	at := e.shedAt
+	if stateErrs > e.stateErrSeen {
+		e.stateErrSeen, e.stateErrAt = stateErrs, now
+	}
+	at, stateAt := e.shedAt, e.stateErrAt
 	e.healthMu.Unlock()
+	if !stateAt.IsZero() && now.Sub(stateAt) < shedWarnFor {
+		it.Status, it.Since = HealthWarn, &stateAt
+		it.Reason = "a detector could not save or load its state (detector.baseline); a restart starts its warm-up again"
+	}
 	if !at.IsZero() && now.Sub(at) < shedWarnFor {
 		sort.Strings(rules)
 		it.Status, it.Since = HealthWarn, &at

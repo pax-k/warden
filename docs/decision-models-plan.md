@@ -21,7 +21,15 @@ Replanned 2026-11-19: see [MVP plan](mvp-plan.md).
   The actor comes from the server (`ctl:<user>` by SO_PEERCRED, `web`), never
   the request. Approve, reject and unban name the actor too. Labels are
   history; the newest on a target counts. P2a reads them.
-- Phases 1–5 are open (#5–#9); the eBPF and Fleet items are #10–#12.
+- Phase 1 (P1, #5) landed in v0.5: `detector.baseline` with the `Forecaster`
+  interface and the pure-Go EWMA/MAD forecaster. Host-wide series with
+  signals: failed logins, their distinct sources, and 4xx together with its
+  share. Requests in all and per service are kept without signals. Per-source
+  and per-account series are bounded. Account profiles track usual sources
+  and hours. There is a warm-up and a cooldown, the state is in `StateStore`,
+  and the detector starts in monitor and never proposes. The TSFM sidecar is
+  P1b (#177).
+- Phases 2–5 are open (#6–#9); the eBPF and Fleet items are #10–#12.
 - Split on 2026-11-19: Phase 1 into P1 (Go forecaster, v0.5) and P1b (the
   TSFM sidecar, #177, v0.8); Phase 2 into P2a (`warden eval` on the labelled
   corpus, = J2, v0.5) and P2b (the bake-off, #178, v0.8).
