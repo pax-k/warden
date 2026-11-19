@@ -41,14 +41,13 @@ fi
 # their first boot (warden-firstboot.service) with these settings. No
 # secrets here: the key and the webhook URL go to warden.env.
 mkdir -p /etc/warden
-umask 022
 {
   echo "# written by warden-bootstrap.sh; read by warden-firstboot.service"
   [ -n "$WARDEN_NEVER_TOUCH" ] && echo "WARDEN_NEVER_TOUCH=$WARDEN_NEVER_TOUCH"
   [ -n "$WARDEN_WEB" ] && echo "WARDEN_WEB=$WARDEN_WEB"
   [ -n "$WARDEN_ANALYST" ] && echo "WARDEN_ANALYST=$WARDEN_ANALYST"
 } > /etc/warden/init.env
-umask 077
+chmod 0644 /etc/warden/init.env
 
 host=github.com
 [ -n "$WARDEN_BASE_URL" ] && host=$(echo "$WARDEN_BASE_URL" | sed -e 's#^[a-z]*://##' -e 's#[/:].*##')

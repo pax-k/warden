@@ -27,7 +27,7 @@ vm() { limactl shell --workdir / "$VM" "$@"; }
 [ "$(limactl list --format '{{.Status}}' "$VM" 2>/dev/null)" = Running ] || { echo "$VM is not running: make vm-lab first" >&2; exit 1; }
 
 # The load runs inside the VM, so it keeps going between samples.
-COPYFILE_DISABLE=1 tar -C testdata -czf - corpus | vm sudo sh -c 'rm -rf /opt/warden-soak && mkdir -p /opt/warden-soak && tar --no-same-owner -xzf - -C /opt/warden-soak'
+COPYFILE_DISABLE=1 tar -C testdata -czf - corpus | vm sudo sh -c 'rm -rf /opt/warden-soak && mkdir -p /opt/warden-soak && tar --no-same-owner --warning=no-unknown-keyword -xzf - -C /opt/warden-soak'
 vm sudo tee /opt/warden-soak/load.sh >/dev/null <<'LOAD'
 #!/bin/bash
 # Web: every corpus line, re-stamped with the current time, about 20 lines a
@@ -54,8 +54,9 @@ ssh_bf() {
 }
 web & ssh_bf & wait
 LOAD
-vm sudo sh -c 'pkill -f /opt/warden-soak/load.sh; nohup bash /opt/warden-soak/load.sh >/dev/null 2>&1 &'
-trap 'vm sudo pkill -f /opt/warden-soak/load.sh || true' EXIT
+# [/] keeps pkill from matching the shell that runs it.
+vm sudo sh -c 'pkill -f "[/]opt/warden-soak/load.sh"; nohup bash /opt/warden-soak/load.sh >/dev/null 2>&1 &'
+trap 'vm sudo pkill -f "[/]opt/warden-soak/load.sh" || true' EXIT
 
 echo "time,rss_kb,cpu_pct,store_kb,events,records_dropped,store_dropped,unparsed,incidents_open" > "$CSV"
 sample() {
