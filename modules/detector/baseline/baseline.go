@@ -156,8 +156,9 @@ func newOpen() open {
 	return open{failSrc: map[netip.Addr]struct{}{}, perService: map[string]int{}, ids: map[string][]string{}}
 }
 
-// state is what survives a restart: the host-wide series and the profiles.
-// Per-source and per-account series are short-lived and start again.
+// state is what survives a restart: the host-wide series (not the
+// per-service ones) and the profiles. Per-source and per-account series are
+// short-lived and start again.
 type state struct {
 	Minute   time.Time           `json:"minute"` // the last open minute (for the record)
 	Host     map[string]*series  `json:"host"`
@@ -299,25 +300,31 @@ func (d *Detector) closeUntil(t time.Time) []model.Signal {
 		d.cur, d.minute = newOpen(), t
 		return nil
 	}
-	sigs := d.closeMinute(d.minute.Add(time.Minute))
+	sigs := d.closeMinute(d.minute.Add(time.Minute), true)
 	quiet := min(gap-1, d.points(d.cfg.History))
 	for i := quiet; i > 0; i-- {
 		d.cur = newOpen()
-		d.closeMinute(t.Add(-time.Duration(i-1) * time.Minute)) // a quiet minute never signals
+		d.closeMinute(t.Add(-time.Duration(i-1)*time.Minute), false) // a quiet minute never signals
+	}
+	if quiet > 0 && d.closed >= saveEveryMinute {
+		d.save() // once for the whole quiet stretch
 	}
 	d.cur, d.minute = newOpen(), t
 	return sigs
 }
 
 // closeMinute ends one minute: forecasts each series from its history,
-// signals the points out of range, and appends them.
-func (d *Detector) closeMinute(end time.Time) []model.Signal {
+// signals the points out of range, and appends them. save says whether this
+// close may save the state (not while filling a quiet stretch).
+func (d *Detector) closeMinute(end time.Time, save bool) []model.Signal {
 	var sigs []model.Signal
-	share := 0.0
+	// The 4xx share only means something in a minute with requests; quiet
+	// minutes are not points of it (one 404 alone would be 100%).
+	share, shareOut := 0.0, (*float64)(nil)
 	if d.cur.req > 0 {
 		share = 100 * float64(d.cur.req4xx) / float64(d.cur.req)
+		shareOut = d.out(sHTTP4xxPct, share, 0, end)
 	}
-	shareOut := d.out(sHTTP4xxPct, share, 0, end)
 	pts := map[string]float64{
 		sAuthFail: float64(d.cur.authFail), sAuthSources: float64(len(d.cur.failSrc)),
 		sHTTP4xx: float64(d.cur.req4xx), sRequests: float64(d.cur.req),
@@ -349,7 +356,9 @@ func (d *Detector) closeMinute(end time.Time) []model.Signal {
 	for name, v := range pts {
 		d.hostSeries(name).push(v, hostCap)
 	}
-	d.hostSeries(sHTTP4xxPct).push(share, hostCap)
+	if d.cur.req > 0 {
+		d.hostSeries(sHTTP4xxPct).push(share, hostCap)
+	}
 	services := 0
 	for name := range d.host {
 		if strings.HasPrefix(name, sServicePfx) {
@@ -373,7 +382,7 @@ func (d *Detector) closeMinute(end time.Time) []model.Signal {
 	}
 	sigs = append(sigs, d.closeKeys(d.sources, RuleSourceRate, "src_ip:", "events from this source", end)...)
 	sigs = append(sigs, d.closeKeys(d.accounts, RuleAccountFails, "user:", "failed logins for this account", end)...)
-	if d.closed++; d.closed >= saveEveryMinute {
+	if d.closed++; save && d.closed >= saveEveryMinute {
 		d.save()
 	}
 	return sigs
@@ -482,7 +491,15 @@ func (d *Detector) save() {
 	if d.deps.State == nil {
 		return
 	}
-	b, err := json.Marshal(state{Minute: d.minute, Host: d.host, Profiles: d.profiles})
+	// Only the series that signal are kept: the per-service request series
+	// are cheap to learn again and would make the state many times larger.
+	keep := make(map[string]*series, 6)
+	for name, s := range d.host {
+		if !strings.HasPrefix(name, sServicePfx) {
+			keep[name] = s
+		}
+	}
+	b, err := json.Marshal(state{Minute: d.minute, Host: keep, Profiles: d.profiles})
 	if err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		err = d.deps.State.SetState(ctx, d.cfg.StateName, string(b))

@@ -198,6 +198,11 @@ func TestStateSurvivesRestart(t *testing.T) {
 	if n := len(d2.host[sAuthFail].Points); n < 170 {
 		t.Fatalf("restored %d points, want the warm history", n)
 	}
+	for name := range d2.host {
+		if strings.HasPrefix(name, sServicePfx) {
+			t.Fatalf("per-service series %s was saved", name)
+		}
+	}
 	var sigs []model.Signal
 	start := t0.Add(181 * time.Minute)
 	for i := range 120 {
@@ -333,4 +338,29 @@ func TestFutureTimestampDoesNotBlind(t *testing.T) {
 	if rules(sigs)[RuleAuthFail] != 1 {
 		t.Fatalf("the spray after a future-dated line: %v", rules(sigs))
 	}
+}
+
+func TestQuietStretchSavesOnce(t *testing.T) {
+	st := &countingState{memState: memState{m: map[string]string{}}}
+	d := newDetector(t, "{warmup: 2h, history: 24h}", st, nil)
+	warm(d, t0, 5, 1)
+	st.sets = 0
+	d.Observe(fail(t0.Add(30*time.Hour), "203.0.113.1", "root")) // a day of quiet
+	if st.sets != 1 {
+		t.Fatalf("%d saves for one quiet stretch, want 1", st.sets)
+	}
+	// Quiet minutes are not points of the 4xx share.
+	if n := len(d.host[sHTTP4xxPct].Points); n != 5 {
+		t.Fatalf("share series has %d points, want the 5 minutes with requests", n)
+	}
+}
+
+type countingState struct {
+	memState
+	sets int
+}
+
+func (s *countingState) SetState(ctx context.Context, k, v string) error {
+	s.sets++
+	return s.memState.SetState(ctx, k, v)
 }
