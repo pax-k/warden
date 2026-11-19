@@ -40,8 +40,58 @@ type tool struct {
 	module.ChatTool
 	// write tools create pending records and are capped per user message.
 	write bool
-	run   func(ctx context.Context, s *Service, input json.RawMessage) (toolResult, error)
+	// available reports whether the tool can work on this daemon (its
+	// backing service is set). nil means always. An unavailable tool is
+	// neither offered to the model nor run.
+	available func(s *Service) bool
+	run       func(ctx context.Context, s *Service, input json.RawMessage) (toolResult, error)
 }
+
+// Tool is a chat tool added from outside this package (the agent, the
+// scorer), through AddTool.
+type Tool struct {
+	module.ChatTool
+	// Write marks a tool that creates records for the operator to approve;
+	// those count against the per-message proposal cap.
+	Write bool
+	// Available reports whether the tool can work right now; nil means
+	// always.
+	Available func() bool
+	// Run answers a call. content goes back to the model, summary is one
+	// line for the UI.
+	Run func(ctx context.Context, input json.RawMessage) (content, summary string, err error)
+}
+
+// AddTool adds a tool to the registry. Names are unique.
+func (s *Service) AddTool(t Tool) error {
+	switch {
+	case t.Name == "" || t.Run == nil:
+		return errors.New("chat: a tool needs a name and a run function")
+	case s.index[t.Name] != nil:
+		return fmt.Errorf("chat: tool %q is already registered", t.Name)
+	}
+	tl := tool{ChatTool: t.ChatTool, write: t.Write, run: func(ctx context.Context, _ *Service, input json.RawMessage) (toolResult, error) {
+		content, summary, err := t.Run(ctx, input)
+		return toolResult{Content: content, Summary: summary}, err
+	}}
+	if t.Available != nil {
+		tl.available = func(*Service) bool { return t.Available() }
+	}
+	s.tools = append(s.tools, tl)
+	s.reindex()
+	return nil
+}
+
+// reindex rebuilds the name index; tools are only appended, so pointers
+// into s.tools change when it grows.
+func (s *Service) reindex() {
+	s.index = make(map[string]*tool, len(s.tools))
+	for i := range s.tools {
+		s.index[s.tools[i].Name] = &s.tools[i]
+	}
+}
+
+func (t *tool) isAvailable(s *Service) bool { return t.available == nil || t.available(s) }
 
 func obj(required []string, props map[string]any) map[string]any {
 	if required == nil {
