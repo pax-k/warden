@@ -88,6 +88,23 @@ func Open(path string, opt Options) (*Store, error) {
 }
 
 func (s *Store) migrate() error {
+	// A new database gets incremental auto-vacuum, so pages freed by
+	// retention go back to the disk (IncrementalVacuum). Older stores need
+	// Vacuum once (`warden store vacuum`).
+	var tables int
+	if err := s.w.QueryRow(`SELECT COUNT(*) FROM sqlite_master`).Scan(&tables); err != nil {
+		return err
+	}
+	if tables == 0 {
+		// The WAL pragma in the DSN has already written the header, so the
+		// mode takes effect through a VACUUM (instant on an empty file).
+		if _, err := s.w.Exec(`PRAGMA auto_vacuum=INCREMENTAL`); err != nil {
+			return err
+		}
+		if _, err := s.w.Exec(`VACUUM`); err != nil {
+			return err
+		}
+	}
 	if _, err := s.w.Exec(`CREATE TABLE IF NOT EXISTS schema_version (v INTEGER NOT NULL)`); err != nil {
 		return err
 	}
@@ -694,34 +711,10 @@ func (s *Store) deleteBatched(ctx context.Context, q string, args ...any) (int64
 	}
 }
 
-// Prune deletes events older than before, in batches. Incidents and actions
-// are kept (see PruneHistory).
+// Prune deletes events older than before, in batches. Incidents, actions
+// and the other history are kept (see PruneHistory).
 func (s *Store) Prune(ctx context.Context, before time.Time) (int64, error) {
 	return s.deleteBatched(ctx, `DELETE FROM events WHERE rowid IN (SELECT rowid FROM events WHERE time<? LIMIT ?)`, before.UnixNano())
-}
-
-// PruneHistory deletes closed incidents updated before incidentsBefore and
-// finished actions (expired, reverted, rejected, denied, failed, dry-run)
-// created before actionsBefore. A zero time keeps everything (the default:
-// store.retention.incidents and store.retention.actions are opt-in).
-// Applied and pending actions are never deleted.
-func (s *Store) PruneHistory(ctx context.Context, incidentsBefore, actionsBefore time.Time) (int64, error) {
-	var total int64
-	if !incidentsBefore.IsZero() {
-		n, err := s.deleteBatched(ctx, `DELETE FROM incidents WHERE rowid IN (SELECT rowid FROM incidents WHERE updated<? AND state<>'open' LIMIT ?)`, incidentsBefore.UnixNano())
-		total += n
-		if err != nil {
-			return total, err
-		}
-	}
-	if !actionsBefore.IsZero() {
-		n, err := s.deleteBatched(ctx, `DELETE FROM actions WHERE rowid IN (SELECT rowid FROM actions WHERE created<? AND status IN ('expired','reverted','rejected','denied','failed','dryrun') LIMIT ?)`, actionsBefore.UnixNano())
-		total += n
-		if err != nil {
-			return total, err
-		}
-	}
-	return total, nil
 }
 
 // Optimize lets SQLite refresh its query planner statistics (run daily).
