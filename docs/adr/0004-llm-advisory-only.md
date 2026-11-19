@@ -1,6 +1,6 @@
 # ADR 0004: The LLM analyst is advisory-only in v0.1
 
-**Status:** accepted
+**Status:** accepted. The forced `ask` for analyst proposals is superseded by [ADR 0015](0015-model-autonomy-under-policy.md) (2026-11-19): a model proposal may be `auto` under an explicit policy rule, a measured model and hardcoded ceilings.
 
 **Context.** Log content is attacker-controlled, so anything an LLM reads may be
 a prompt-injection attempt. Verdict quality on real traffic is unproven.

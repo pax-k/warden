@@ -7,7 +7,8 @@ static Go binary with no runtime dependencies.
 
 The rule that shapes everything: **detectors and models propose, a
 deterministic policy decides, and a tiny root process executes.** The LLM is
-optional, read-only and never bans anyone on its own.
+optional and read-only. Today it never bans anyone on its own. From v0.7 it
+can, but only under a policy rule you write ([ADR 0015](docs/adr/0015-model-autonomy-under-policy.md)).
 
 > **Status:** v0.5.0 is the latest release (the MVP: host baselines, crash
 > and exec events, runtime and YARA file audits tied to web traffic, Jev as a
@@ -300,9 +301,15 @@ All off or monitor-only until you turn them on. Setup for each is in
   days by default, never more than 30).
 - **Never-touch, twice.** Your addresses are checked by the daemon's policy
   and again, independently, by the root enforcer.
-- **Models never act.** The analyst and chat agent have read-only tools.
-  Anything they propose waits for your approval, whatever the policy rules
-  say; there is no tool that unbans, allowlists or disables a rule.
+- **Models act only if you let them.** The analyst and chat agent have
+  read-only tools. In this release, anything they propose waits for your
+  approval, whatever the policy rules say. From v0.7 a policy rule you write
+  can let the analyst or agent ban on its own, for a model `warden eval`
+  measured on your host, within limits no rule can lift: one address, at
+  most 24h, a separate rate limit, and a stop after you undo three of its
+  bans ([ADR 0015](docs/adr/0015-model-autonomy-under-policy.md)). Chat
+  proposals always wait. There is no tool that unbans, allowlists or
+  disables a rule.
 - **Logs are data.** Log text is attacker-controlled: it is stored and
   quoted, escaped and fenced when a model sees it, never interpreted.
 - **Small root.** The enforcer runs with only `CAP_NET_ADMIN`, no IP

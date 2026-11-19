@@ -157,8 +157,11 @@ caught the spray and raised nothing on the busy hour or during warm-up.
 | in between | short TTL or rate limit, plus notify |
 | low | watch only |
 
-The ADR-0004 forced `ask` for analyst proposals stays until Phase 2 numbers
-justify a new ADR allowing narrow `auto` (v0.8).
+[ADR 0015](adr/0015-model-autonomy-under-policy.md) (accepted 2026-11-19)
+replaces ADR 0004's forced `ask`. In v0.7, J5 and A6 let an operator rule
+decide a measured model's proposal `auto` within hardcoded ceilings. Phase 4
+builds the ladder on that: a band chooses among block, short TTL plus
+notify, and watch, inside those same ceilings.
 
 ## Phase 5: pilot report
 

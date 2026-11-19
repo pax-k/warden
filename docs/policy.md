@@ -39,8 +39,8 @@ Every proposal carries who made it. Policy rules match it with a glob.
 | `by` | Source | Notes |
 |---|---|---|
 | `rule:<id>` | a detection rule (`detector.threshold`, `detector.pathprobe`, rule packs) | |
-| `analyst:<name>` | the LLM analyst | never `auto` (ADR 0004) |
-| `agent:<job>` | the proactive agent's jobs (`agent:investigate`) | never `auto` (ADR 0010) |
+| `analyst:<name>` | the LLM analyst | never `auto` today; from v0.7, `auto` only under a rule that names it ([ADR 0015](adr/0015-model-autonomy-under-policy.md)) |
+| `agent:<job>` | the proactive agent's jobs (`agent:investigate`) | never `auto` today; from v0.7, `auto` only at `agent.level: act` and under a rule that names it (ADR 0015) |
 | `chat:<name>` | the dashboard chat agent | never `auto` (ADR 0005) |
 | `hub:<host>` | a ban an operator approved on another host, shared through warden-hub | never `auto` (ADR 0013) |
 | `soar:<key>` | a SOAR or script with a `proposals:write` integration key | `ask` unless a rule names it (below) |
@@ -66,7 +66,10 @@ For a `block_ip` proposal:
    fits, `default` (default `ask`).
 4. **Hard limits**, applied after the rules whatever they say:
    - `analyst:`, `chat:` and `agent:` proposals are turned from `auto` into `ask`,
-     and so are `hub:` proposals, which another host's operator approved;
+     and so are `hub:` proposals, which another host's operator approved.
+     Planned for v0.7 ([ADR 0015](adr/0015-model-autonomy-under-policy.md)):
+     `analyst:` and `agent:` stay `auto` when the matching rule's `by` names
+     them and the model was measured, within hardcoded ceilings;
    - `soar:` proposals are turned from `auto` into `ask` unless the matching
      rule's `by` itself starts with `soar:`; a catch-all rule or the default
      never makes them automatic;

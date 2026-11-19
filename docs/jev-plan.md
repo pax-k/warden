@@ -45,7 +45,7 @@ rules / correlator ─► incident ─► evidence.Build ─► state (no IP, no
 | Measure it on the replay corpus before it influences anything | Required | J2 |
 | Cascade: call the LLM only for the uncertain band | High: LLM budget and latency | J3 |
 | Rule-vs-Jev disagreement as review items (possible false positive, rule ready for promotion) | High: things rules cannot see about themselves | J4 |
-| Confidence bands in policy: TTL rung for **rule-proposed** targets | Medium, needs a new ADR | J5 |
+| Model proposals decided by policy; `scorer` and `model_confidence` match conditions | High: AI acts under an operator rule (ADR 0015) | J5 |
 | Classify unknown User-Agents and paths into warden's closed class sets; injection check | Medium, riskier (attacker text in state) | J6 |
 | Notification urgency (page now vs digest) | Small | J3 |
 
@@ -98,7 +98,9 @@ constraint; trust is.
    target, a kind or an action the rules did not propose.
 3. **No enforcement change until measured.** J1–J4 change what the operator
    sees and whether the LLM is called. They do not change a single verdict.
-   J5 needs the J2 numbers and a new ADR.
+   J5 makes a verdict depend on a model only under a policy rule the
+   operator writes, and only for a model `warden eval` measured on the host
+   ([ADR 0015](adr/0015-model-autonomy-under-policy.md)).
 4. **Agreement saves work, disagreement creates work.** Jev may skip an LLM
    call only when it is confident *and* points the same way as the rules.
    Every disagreement goes to the LLM, the operator, or both.
@@ -348,26 +350,66 @@ point at the cases worth an operator's minute:
   simulation decides whether the draft is any good.
 
 The pilot report (P5) counts these: how many review items there were, and how
-many the operator agreed with. That is the number that shows whether J5 is
-worth doing.
+many the operator agreed with. That number tells the operator whether to
+write a J5 rule that lets a model act.
 
-## J5: confidence bands in policy (P4, needs an ADR)
+## J5: model proposals decided by policy, and confidence in `policy.Match`
 
-Only after J2 and J4 show low false-positive rates on real traffic, and a new
-ADR amends ADR 0004:
+v0.7, rescoped on 2026-11-19 by [ADR 0015](adr/0015-model-autonomy-under-policy.md)
+(accepted the same day), which supersedes the forced `ask` of ADR 0004.
 
-- `policy.Match` gains a `scorer` condition, e.g.
-  `scorer: {question: intent, choice: credential_attack, confidence: ">=0.9"}`.
-- It can only select among actions a **rule** already proposed for the
-  incident key: which TTL rung of the escalation ladder, or `auto` instead of
-  `ask` for a rule-proposed `block_ip` under a narrow rule (for example
-  `max_ttl: 24h`). Scorer proposals do not exist; analyst and chat proposals
-  stay `ask`.
-- Because the scorer runs after the hot path, a band applies to the *next*
-  proposal on the same key (the repeat offence), not the first one. The first
-  response stays fully deterministic.
-- never_touch, the edge and warninglist steps, the rate limit and global
-  dry-run keep their places above it.
+- **Admission.** `policy.Decide` step 4 lets an `analyst:` or `agent:`
+  proposal stay `auto` only when the matching rule's `match.by` itself
+  starts with `analyst:` or `agent:`, like `soar:` today. A catch-all rule
+  or the default never does. `chat:` and `hub:` stay `ask`. Under Q3's
+  allowlist (#263) the two prefixes join `soar:` as "needs a naming rule".
+- **Measured models only.** The thresholds file that `warden eval` writes
+  gains one entry per measured model (`by`, model, version, `act` cutoff),
+  not only the best candidate. A model proposal is `auto` only if its
+  model and version have an `act` cutoff below "never" and the proposal's
+  confidence reaches it. Otherwise `ask`, with the reason "model not
+  measured on this host" or "below the measured cutoff".
+- **Two new match conditions.**
+  - `model_confidence`: the analyst's or agent's confidence on the
+    assessment (0-1), e.g. `model_confidence: ">=0.9"`.
+  - `scorer`: Jev's answer to one question, e.g.
+    `scorer: {question: intent, choice: credential_attack, confidence: ">=0.9"}`.
+    On a `rule:` proposal it can turn `ask` into `auto` for the target the
+    rule chose. Because the scorer runs after the hot path, this applies to
+    the *next* proposal on the same key; the first response stays fully
+    deterministic. Jev still proposes nothing.
+- never_touch, the edge and warninglist steps, the rate limit, monitor and
+  global dry-run keep their places. A6 adds the hardcoded ceilings for
+  model-origin actions ([agent plan](agent-plan.md#a6-hardcoded-ceilings-for-model-origin-automatic-actions)).
+
+Defaults: no behaviour changes without a policy rule naming `analyst:` or
+`agent:` or using `scorer:`. `warden init` writes none.
+
+Failure modes: a thresholds file that is missing, invalid or for another
+model version means "not measured", so model proposals stay `ask`. This
+uses the reason and the existing scorer health item (failure-modes.md,
+scorer rows), plus a `warden_policy_model_ask_total{reason}` counter.
+
+Tests:
+- `policy.Decide` table cases: a naming rule gives `auto`; a catch-all
+  gives `ask`; `chat:` under a rule naming `chat:` gives `ask`;
+  `model_confidence` below and above the cutoff; an unmeasured model and a
+  version mismatch give `ask`; a `scorer` band upgrades a `rule:` ask on
+  the next proposal;
+- `warden eval` writes one thresholds entry per candidate;
+- config validation of the new match fields.
+
+Proof: `warden replay` with a rule `{match: {by: "agent:investigate",
+model_confidence: ">=0.9"}, verdict: auto}` and a thresholds file from
+`warden eval` over testdata. The measured model's ban is `auto`. With the
+thresholds file removed, the same ban is `ask` with the reason given.
+
+Files: `internal/policy`, `internal/core` (analyst and cascade wiring),
+`internal/thresholds`, `internal/eval`, `cmd/warden/eval.go`,
+`docs/policy.md`, `deploy/warden.example.yaml` (the rule, commented out).
+
+Needs: ADR 0015; Q3 (#263) if it lands first, so the admission is written
+against the allowlist. Gates: none.
 
 ## J6: unknown User-Agents and paths (later)
 
@@ -416,8 +458,8 @@ attacker text enters the state:
 
 J0 (P0c and P0d) lands in v0.4, so the pilot's incidents get labels. J1, J2
 (P2a) and J3 follow in v0.5, J3 once J2 has numbers, still inside the
-advisory model of ADR 0004. J4 moves to v0.8. J5 belongs with P4 in v0.8 and
-needs its ADR. J6 is placed in v0.8 with P3, whose Prompt Guard sidecar it
+advisory model of ADR 0004. J4 moves to v0.8. J5 moves to v0.7 under ADR 0015
+(2026-11-19), with the agent plan's A6 and A5. J6 is placed in v0.8 with P3, whose Prompt Guard sidecar it
 replaces, but only needs J1. The [agent plan](agent-plan.md) runs alongside:
 its Investigate job (A1) is where J3's cascade applies, and its detection
 engineering job (A3b) uses J4's "likely misses".
@@ -426,7 +468,8 @@ engineering job (A3b) uses J4's "likely misses".
 |---|---|---|
 | v0.4 Production on RareCloud | J0 (#3, #4) | — |
 | v0.5 MVP | J1 #104, J2 (P2a #6), J3 #107 | J0; G4 #131 (shared token ledger) and G5 #132 (decision log behind a store interface) from the [extensibility map](extensibility-map.md#scheduling); J3: J2 thresholds |
-| v0.8 Autonomous agent and decision models | J4 #108, J5 #111, J6 #112 | J4: J2 thresholds; J5: J2 + J4 numbers, new ADR amending 0004; J6: J1 |
+| v0.7 Runtime exploits | J5 #111 | ADR 0015 (accepted 2026-11-19); Q3 #263 |
+| v0.8 Autonomous agent and decision models | J4 #108, J6 #112 | J4: J2 thresholds; J6: J1 |
 
 ## Open questions
 

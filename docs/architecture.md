@@ -175,6 +175,13 @@ outside the daemon.
   notifications.
 - Rules a model drafts start in monitor after approval, cannot set their own
   labels, and can only ban the event's `src_ip`.
+- **Planned (v0.7, [ADR 0015](adr/0015-model-autonomy-under-policy.md)):**
+  an analyst or agent proposal may be `auto`, but only under an operator
+  policy rule that names it, for a model `warden eval` measured on the
+  host. Hardcoded ceilings bound what an injected model can do: `block_ip`
+  on the incident key only, TTL ≤ 24h, no spoofable, benign or edge target,
+  its own rate limit, and a breaker after three operator reversals. Chat
+  proposals stay `ask`.
 
 ## Trusting log sources
 

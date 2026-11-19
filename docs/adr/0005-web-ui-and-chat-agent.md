@@ -1,6 +1,6 @@
 # ADR 0005: Web dashboard and chat agent, with the analyst's authority
 
-**Status:** accepted
+**Status:** accepted. [ADR 0015](0015-model-autonomy-under-policy.md) (2026-11-19) lets analyst and agent proposals be `auto` under an explicit policy rule; `chat:` proposals stay `ask` as decided here.
 
 **Context.** The roadmap put a web UI at v1.0 and LLM-authored rules at v0.4.
 Operating warden through `warden ctl` alone makes it hard to see what is

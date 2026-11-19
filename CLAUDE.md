@@ -22,11 +22,17 @@ A change that breaks one of these needs an ADR first. The full list is
   It re-checks never-touch, TTL caps and the caller on every request. New
   privileged or heavy work runs as a one-shot job
   ([ADR 0006](docs/adr/0006-one-shot-jobs.md)).
-- **The LLM is advisory** ([ADR 0004](docs/adr/0004-llm-advisory-only.md),
+- **The LLM acts only under policy** ([ADR 0015](docs/adr/0015-model-autonomy-under-policy.md),
+  which supersedes the forced `ask` of [0004](docs/adr/0004-llm-advisory-only.md);
   [0005](docs/adr/0005-web-ui-and-chat-agent.md),
-  [0010](docs/adr/0010-proactive-agent.md)). Proposals from `analyst:`,
-  `chat:` and `agent:` are always `ask`. Untrusted text (log lines, user agents,
-  paths) reaches a model only through `pkg/llmsafe`.
+  [0010](docs/adr/0010-proactive-agent.md)). `chat:` proposals are always
+  `ask`. `analyst:` and `agent:` proposals are `ask` unless an operator
+  policy rule names them, `warden eval` measured the model on the host, and
+  the hardcoded ceilings hold (`block_ip` on the incident key, ≤ 24h, own
+  rate limit, breaker). Until J5 and A6 ship (v0.7) they are always `ask`.
+  Models never get a tool that unbans, allowlists or edits config. Untrusted
+  text (log lines, user agents, paths) reaches a model only through
+  `pkg/llmsafe`.
 - **Safe defaults.** New config keys default to off, monitor or dry-run.
   New rules, packs and feeds start in **monitor**; only an operator promotes
   them. Never flip a default to enforce. One named exception

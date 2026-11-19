@@ -1,7 +1,7 @@
 # ADR 0010: A proactive agent with the analyst's authority
 
 **Status:** accepted (2026-11-19, by the operator, for the MVP run). Proposed 2026-11-18. Extends ADR 0004 and ADR 0005; changes
-neither's limits on enforcement.
+neither's limits on enforcement. Point 2 (forced `ask`) and point 6 (the `act` level) are amended by [ADR 0015](0015-model-autonomy-under-policy.md) (2026-11-19).
 
 **Context.** The analyst (ADR 0004) and the chat agent (ADR 0005) only run
 when something asks: an incident at `high` or above, or an operator message.

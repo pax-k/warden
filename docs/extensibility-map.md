@@ -200,7 +200,13 @@ These limits are the safety model; making them configurable would weaken it.
 
 - `AlwaysNeverTouch`, `HardMaxTTL` (30d), feed caps and the feed name regex,
   re-checked inside the enforcer ([policy.go:25,74](../internal/policy/policy.go), [enforcer.go:52,111](../internal/enforcer/enforcer.go)).
-- LLM and chat proposals forced to `ask` ([policy.go:310-320](../internal/policy/policy.go), ADR 0004/0005).
+- Chat proposals forced to `ask`, and analyst and agent proposals `ask`
+  unless a policy rule names them ([policy.go:312-327](../internal/policy/policy.go),
+  ADR 0005, [ADR 0015](adr/0015-model-autonomy-under-policy.md)). From v0.7
+  (A6), the ceilings on model-origin automatic actions: `block_ip` on the
+  incident key only, TTL ≤ 24h after escalation, no spoofable, benign or
+  edge target, the model rate limit's 30/h maximum, the breaker (3
+  reversals in 24h), and the measured-model gate.
   SOAR proposals need an explicit rule. CDN/WAF edges are always denied.
 - Feed prefixes no wider than /8 (IPv4) or /16 (IPv6), and never in
   `SpecialRanges` (private, loopback, link-local, multicast, reserved):
