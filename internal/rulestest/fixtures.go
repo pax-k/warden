@@ -29,6 +29,10 @@ func Fixtures(ctx context.Context, w io.Writer, file string, generate bool) (int
 			fmt.Fprintf(w, "%s v%d: no log tests; its sections checked %d samples of their own when it loaded\n", p.Meta.ID, p.Meta.Version, n)
 			return 0, nil
 		}
+		if why := testedElsewhere(p); why != "" {
+			fmt.Fprintf(w, "%s v%d: no tests here: %s\n", p.Meta.ID, p.Meta.Version, why)
+			return 0, nil
+		}
 		return 0, fmt.Errorf("%s has no tests: section", file)
 	}
 	parsers, err := packs.FixtureParsers(ctx, clock.Real{})
@@ -178,6 +182,20 @@ func FormatCoverage(w io.Writer, rows []CoverageRow) int {
 	_ = tw.Flush()
 	fmt.Fprintf(w, "\n%d of %d rules have no test\n", missing, len(rows))
 	return missing
+}
+
+// testedElsewhere is why a pack whose every section can't be tested here
+// (yara with engine yr: only yr runs it) has no tests, or "".
+func testedElsewhere(p *packs.Pack) string {
+	why := ""
+	for _, s := range p.Sections {
+		te, ok := s.Rules.(interface{ TestedElsewhere() string })
+		if !ok || te.TestedElsewhere() == "" {
+			return ""
+		}
+		why = te.TestedElsewhere()
+	}
+	return why
 }
 
 // selfTested counts the samples a pack's sections ran on load, or 0 when a

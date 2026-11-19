@@ -280,6 +280,14 @@ func (s *Set) nameOf(slug string) string {
 	return slug
 }
 
+// TestedElsewhere says why a yr section has no tests here.
+func (s *Set) TestedElsewhere() string {
+	if s.Engine == EngineYR {
+		return "engine yr runs only in warden scan; compile its rules with warden rules check --yr PATH"
+	}
+	return ""
+}
+
 // SelfTested reports that the section's own tests ran on load.
 func (s *Set) SelfTested() int { return len(s.Tests) }
 
