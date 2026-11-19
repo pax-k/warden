@@ -65,7 +65,7 @@ G1's `parser.regex` turns most of it into config.
   ([lynis.go:94](../modules/auditor/lynis/lynis.go)). The module is commented
   out in `deploy/warden.example.yaml` and `init` never enables it.
 - `internal/drafts` validates, simulates and queues **detection rule**
-  drafts. It does not handle parser drafts yet; G6b (#195) makes drafts work
+  drafts. It does not handle parser drafts yet; G6b (#195, v0.5) makes drafts work
   for any pack section.
 
 ## Debian services and what warden has for them
@@ -325,7 +325,7 @@ and `auditor.lynis` reads it.
 | **H2** | #149 | `warden services` report, dashboard page, doctor line | H1, H3 | v0.6 Coverage and posture |
 | **H4** | #151 | generic auth-failure pattern set in monitor | G1 | v0.6 Coverage and posture |
 | **H5** | #152 | template mining | H3 | v0.6 Coverage and posture |
-| **H6** | #153 | drafted parsers | H5, G6b (#195), A1 (ADR 0010 accepted) | v0.6 Coverage and posture |
+| **H6** | #153 | drafted parsers | H5, G6b (#195, v0.5), A1 (ADR 0010 accepted) | v0.6 Coverage and posture |
 | **H7** | #154 | root inventory and Lynis job | ADR 0006 job runner (ADR accepted) | v0.6 Coverage and posture |
 
 The GitHub issues carry these milestones; move them if the operator
