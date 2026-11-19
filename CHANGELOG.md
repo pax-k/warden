@@ -18,7 +18,16 @@ any address banned without compromising anything.
   `/etc/ssh/sshd_config.d/10-warden.conf` and `/etc/sysctl.d/99-warden.conf`.
   It marks each fix `apply`, `risky` (left out unless named),
   `overridden` (another file wins) or `skipped`, and changes nothing.
-  `PermitRootLogin` is fixed to `prohibit-password`. Applying comes later.
+  `PermitRootLogin` is fixed to `prohibit-password`.
+- **`sudo warden harden apply`, `confirm`, `rollback`, `status`.** apply
+  backs up warden's two files and the live sysctl values, checks sshd with
+  `sshd -t` before reloading, reads the result back with `sshd -T`, and puts
+  the backup back on any failure. An sshd change opens a 120-second confirm
+  window: without `warden harden confirm` from a new session, it rolls
+  itself back. Risky fixes need `--only`, and `PasswordAuthentication no`
+  is refused when you have no SSH key. A running daemon records each result
+  as a `host.harden` event (`warden_harden_total{result}`), and the audits
+  report warden's files edited by hand or overridden.
 - **False-positive review.** After you reject a rule's proposal or unban an
   address a rule banned, the agent drafts a narrower rule with its
   simulation under Suggestions in the Inbox. It never suggests an allowlist

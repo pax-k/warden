@@ -90,4 +90,23 @@ none of these failures loses data on a host.
 | **A batch is sent again** (the outbox retried after a lost reply) | Stored once: records are deduplicated on (host, record id). | (none) | `{result="duplicate"}` | (none) |
 | **The fleet API without the operator token** | `401`; ingest is unaffected. | `token_env` | (none) | the hub logs a warning at start when the token is unset |
 
+## warden harden
+
+`warden harden apply` and `rollback` run as root from the operator's shell,
+not in the daemon. Each failure is printed with the backup it restored, and
+the command exits non-zero. A running daemon also gets a `host.harden` event.
+
+| Failure | Behaviour | Setting | Metric (on the daemon) | Seen as |
+|---|---|---|---|---|
+| **`sshd -t` rejects the new drop-in** | The backup goes back; sshd is never reloaded. | (none) | `warden_harden_total{result="failed"}` | the terminal; a `host.harden` event |
+| **The sshd reload fails** | The backup goes back and sshd is reloaded again. | (none) | `{result="failed"}` | the terminal; a `host.harden` event |
+| **`sshd -T` disagrees with what was written** (another file or a Match block won after all) | The backup goes back and sshd is reloaded again. | (none) | `{result="failed"}` | the terminal; a `host.harden` event |
+| **The kernel refuses a sysctl key** | That key is named; the other fixes stay. | (none) | `{result="failed"}` | the terminal; `warden-fix-lost` in the next audit |
+| **`/proc/sys` is read-only** (a container) | No sysctl fix is written; apply says so. | (none) | (none) | the terminal |
+| **The confirm window can't start** (no systemd-run) | The backup goes back; use `--confirm 0` to apply without a window. | `--confirm` | `{result="failed"}` | the terminal |
+| **The confirm window expires** (no `warden harden confirm`) | The timer restores the backup and reloads sshd. | `--confirm` (120s) | `{result="rolled_back"}` | a `host.harden` event; `warden harden status` |
+| **A key cannot be set back on rollback** (`kernel.unprivileged_bpf_disabled` until a reboot) | Rollback names it; the files are restored. | (none) | `{result="rolled_back"}` | the terminal |
+| **warden's file is edited by hand, or another file overrides a fix** | Nothing is changed back. | (none) | (none) | `warden-file-edited` or `warden-fix-lost` in the sshd or sysctl audit |
+| **The daemon isn't running** | The result is only on the terminal and in the backup's manifest. | (none) | (none) | `warden harden status` |
+
 Alerts go to the configured notifiers at most once per 15 minutes per kind.

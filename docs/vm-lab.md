@@ -14,6 +14,7 @@ it, and `make smoke` runs without systemd.
 | `make smoke` | privileged container | both processes started by hand, ban and unban |
 | `make vm-lab` | Lima VM | install per [install.md](install.md), systemd hardening, ban and unban |
 | `make vm-lab-matrix` | one Lima VM per distro | `make vm-lab` on every lab distro |
+| `scripts/vm-lab.sh harden` | the Lima VM, after `install` | `warden harden` plan, apply, confirm from a new SSH login, rollback, and an unconfirmed window rolling back |
 | `make vm-lab-upgrade` | a fresh Lima VM | v0.3.0 package with a ban, upgraded to this tree's package |
 
 ## Requirements

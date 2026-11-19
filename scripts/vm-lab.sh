@@ -6,6 +6,7 @@
 #   scripts/vm-lab.sh install   build for the VM's arch, copy in, install, start services
 #   scripts/vm-lab.sh smoke     hardening checks + brute force -> ban -> unban
 #   scripts/vm-lab.sh all       up + install + smoke (default)
+#   scripts/vm-lab.sh harden    warden harden plan, apply, confirm, rollback on the real sshd (after install)
 #   scripts/vm-lab.sh matrix    all, on every lab distro in turn; stops each VM after
 #   scripts/vm-lab.sh upgrade   fresh VM: v0.3.0 .deb, a ban, upgrade to this tree's .deb
 #   scripts/vm-lab.sh kit       fresh VM: the RareCloud first-boot kit from a local mirror (recipe,
@@ -115,6 +116,12 @@ smoke() {
   require_running
   vm sudo test -x /usr/local/bin/warden || { echo "warden is not installed: scripts/vm-lab.sh install" >&2; exit 1; }
   vm sudo bash "$STAGE_DIR/deploy/vm/guest-smoke.sh"
+}
+
+harden() {
+  require_running
+  vm sudo test -x /usr/local/bin/warden || { echo "warden is not installed: scripts/vm-lab.sh install" >&2; exit 1; }
+  vm sudo bash "$STAGE_DIR/deploy/vm/guest-harden.sh"
 }
 
 # matrix runs `all` on every lab distro, one VM each, and stops each VM after
@@ -229,6 +236,7 @@ case "${1:-all}" in
   up)      up ;;
   install) install ;;
   smoke)   smoke ;;
+  harden)  harden ;;   # warden harden on a real sshd (F2)
   all)     up; install; smoke ;;
   matrix)  matrix ;;
   upgrade) upgrade ;;
