@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"context"
 	"github.com/pax-k/warden/pkg/model"
@@ -109,5 +110,38 @@ func TestSingleIntelBlocks(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "enricher.cdncheck is already") {
 		t.Fatalf("a single cdncheck block was refused: %v", err)
+	}
+}
+
+func TestStoreRetention(t *testing.T) {
+	for _, tc := range []struct {
+		yaml    string
+		inc     time.Duration
+		act     time.Duration
+		wantErr string
+	}{
+		{"", 0, 0, ""},
+		{"store: {retention: {incidents: 2160h, chat: 720h}}\n", 2160 * time.Hour, 0, ""},
+		{"pipeline: {incident_retention: 720h, action_retention: 240h}\n", 720 * time.Hour, 240 * time.Hour, ""},
+		{"pipeline: {incident_retention: 720h}\nstore: {retention: {incidents: 720h}}\n", 720 * time.Hour, 0, ""},
+		{"pipeline: {incident_retention: 720h}\nstore: {retention: {incidents: 2160h}}\n", 0, 0, "disagree"},
+		{"store: {retention: {findings: 10m}}\n", 0, 0, "store.retention.findings"},
+		{"store: {retention: {chat: -1h}}\n", 0, 0, "store.retention.chat"},
+		{"store: {warn_bytes: -1}\n", 0, 0, "store.warn_bytes"},
+	} {
+		c, err := Parse([]byte(base + tc.yaml))
+		if tc.wantErr != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("%q: err %v, want %q", tc.yaml, err, tc.wantErr)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%q: %v", tc.yaml, err)
+			continue
+		}
+		if c.Store.Retention.Incidents != tc.inc || c.Store.Retention.Actions != tc.act {
+			t.Errorf("%q: retention %+v", tc.yaml, c.Store.Retention)
+		}
 	}
 }

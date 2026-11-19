@@ -16,8 +16,8 @@ log_level: info                # debug | info | warn | error
 pipeline:
   queue_size: 10000            # raw records buffered; overflow is dropped and counted, never blocks sources
   retention: 168h              # keep raw events for 7 days
-  incident_retention: 0s       # prune closed incidents older than this; 0s keeps them all
-  action_retention: 0s         # prune finished actions (expired, reverted, denied, ...) older than this; 0s keeps them all
+  # incident_retention and action_retention are the old names of
+  # store.retention.incidents and .actions; they still work in v0.4.
 
 # --- Sources: where log lines come from. `tag` routes records to a parser. ---
 sources:
@@ -73,6 +73,20 @@ rules:
 store:
   drop_alert: 100               # alert when this many events are dropped within drop_window (0: off)
   drop_window: 5m
+  warn_bytes: 0                 # store health warns once the database and WAL pass this many bytes (0: off)
+  # History older than a window is pruned hourly; 0s keeps everything (the
+  # default). Kept whatever the window: open incidents, incidents behind an
+  # active ban, a pending approval or an operator label, applied and pending
+  # actions, the two latest audit runs, approved drafts, labelled decisions and
+  # every label. `warden store vacuum` gives the space back on stores made
+  # before v0.4.
+  retention:
+    incidents: 0s               # closed incidents, by last update (e.g. 2160h = 90 days)
+    actions: 0s                 # finished actions: expired, reverted, rejected, denied, failed, dry-run
+    findings: 0s                # audit runs and their findings
+    chat: 0s                    # chat conversations, by last message (e.g. 720h)
+    drafts: 0s                  # rejected and retired rule drafts
+    decisions: 0s               # decision-log rows with no label (labels are eval data and are kept)
 
 # --- Enrichers: add facts to events between parsing and detection. ---
 enrichers:
@@ -118,6 +132,10 @@ enrichers:
   # CVE-labelled incidents (nuclei-cves pack): evidence lists them, policy
   # rules can match `kev: true`, and the analyst and chat have cve_info.
   - module: enricher.cve
+    # config:
+    #   debian_release: bookworm          # default: this host's, on Debian; none = off
+    #   ubuntu_release: noble             # default: this host's, on Ubuntu; none = off
+    #   min_ratio: { ubuntu-security: 0.5 }  # shrink guard per source (default 0.8)
 
 detectors:
   - module: detector.threshold
@@ -239,6 +257,10 @@ chat:
 # address, counts, times and rule ids leave the host. Add under notifiers:
 #   - module: notifier.sighting
 #     config: { target: misp, url: "https://misp.example", key_env: MISP_KEY }
+#   - module: notifier.sighting
+#     name: stix
+#     # max_bytes rotates the file (path.1 … path.<keep>); 0, the default, never rotates
+#     config: { target: stix-file, path: /var/lib/warden/sightings.jsonl, max_bytes: 67108864, keep: 3 }
 
 # Ship incidents, actions and audit findings to a SIEM as OCSF records
 # (exporter.otlp, exporter.http with json_lines | splunk_hec | elastic_bulk,

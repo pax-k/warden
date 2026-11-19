@@ -289,6 +289,16 @@ finished actions (`pipeline.incident_retention`, `pipeline.action_retention`).
 - `warden doctor` lists orphaned intel, geoip and temp files.
 - cdncheck's refreshed copy stored gzip.
 
+**Done (T3):** as listed, with these choices. `store.retention` folds in
+`pipeline.incident_retention` / `action_retention` (aliases for v0.4) and
+every window defaults to 0; `warden init` writes suggested windows as
+comments only (operator, 2026-11-19). `store.retention.decisions` prunes
+decision-log rows without a label; labels are never pruned. Approved drafts
+are kept (a live rule follows their mode). New stores are created with
+`auto_vacuum=INCREMENTAL` through a VACUUM of the empty file, since the WAL
+pragma has already written the header. On a store with 90 days of
+incidents, a 30-day window took it from 5.4 MiB to 2.0 MiB.
+
 ## Open questions
 
 - **Rollup granularity.** Per-minute rollups by (kind, service) are cheap.

@@ -39,8 +39,8 @@ type HealthFunc func(ctx context.Context, socket string) (core.Health, error)
 
 // Doctor checks an install: config, the warden user, log sources,
 // never-touch, services, the enforcer socket, daemon health, the platform
-// and its probes (nftables, network namespace, datapath), other firewalls
-// and the clock.
+// and its probes (nftables, network namespace, datapath), other firewalls,
+// the clock, and data files nothing uses.
 func Doctor(ctx context.Context, s System, configPath string, health HealthFunc) []Result {
 	var rs []Result
 	add := func(status, check, format string, a ...any) {
@@ -85,6 +85,7 @@ func Doctor(ctx context.Context, s System, configPath string, health HealthFunc)
 	rs = append(rs, checkClock(s)...)
 	rs = append(rs, checkFeedURLs(cfg)...)
 	rs = append(rs, checkSenders(s, cfg, configPath)...)
+	rs = append(rs, checkDataFiles(s, cfg)...)
 	return rs
 }
 

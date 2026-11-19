@@ -73,6 +73,8 @@ func intelSources(load func() (*config.Config, error), dir string, allowShrink b
 				}
 				ls.AllowShrink = allowShrink
 				src = ls
+			} else if sa, ok := src.(intel.ShrinkAllower); ok && allowShrink {
+				src = sa.AllowShrink()
 			}
 			out = append(out, src)
 		}

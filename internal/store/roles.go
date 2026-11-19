@@ -146,7 +146,14 @@ type DecisionLog interface {
 // Maintenance is retention, row counts, health and shutdown.
 type Maintenance interface {
 	Prune(ctx context.Context, before time.Time) (int64, error)
-	PruneHistory(ctx context.Context, incidentsBefore, actionsBefore time.Time) (int64, error)
+	PruneHistory(ctx context.Context, r Retention) (map[string]int64, error)
+	// Checkpoint truncates the WAL; IncrementalVacuum returns free pages
+	// to the disk (stores created with incremental auto-vacuum); Vacuum
+	// rewrites the whole file and switches it to incremental auto-vacuum.
+	Checkpoint(ctx context.Context) error
+	IncrementalVacuum(ctx context.Context) error
+	Vacuum(ctx context.Context) error
+	AutoVacuum(ctx context.Context) (string, error)
 	Optimize(ctx context.Context) error
 	Counts(ctx context.Context, now time.Time) (map[string]int, error)
 	WriteErrors() uint64

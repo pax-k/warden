@@ -20,7 +20,7 @@ func TestExampleConfigDecodes(t *testing.T) {
 	if err := yaml.Unmarshal(b, &c); err != nil {
 		t.Fatalf("deploy/warden.example.yaml: %v", err)
 	}
-	if c.Pipeline.IncidentRetention != 0 || c.Pipeline.ActionRetention != 0 {
-		t.Fatalf("history retention must default to keeping everything: %+v", c.Pipeline)
+	if c.Pipeline.IncidentRetention != 0 || c.Pipeline.ActionRetention != 0 || c.Store.Retention != (StoreRetention{}) || c.Store.WarnBytes != 0 {
+		t.Fatalf("history retention must default to keeping everything: %+v %+v", c.Pipeline, c.Store)
 	}
 }

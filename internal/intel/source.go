@@ -82,6 +82,13 @@ func dueSlack(refresh time.Duration) time.Duration {
 	return min(refresh/10, 5*time.Minute)
 }
 
+// ShrinkAllower is a Source whose shrink guard `warden intel update
+// --allow-shrink` lifts for one run: the operator checked that the source
+// really shrank.
+type ShrinkAllower interface {
+	AllowShrink() Source
+}
+
 // ListSource is an IP list stored as <dir>/<name>.txt plus metadata.
 type ListSource struct {
 	List

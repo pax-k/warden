@@ -240,7 +240,7 @@ enabled in your config.
 | `analyst.openaicompat` | attacker | the configured base_url (incident evidence and the events the model asks for) |
 | `chat.anthropic` | host | the Anthropic API (what the operator asks, and the warden state the agent reads) |
 | `enricher.cdncheck` | own | raw.githubusercontent.com (the cdncheck ranges, from warden intel update) |
-| `enricher.cve` | own | cisa.gov, empiricalsecurity.com and security-tracker.debian.org (from warden intel update) |
+| `enricher.cve` | own | cisa.gov, empiricalsecurity.com, and security-tracker.debian.org or security-metadata.canonical.com (from warden intel update) |
 | `enricher.geoip` | own | download.db-ip.com (from warden geoip update) |
 | `enricher.iplist` | own | the list publishers (from warden intel update) |
 | `exporter.http` | host | the configured SIEM endpoint (OCSF incidents, actions and findings) |
@@ -340,6 +340,42 @@ into the decision log with the actor (`ctl:<user>` from the socket, or `web`
 for the dashboard, which has one shared token), so rules and models can be
 measured later. The newest label on a target counts; older ones are kept.
 Approve, reject and unban also record the actor in the action's decision.
+
+### Disk and retention
+
+Raw events are kept for `pipeline.retention` (7 days). Everything else
+(incidents, actions, audit runs, chat, rule drafts, the decision log) is kept
+until you set a window under `store.retention`; `warden init` writes the
+suggested windows as comments. The hourly prune deletes what is past each
+window, then gives the space back to the disk. It always keeps open
+incidents, incidents behind an active ban, a pending approval or an operator
+label, applied and pending actions, the two latest audit runs, approved drafts,
+labelled decisions and every label.
+
+```yaml
+store:
+  warn_bytes: 2147483648   # the store health item warns past 2 GiB (0: off)
+  retention:
+    incidents: 2160h       # 90 days
+    chat: 720h             # 30 days
+```
+
+`warden ctl health` shows the store size and the free space in `data_dir`;
+it warns under 1 GiB free and fails under 100 MiB. Stores created before
+v0.4 don't give freed space back on their own. Run this once (it needs free
+space about the size of the database; stop the daemon first):
+
+```bash
+sudo systemctl stop wardend
+sudo -u warden warden store vacuum
+sudo systemctl start wardend
+```
+
+`pipeline.incident_retention` and `pipeline.action_retention` still work in
+v0.4 as aliases of `store.retention.incidents` and `.actions`.
+
+`warden doctor` lists files in the intel and geoip directories that no
+configured source uses, and temp files left by an interrupted download.
 
 How policy turns proposals into bans, asks and dry runs, and every matcher a
 policy rule can use: [policy.md](policy.md). What happens when a part fails:
@@ -555,12 +591,29 @@ rules name CVEs (the shipped `nuclei-cves` pack):
   `cve_info` tool;
 - `auditor.updates` says which CVEs each pending update fixes, KEV ones first
   (finding `update-fixes-cves:<package>`, high when one is known exploited):
-  on dnf systems from `dnf updateinfo --with-cve`, on Debian from the Debian
+  on dnf systems from `dnf updateinfo --with-cve`; on Debian from the Debian
   Security Tracker feed for the host's release (source `debian-security`,
-  fetched only on Debian; set `debian_release` to override or `none`). The
-  feed lists only vulnerabilities still open in the release, so an update on
-  a long-unpatched host may fix more than it shows. Ubuntu has no such feed
-  yet; there only the counts are reported.
+  fetched only on Debian; set `debian_release` to override or `none`); on
+  Ubuntu from Canonical's Ubuntu Security Notices OVAL for the host's release
+  (source `ubuntu-security`, about 2 MB a day, CC BY-SA 4.0; fetched only on
+  Ubuntu and derivatives that name their Ubuntu base; set `ubuntu_release` to
+  override or `none`). The Debian feed lists only vulnerabilities still open
+  in the release, so an update on a long-unpatched host may fix more than it
+  shows. The Ubuntu feed lists every notice, but notices that match kernel
+  packages by name pattern are skipped, so kernel updates show only as
+  counts. A feed copy older than 7 days is no longer used, so turning a feed
+  off (or a timer that stopped) can't leave findings from old data.
+
+  Each of these downloads has a shrink guard: one with fewer than
+  `min_ratio` (default 0.8) of the last copy's entries is refused and the
+  last copy stays. Set it per source, or accept a real shrink once with
+  `warden intel update --allow-shrink`:
+
+  ```yaml
+  - module: enricher.cve
+    config:
+      min_ratio: { ubuntu-security: 0.5 }   # cisa-kev, first-epss, debian-security, ubuntu-security
+  ```
 
 **Indicator feeds: TAXII, OpenCTI, MISP.** A list can also come from your own
 threat-intel platform, with your token:

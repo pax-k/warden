@@ -28,6 +28,7 @@ tor-exits         150     # 704
 cdncheck          25000   # 124894
 cisa-kev          1000    # 1782; the catalogue only grows
 first-epss        100000  # 408395
+ubuntu-security   700     # 3478 CVEs for noble on 2026-11-19
 "
 
 work=$(mktemp -d)
@@ -38,7 +39,7 @@ if [[ -z $warden ]]; then
 	go build -o "$warden" ./cmd/warden
 fi
 
-lists=$(echo "$FLOORS" | awk 'NF && $1 !~ /^(cdncheck|cisa-kev|first-epss)$/ {printf "%s%s", sep, $1; sep=", "}')
+lists=$(echo "$FLOORS" | awk 'NF && $1 !~ /^(cdncheck|cisa-kev|first-epss|ubuntu-security)$/ {printf "%s%s", sep, $1; sep=", "}')
 cat >"$work/warden.yaml" <<YAML
 data_dir: $work
 enrichers:
@@ -47,7 +48,7 @@ enrichers:
   - module: enricher.cdncheck
     config: { dir: $work/intel }
   - module: enricher.cve
-    config: { dir: $work/intel }
+    config: { dir: $work/intel, ubuntu_release: noble, debian_release: none }
 enforcer:
   actuators:
     - module: actuator.dryrun

@@ -167,11 +167,11 @@ func TestPruneHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n, err := s.PruneHistory(ctx, time.Time{}, time.Time{}); err != nil || n != 0 {
-		t.Fatalf("zero times must keep everything: %d %v", n, err)
+	if n, err := s.PruneHistory(ctx, Retention{}); err != nil || len(n) != 0 {
+		t.Fatalf("zero times must keep everything: %v %v", n, err)
 	}
-	if n, err := s.PruneHistory(ctx, time.Time{}, time.Now().Add(-time.Hour)); err != nil || n != 2 {
-		t.Fatalf("pruned %d, want the expired and denied ones: %v", n, err)
+	if n, err := s.PruneHistory(ctx, Retention{Actions: time.Now().Add(-time.Hour)}); err != nil || n["actions"] != 2 {
+		t.Fatalf("pruned %v, want the expired and denied ones: %v", n, err)
 	}
 	if rows, _ := s.ListActions(ctx, "", 10); len(rows) != 2 {
 		t.Fatalf("left %d actions", len(rows))

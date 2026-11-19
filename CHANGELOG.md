@@ -19,6 +19,20 @@ any address banned without compromising anything.
 - `scripts/lab-soak.sh` replays the traffic corpus and an SSH brute force on
   the lab VM and samples memory, CPU, store size, drops and unparsed lines
   into a CSV. `make vm-lab-kit` proves the first-boot kit on a fresh VM.
+- **Retention for history.** `store.retention` sets a window per table:
+  incidents, actions, findings, chat, drafts and decisions. Every window is
+  off by default (keep everything), and `warden init` writes suggested
+  windows as comments. Rows an active ban, a pending approval or an operator
+  label depends on are always kept, and labels are never pruned. After each
+  prune the WAL is checkpointed and, on new stores, freed pages go back to
+  the disk. `store.warn_bytes` makes the store health item warn past a size.
+- `warden store vacuum` gives the space back on stores created before v0.4
+  and switches them to incremental auto-vacuum.
+- `warden doctor` lists intel and geoip files no configured source uses, and
+  temp files left by interrupted downloads.
+- `notifier.sighting` stix-file rotates with `max_bytes` and `keep` (off by
+  default).
+- `enricher.cdncheck` stores its refreshed copy gzip (`cdncheck.json.gz`).
 - **`warden init` profiles.** init recognises sshd, nginx, Apache, Caddy
   and Traefik from their logs, systemd units, packages and listening ports,
   and names a profile for each in the config (`profiles: [ssh, nginx]`), with
@@ -74,6 +88,14 @@ any address banned without compromising anything.
   `release-facts.env`. A test fails when goreleaser, install.sh or the
   first-boot kit disagree with it, or when a workflow uses an action that is
   not pinned by commit SHA. The workflows' actions are now pinned.
+- `auditor.updates` names the CVEs that pending updates fix on Ubuntu too,
+  known exploited (KEV) ones first, as on Debian. `warden intel update` keeps
+  Canonical's Ubuntu Security Notices OVAL for the host's release (source
+  `ubuntu-security`, about 2 MB a day, CC BY-SA 4.0). `ubuntu_release` on
+  `enricher.cve` overrides the release or turns it off with `none`.
+- `enricher.cve` sources (`cisa-kev`, `first-epss`, `debian-security`,
+  `ubuntu-security`) each have a shrink guard, `min_ratio` (default 0.8, as
+  before), and `warden intel update --allow-shrink` now reaches them too.
 - Open incidents survive a daemon restart. At start, incidents updated within
   `correlation.window` go back into the correlator, so an attack that goes on
   after a restart or upgrade continues the same incident (same id, signals and
@@ -92,9 +114,15 @@ any address banned without compromising anything.
 - A new config from `warden init` names profiles from
   `/usr/share/warden/catalogue/profiles/`, so a manual install must copy
   that directory too (docs/install.md).
-- The store migrates itself on first start (migrations 0007 to 0009: draft
-  modes, outbox refs, the decision log). Drafts approved before the upgrade
-  keep enforcing.
+- The store migrates itself on first start (migrations 0007 to 0011: draft
+  modes, outbox refs, the decision log, indexes). Drafts approved before the
+  upgrade keep enforcing.
+- Stores created before v0.4 don't shrink after a prune. Run
+  `warden store vacuum` once, with the daemon stopped, to switch them to
+  incremental auto-vacuum.
+- `pipeline.incident_retention` and `pipeline.action_retention` are now
+  aliases of `store.retention.incidents` and `.actions`; move them before
+  v0.5. Setting both to different values is a config error.
 - The enforcer now accepts only root and the `warden` user's uid when
   `enforcer.allowed_uids` is empty. Before, any member of the socket's
   group could call it directly. Set `allowed_uids` if your daemon runs as
@@ -184,7 +212,8 @@ any address banned without compromising anything.
 - nftables reconcile sends bans in chunks and reads them back; refreshing a
   ban is one batch.
 - New opt-in `pipeline.incident_retention` and `pipeline.action_retention`
-  (default: keep everything).
+  (default: keep everything). In v0.4 they are aliases of
+  `store.retention.incidents` and `.actions`.
 - New metrics: `warden_source_up`, `warden_source_lines_skipped_total`,
   `warden_parser_ambiguous_total`, `warden_parser_untrusted_total`,
   `warden_detector_keys_shed_total`, `warden_store_write_errors_total`,
