@@ -1,0 +1,64 @@
+# Example rule pack for Caddy's JSON access log, read with parser.json.
+#
+# parser.json maps JSON paths onto events, so a Caddy log gives the same
+# http.req events as an nginx one: path-probe patterns and http rules work on
+# it unchanged. Use the same mapping in warden.yaml:
+#
+#   sources:
+#     - {name: caddy, module: source.file, tag: caddy, config: {paths: [/var/log/caddy/access.log]}}
+#   parsers:
+#     - name: caddy
+#       module: parser.json
+#       config: <the parser.config block below>
+#
+# request.remote_ip is the TCP peer. Use request.client_ip only when Caddy's
+# trusted_proxies is set, or a client can name any address in a header.
+pack:
+  id: example-caddy-json
+  version: 1
+  description: Example - scanner paths in a Caddy JSON access log (parser.json)
+  mode: monitor
+
+pathprobe:
+  - { contains: "/.aws/credentials", weight: 3 }
+  - { contains: "/actuator/env", weight: 3 }
+
+tests:
+  - name: probes in a caddy log
+    log_type: caddy
+    parser:
+      module: parser.json
+      config:
+        tags: [caddy]
+        kind: http.req
+        match: { logger: http.log.access }
+        src_ip: request.remote_ip
+        time: ts
+        time_format: unix
+        fields:
+          method: request.method
+          uri: request.uri
+          proto: request.proto
+          status: status
+          bytes: size
+          ua: request.headers.User-Agent
+          host: request.host
+    log: |
+      {"level":"info","ts":1763546400.25,"logger":"http.log.access","msg":"handled request","request":{"remote_ip":"203.0.113.7","remote_port":"51234","client_ip":"203.0.113.7","proto":"HTTP/1.1","method":"GET","host":"example.com","uri":"/.aws/credentials","headers":{"User-Agent":["curl/8.5.0"]}},"duration":0.0004,"size":0,"status":404}
+      {"level":"info","ts":1763546401.25,"logger":"http.log.access","msg":"handled request","request":{"remote_ip":"203.0.113.8","remote_port":"51235","client_ip":"203.0.113.8","proto":"HTTP/2.0","method":"GET","host":"example.com","uri":"/%61ctuator/env?x=1","headers":{"User-Agent":["Go-http-client/1.1"]}},"duration":0.0004,"size":0,"status":404}
+      {"level":"info","ts":1763546402.25,"logger":"http.log.access","msg":"handled request","request":{"remote_ip":"198.51.100.9","remote_port":"51236","client_ip":"198.51.100.9","proto":"HTTP/2.0","method":"GET","host":"example.com","uri":"/blog/","headers":{"User-Agent":["Mozilla/5.0"]}},"duration":0.0004,"size":512,"status":200}
+      {"level":"error","ts":1763546403.25,"logger":"http.log.error","msg":"dial tcp: connection refused","request":{"remote_ip":"203.0.113.9","uri":"/.aws/credentials"}}
+    expect:
+      rules: { example-caddy-json-path-probe: 2 }
+      incidents: 2
+      keys: ["src_ip:203.0.113.7", "src_ip:203.0.113.8"]
+
+  - name: ordinary traffic
+    log_type: caddy
+    parser:
+      module: parser.json
+      config: { tags: [caddy], kind: http.req, src_ip: request.remote_ip, fields: { uri: request.uri, status: status } }
+    log: |
+      {"logger":"http.log.access","request":{"remote_ip":"198.51.100.9","uri":"/"},"status":200}
+    expect:
+      rules: {}

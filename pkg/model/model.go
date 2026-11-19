@@ -20,16 +20,8 @@ type RawRecord struct {
 	Meta   map[string]string // source-specific (journald fields, file path…)
 }
 
-// Event kinds produced by built-in parsers.
-const (
-	KindAuthFail    = "auth.fail"
-	KindAuthOK      = "auth.ok"
-	KindAuthInvalid = "auth.invalid_user"
-	KindAuthPreauth = "auth.preauth_disconnect"
-	KindHTTPRequest = "http.req"
-)
-
-// Event is a normalized observation.
+// Event is a normalized observation. Kind is one of the kinds declared in
+// kinds.go; well-known Fields names are the Field* constants there.
 type Event struct {
 	ID     string            `json:"id"`
 	Time   time.Time         `json:"time"`

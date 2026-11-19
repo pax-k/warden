@@ -63,6 +63,11 @@ func trustedSSHD(meta map[string]string) bool {
 	return meta["uid"] == "0"
 }
 
+// Emits implements module.KindEmitter.
+func (p *Parser) Emits() []string {
+	return []string{model.KindAuthFail, model.KindAuthOK, model.KindAuthInvalid, model.KindAuthPreauth}
+}
+
 func (p *Parser) Accepts(r *model.RawRecord) bool {
 	return p.tags[r.Tag] || isSSHIdent(r.Meta["ident"])
 }

@@ -19,7 +19,9 @@ import (
 	_ "github.com/pax-k/warden/modules/detector/pathprobe"
 	_ "github.com/pax-k/warden/modules/detector/threshold"
 	_ "github.com/pax-k/warden/modules/enricher/geoip"
+	_ "github.com/pax-k/warden/modules/parser/json"
 	_ "github.com/pax-k/warden/modules/parser/nginx"
+	_ "github.com/pax-k/warden/modules/parser/regex"
 	_ "github.com/pax-k/warden/modules/parser/sshd"
 )
 

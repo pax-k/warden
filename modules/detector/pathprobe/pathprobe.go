@@ -56,6 +56,41 @@ type config struct {
 	Severity      model.Severity `yaml:"severity"`
 	BlockTTL      time.Duration  `yaml:"block_ttl"`
 	NoPropose     bool           `yaml:"no_propose"`
+	// Kind is the event kind scored (default http.req).
+	Kind string `yaml:"kind"`
+	// Fields names the event fields read: path (normalized, also decides
+	// "answered" for CVE patterns), uri (the raw target) and status.
+	Fields Fields `yaml:"fields"`
+	// Key is the event field the score is kept per (default src_ip). A
+	// block_ip is proposed only when the key is src_ip.
+	Key string `yaml:"key"`
+	// Labels replace the default ones (confidence 2, spoofable 0, T1595.003).
+	Labels *model.Labels `yaml:"labels"`
+}
+
+// Fields names the event fields pathprobe reads.
+type Fields struct {
+	Path   string `yaml:"path"`
+	URI    string `yaml:"uri"`
+	Status string `yaml:"status"`
+}
+
+func (c *config) defaults() {
+	if c.Kind == "" {
+		c.Kind = model.KindHTTPRequest
+	}
+	if c.Fields.Path == "" {
+		c.Fields.Path = model.FieldPath
+	}
+	if c.Fields.URI == "" {
+		c.Fields.URI = model.FieldURI
+	}
+	if c.Fields.Status == "" {
+		c.Fields.Status = model.FieldStatus
+	}
+	if c.Key == "" {
+		c.Key = "src_ip"
+	}
 }
 
 type Detector struct {
@@ -64,6 +99,7 @@ type Detector struct {
 	win      *window.Windows
 	match    *matcher
 	hasCVE   bool
+	labels   *model.Labels
 	answered map[string]time.Time // key|pattern -> last cve-probe-answered signal
 	// lastSweep and onShed bound the answered map (see answeredSignal).
 	lastSweep time.Time
@@ -98,6 +134,12 @@ type Options struct {
 	Severity  model.Severity
 	BlockTTL  time.Duration
 	NoPropose bool
+	// Kind, Fields, Key and Labels as in the module config; zero values take
+	// the defaults (http.req, path/uri/status, src_ip, the probe labels).
+	Kind   string
+	Fields Fields
+	Key    string
+	Labels *model.Labels
 }
 
 // New builds a path-probe detector for the given patterns under its own rule
@@ -108,7 +150,8 @@ func New(ruleID string, patterns []Pattern, o Options) (*Detector, error) {
 		return nil, fmt.Errorf("pathprobe: rule id and patterns are required")
 	}
 	cfg := config{Patterns: append([]Pattern{}, patterns...), Threshold: o.Threshold, Window: o.Window,
-		Severity: o.Severity, BlockTTL: o.BlockTTL, NoPropose: o.NoPropose}
+		Severity: o.Severity, BlockTTL: o.BlockTTL, NoPropose: o.NoPropose,
+		Kind: o.Kind, Fields: o.Fields, Key: o.Key, Labels: o.Labels}
 	if cfg.Threshold == 0 {
 		cfg.Threshold = 3
 	}
@@ -165,6 +208,18 @@ func (d *Detector) setup(cfg config) error {
 	if cfg.Threshold <= 0 || cfg.Window <= 0 {
 		return fmt.Errorf("pathprobe: threshold and window must be > 0")
 	}
+	cfg.defaults()
+	if !model.KnownKind(cfg.Kind) {
+		return fmt.Errorf("pathprobe: kind %q is not a declared event kind", cfg.Kind)
+	}
+	if l := cfg.Labels; l != nil {
+		if l.Confidence < 0 || l.Confidence > 3 || l.Spoofable < 0 || l.Spoofable > 3 {
+			return fmt.Errorf("pathprobe: labels confidence and spoofable must be 0-3")
+		}
+		d.labels = l
+	} else {
+		d.labels = probeLabels
+	}
 	d.cfg = cfg
 	d.win = window.New(cfg.Window, 0, cfg.Threshold)
 	keys := make([]string, len(cfg.Patterns))
@@ -180,7 +235,11 @@ func (d *Detector) setup(cfg config) error {
 }
 
 func (d *Detector) Observe(e *model.Event) []model.Signal {
-	if e.Kind != model.KindHTTPRequest || !e.SrcIP.IsValid() {
+	if e.Kind != d.cfg.Kind {
+		return nil
+	}
+	key := e.Field(d.cfg.Key)
+	if key == "" {
 		return nil
 	}
 	weight, hit := 0, ""
@@ -203,21 +262,22 @@ func (d *Detector) Observe(e *model.Event) []model.Signal {
 			cves = append(cves, pat.CVE...)
 		}
 	}
-	d.match.find(e.Fields["path"], visit(true))
-	d.match.find(strings.ToLower(e.Fields["uri"]), visit(false))
+	d.match.find(strings.ToLower(e.Fields[d.cfg.Fields.Path]), visit(true))
+	d.match.find(strings.ToLower(e.Fields[d.cfg.Fields.URI]), visit(false))
 	if weight == 0 {
 		return nil
 	}
 	var out []model.Signal
-	labels := probeLabels
+	labels := d.labels
+	status := e.Fields[d.cfg.Fields.Status]
 	if len(cves) > 0 {
-		l := *probeLabels
+		l := *d.labels
 		l.CVE = (&model.Labels{}).Merge(&model.Labels{CVE: cves}).CVE
 		labels = &l
 		// Answered only counts for the path itself: a payload in the query
 		// string of a page that exists says nothing about the software.
-		if cveHit != "" && succeeded(e.Fields["status"]) {
-			out = append(out, d.answeredSignal(e, cveHit, labels)...)
+		if cveHit != "" && succeeded(status) {
+			out = append(out, d.answeredSignal(e, key, status, cveHit, labels)...)
 		}
 	}
 	// Weight-1 patterns name software a site may really run (/wp-login.php,
@@ -225,10 +285,9 @@ func (d *Detector) Observe(e *model.Event) []model.Signal {
 	// ordinary requests, so they count only when the server answered with an
 	// error (it is not there) or the status is unknown. A WordPress user
 	// loading the login page and its assets is not a probe.
-	if weight == 1 && answered(e.Fields["status"]) {
+	if weight == 1 && answered(status) {
 		return nil
 	}
-	key := e.SrcIP.String()
 	score := d.win.Add(key, e.Time, hit, weight, e.ID, false)
 	if score < d.cfg.Threshold {
 		return out
@@ -242,12 +301,12 @@ func (d *Detector) Observe(e *model.Event) []model.Signal {
 		Time:     e.Time,
 		RuleID:   d.ruleID,
 		Severity: d.cfg.Severity,
-		Key:      "src_ip:" + key,
+		Key:      d.cfg.Key + ":" + key,
 		Summary:  fmt.Sprintf("%s: probe score %d from %s within %s (last match %q)", d.ruleID, score, key, d.cfg.Window, hit),
 		EventIDs: ids,
 		Labels:   labels,
 	}
-	if !d.cfg.NoPropose {
+	if d.proposes() {
 		s.Proposes = []model.Proposal{{Kind: model.ActBlockIP, Target: key, TTL: d.cfg.BlockTTL, Reason: s.Summary, By: "rule:" + d.ruleID, Labels: labels}}
 	}
 	return append(out, s)
@@ -257,8 +316,7 @@ func (d *Detector) Observe(e *model.Event) []model.Signal {
 // run the vulnerable software, so the operator should look now. Critical,
 // notify only (the requester is handled by the path-probe score). At most
 // once per source and pattern per window.
-func (d *Detector) answeredSignal(e *model.Event, pattern string, labels *model.Labels) []model.Signal {
-	key := e.SrcIP.String()
+func (d *Detector) answeredSignal(e *model.Event, key, status, pattern string, labels *model.Labels) []model.Signal {
 	k := key + "|" + pattern
 	if last, ok := d.answered[k]; ok && e.Time.Sub(last) < d.cfg.Window {
 		return nil
@@ -286,8 +344,8 @@ func (d *Detector) answeredSignal(e *model.Event, pattern string, labels *model.
 		Time:     e.Time,
 		RuleID:   rid,
 		Severity: model.SevCritical,
-		Key:      "src_ip:" + key,
-		Summary:  fmt.Sprintf("%s: %s answered %s to a probe for %s (%q)", rid, key, e.Fields["status"], strings.Join(labels.CVE, ", "), pattern),
+		Key:      d.cfg.Key + ":" + key,
+		Summary:  fmt.Sprintf("%s: %s answered %s to a probe for %s (%q)", rid, key, status, strings.Join(labels.CVE, ", "), pattern),
 		EventIDs: []string{e.ID},
 		Labels:   labels,
 	}}
@@ -298,9 +356,9 @@ func (d *Detector) Rules() []module.RuleInfo {
 	info := module.RuleInfo{
 		ID: d.ruleID, Severity: d.cfg.Severity,
 		Description: "Requests for paths that only scanners ask for (.env, .git, traversal, …, and software the site does not run)",
-		Summary:     fmt.Sprintf("probe score %d per src_ip within %s (%d patterns)", d.cfg.Threshold, d.cfg.Window, len(d.cfg.Patterns)),
+		Summary:     fmt.Sprintf("probe score %d per %s within %s (%d patterns)", d.cfg.Threshold, d.cfg.Key, d.cfg.Window, len(d.cfg.Patterns)),
 	}
-	if !d.cfg.NoPropose {
+	if d.proposes() {
 		info.Proposes = model.ActBlockIP
 	}
 	out := []module.RuleInfo{info}
@@ -308,11 +366,14 @@ func (d *Detector) Rules() []module.RuleInfo {
 		out = append(out, module.RuleInfo{
 			ID: AnsweredRuleID(d.ruleID), Severity: model.SevCritical,
 			Description: "A probe for a known CVE path that the server answered 2xx: the host may run the vulnerable software",
-			Summary:     "CVE path-probe pattern and status 2xx, per src_ip and pattern within " + d.cfg.Window.String(),
+			Summary:     "CVE path-probe pattern and status 2xx, per " + d.cfg.Key + " and pattern within " + d.cfg.Window.String(),
 		})
 	}
 	return out
 }
+
+// proposes reports whether fires propose a block: only for addresses.
+func (d *Detector) proposes() bool { return !d.cfg.NoPropose && d.cfg.Key == "src_ip" }
 
 // answered reports whether an HTTP status means the resource exists (2xx, 3xx).
 func answered(status string) bool {

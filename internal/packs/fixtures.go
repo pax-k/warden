@@ -46,7 +46,38 @@ type Fixture struct {
 	// Fields are set on every parsed event, standing in for enrichers
 	// (geo.country, intel.lists, …), which fixtures do not run.
 	Fields map[string]string `yaml:"fields,omitempty"`
-	Expect *Expect           `yaml:"expect"`
+	// Parser, when set, is the one parser the sample goes through, built
+	// with this config (parser.regex or parser.json patterns), so
+	// config-driven parsers are tested with the pack that relies on them.
+	Parser *FixtureParser `yaml:"parser,omitempty"`
+	Expect *Expect        `yaml:"expect"`
+}
+
+// FixtureParser is a parser module and its config, for one fixture.
+type FixtureParser struct {
+	Module string    `yaml:"module"`
+	Config yaml.Node `yaml:"config"`
+}
+
+// build provisions the fixture's own parser.
+func (fp *FixtureParser) build(ctx context.Context, clk clock.Clock) (module.Parser, error) {
+	m, err := module.New(fp.Module)
+	if err != nil {
+		return nil, fmt.Errorf("parser %s: %w", fp.Module, err)
+	}
+	p, ok := m.(module.Parser)
+	if !ok {
+		return nil, fmt.Errorf("%s is not a parser", fp.Module)
+	}
+	var cfg module.Config = module.EmptyConfig{}
+	if fp.Config.Kind != 0 {
+		cfg = &fp.Config
+	}
+	deps := module.Deps{Name: "fixture", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Clock: clk}
+	if err := m.Provision(ctx, deps, cfg); err != nil {
+		return nil, fmt.Errorf("parser %s: %w", fp.Module, err)
+	}
+	return p, nil
 }
 
 // Expect is a fixture's expected outcome.
@@ -81,6 +112,8 @@ func (f *Fixture) validate(i int) error {
 		return fmt.Errorf("test %s: log_type (parser tag) is required", name)
 	case (f.Log == "") == (f.LogFile == ""):
 		return fmt.Errorf("test %s: give exactly one of log and log_file", name)
+	case f.Parser != nil && !strings.HasPrefix(f.Parser.Module, "parser."):
+		return fmt.Errorf("test %s: parser.module must name a parser module (parser.regex, parser.json, …)", name)
 	}
 	return nil
 }
@@ -192,6 +225,14 @@ func runFixture(ctx context.Context, p *Pack, f *Fixture, parsers []module.Parse
 		return res
 	}
 	res.Lines = len(lines)
+	if f.Parser != nil {
+		ps, err := f.Parser.build(ctx, clock.Real{})
+		if err != nil {
+			res.Err = err
+			return res
+		}
+		parsers = []module.Parser{ps}
+	}
 	dets, err := fixtureDetectors(p)
 	if err != nil {
 		res.Err = err
