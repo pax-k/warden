@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -304,5 +305,65 @@ func TestPinnedCA(t *testing.T) {
 	}
 	if err := mk("").Export(context.Background(), batch("web1")); err == nil {
 		t.Fatal("an unpinned exporter trusted the hub's own certificate")
+	}
+}
+
+// Bad keys are limited per address; ids leave the dedup table after
+// SeenFor; the incident list says when it was cut; metrics need the token.
+func TestHubReviewFixes(t *testing.T) {
+	f := newHub(t)
+	body := []byte(`{"class_uid":2003,"metadata":{"uid":"f"}}` + "\n")
+	code := 0
+	for range FailuresPerMinute + 1 {
+		code, _ = post(t, f.srv.URL, "whk_bad", body)
+	}
+	if code != 429 {
+		t.Errorf("failed authentication %d: %d, want 429", FailuresPerMinute+1, code)
+	}
+	k := f.key(t, "web1")
+	if c, _ := post(t, f.srv.URL, k, body); c != 429 {
+		t.Errorf("a good key from a blocked address: %d (the address is limited, not the key)", c)
+	}
+	f.clock.Advance(time.Minute)
+	if c, _ := post(t, f.srv.URL, k, body); c != 200 {
+		t.Errorf("after a minute: %d", c)
+	}
+
+	ctx := context.Background()
+	for i := range 3 {
+		rec := fmt.Sprintf(`{"class_uid":2004,"time":%d,"metadata":{"uid":"i%d@1"},"finding_info":{"uid":"i%d"},"status":"open"}`+"\n", t0.UnixMilli()+int64(i), i, i)
+		if _, err := f.st.Ingest(ctx, "web1", strings.NewReader(rec), t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var page struct {
+		Incidents []Incident
+		More      bool
+	}
+	get(t, f.srv.URL+"/hub/v1/incidents?limit=2", "op-token", &page)
+	if len(page.Incidents) != 2 || !page.More {
+		t.Errorf("limit 2 of 3: %d more=%v", len(page.Incidents), page.More)
+	}
+	get(t, f.srv.URL+"/hub/v1/incidents", "op-token", &page)
+	if len(page.Incidents) != 3 || page.More {
+		t.Errorf("all 3: %d more=%v", len(page.Incidents), page.More)
+	}
+
+	var n int
+	_ = f.st.db.QueryRow(`SELECT COUNT(*) FROM seen`).Scan(&n)
+	if _, err := f.st.Ingest(ctx, "web1", strings.NewReader(""), t0.Add(SeenFor+time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var after int
+	_ = f.st.db.QueryRow(`SELECT COUNT(*) FROM seen`).Scan(&after)
+	if n == 0 || after != 0 {
+		t.Errorf("seen rows %d, then %d after SeenFor", n, after)
+	}
+
+	if c := get(t, f.srv.URL+"/metrics", "", nil); c != 401 {
+		t.Errorf("metrics without the token: %d", c)
+	}
+	if c := get(t, f.srv.URL+"/metrics", "op-token", nil); c != 200 {
+		t.Errorf("metrics with the token: %d", c)
 	}
 }

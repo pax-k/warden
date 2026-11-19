@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +37,10 @@ type Config struct {
 // RatePerMinute bounds each key's ingest requests. exporter.http sends a
 // batch every few seconds at most; kept here, not in config.
 const RatePerMinute = 120
+
+// FailuresPerMinute bounds failed authentications per client address, so
+// requests with bad keys can't keep the store busy.
+const FailuresPerMinute = 30
 
 // LoadConfig reads hub.yaml and checks it: TLS is required on any address
 // but loopback.
@@ -118,7 +123,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /hub/v1/hosts", s.operator(s.hosts))
 	mux.HandleFunc("GET /hub/v1/incidents", s.operator(s.incidents))
 	mux.HandleFunc("GET /hub/v1/bans", s.bans)
-	mux.HandleFunc("GET /metrics", s.metrics)
+	mux.HandleFunc("GET /metrics", s.operator(s.metrics))
 	return mux
 }
 
@@ -129,22 +134,39 @@ func (s *Server) count(result string) {
 }
 
 // allow takes one request from the host's bucket.
-func (s *Server) allow(host string) bool {
+func (s *Server) allow(host string) bool { return s.take("host:"+host, RatePerMinute, true) }
+
+// take refills name's bucket at rate a minute and, when spend is set,
+// takes a token from it. It reports whether a token was there.
+func (s *Server) take(name string, rate float64, spend bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.clock.Now()
-	b := s.buckets[host]
+	b := s.buckets[name]
 	if b == nil {
-		b = &bucket{tokens: RatePerMinute, last: now}
-		s.buckets[host] = b
+		if len(s.buckets) > 10000 { // bad-key buckets of many addresses: start over
+			s.buckets = map[string]*bucket{}
+		}
+		b = &bucket{tokens: rate, last: now}
+		s.buckets[name] = b
 	}
-	b.tokens = min(RatePerMinute, b.tokens+now.Sub(b.last).Minutes()*RatePerMinute)
+	b.tokens = min(rate, b.tokens+now.Sub(b.last).Minutes()*rate)
 	b.last = now
 	if b.tokens < 1 {
 		return false
 	}
-	b.tokens--
+	if spend {
+		b.tokens--
+	}
 	return true
+}
+
+func clientAddr(r *http.Request) string {
+	h, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return h
 }
 
 func bearer(r *http.Request) string {
@@ -166,8 +188,16 @@ func fail(w http.ResponseWriter, code int, msg string) {
 }
 
 func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
+	failures := "fail:" + clientAddr(r)
+	if !s.take(failures, FailuresPerMinute, false) {
+		s.count("rate_limited")
+		w.Header().Set("Retry-After", "60")
+		fail(w, http.StatusTooManyRequests, "too many failed authentications from this address")
+		return
+	}
 	host, err := s.st.Authenticate(r.Context(), bearer(r), ScopeIngest)
 	if err != nil {
+		s.take(failures, FailuresPerMinute, true)
 		s.count("unauthorized")
 		fail(w, http.StatusUnauthorized, err.Error())
 		return
@@ -229,12 +259,21 @@ func (s *Server) hosts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) incidents(w http.ResponseWriter, r *http.Request) {
-	is, err := s.st.Incidents(r.Context(), r.URL.Query().Get("host"), 0)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit <= 0 || limit > MaxIncidents {
+		limit = DefaultIncidents
+	}
+	// One more than asked says whether the list was cut.
+	is, err := s.st.Incidents(r.Context(), r.URL.Query().Get("host"), limit+1)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"incidents": is})
+	more := len(is) > limit
+	if more {
+		is = is[:limit]
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"incidents": is, "more": more})
 }
 
 // bans is readable by the operator, and by host keys with bans:read (W2's
@@ -256,13 +295,9 @@ func (s *Server) bans(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"bans": bs})
 }
 
-// metrics is the Prometheus text, on loopback only.
+// metrics is the Prometheus text, with the operator token (a local proxy
+// would make every caller look like loopback).
 func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
-	host, _, _ := net.SplitHostPort(r.RemoteAddr)
-	if !loopback(host) {
-		fail(w, http.StatusForbidden, "metrics are served on loopback only")
-		return
-	}
 	s.mu.Lock()
 	keys := make([]string, 0, len(s.counts))
 	for k := range s.counts {

@@ -40,8 +40,10 @@ CREATE TABLE IF NOT EXISTS hosts (
 CREATE TABLE IF NOT EXISTS seen (
   host TEXT NOT NULL,
   id   TEXT NOT NULL,
+  time INTEGER NOT NULL,
   PRIMARY KEY (host, id)
 );
+CREATE INDEX IF NOT EXISTS seen_time ON seen(host, time);
 -- The latest record of each incident and action, per host.
 CREATE TABLE IF NOT EXISTS incidents (
   host        TEXT NOT NULL,

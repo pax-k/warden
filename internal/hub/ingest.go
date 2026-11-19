@@ -17,6 +17,10 @@ const (
 	MaxLine = 64 << 10 // bytes per record
 )
 
+// SeenFor is how long record ids are kept for dedup: far longer than any
+// outbox keeps retrying a batch.
+const SeenFor = 7 * 24 * time.Hour
+
 // Result counts one batch.
 type Result struct {
 	Stored     int `json:"stored"`
@@ -98,7 +102,7 @@ func (s *Store) Ingest(ctx context.Context, host string, body io.Reader, now tim
 			res.Dropped++
 			continue
 		}
-		ins, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO seen(host,id) VALUES (?,?)`, host, r.Metadata.UID)
+		ins, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO seen(host,id,time) VALUES (?,?,?)`, host, r.Metadata.UID, now.UnixNano())
 		if err != nil {
 			return Result{}, err
 		}
@@ -134,6 +138,10 @@ func (s *Store) Ingest(ctx context.Context, host string, body io.Reader, now tim
 		}
 		res.Stored++
 	}
+	// Record ids are kept only as long as an outbox could still retry them.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM seen WHERE host=? AND time < ?`, host, now.Add(-SeenFor).UnixNano()); err != nil {
+		return Result{}, err
+	}
 	ts := now.UnixNano()
 	if _, err := tx.ExecContext(ctx, `UPDATE hosts SET last_seen=?, first_seen=CASE WHEN first_seen=0 THEN ? ELSE first_seen END WHERE name=?`, ts, ts, host); err != nil {
 		return Result{}, err
@@ -153,10 +161,16 @@ type Incident struct {
 	OCSF       json.RawMessage `json:"ocsf"`
 }
 
+// Incident list sizes for the fleet API.
+const (
+	DefaultIncidents = 100
+	MaxIncidents     = 1000
+)
+
 // Incidents lists incidents, newest first, for one host or all.
 func (s *Store) Incidents(ctx context.Context, host string, limit int) ([]Incident, error) {
-	if limit <= 0 || limit > 1000 {
-		limit = 100
+	if limit <= 0 || limit > MaxIncidents+1 {
+		limit = DefaultIncidents
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT host,incident_id,time,severity_id,status,key,title,data FROM incidents
 		WHERE (?='' OR host=?) ORDER BY time DESC LIMIT ?`, host, host, limit)

@@ -1050,9 +1050,12 @@ What the hub keeps and enforces:
 
 The fleet API, with `Authorization: Bearer <WARDEN_HUB_TOKEN>`:
 `GET /hub/v1/hosts` (each host with first and last seen and its open
-incidents), `GET /hub/v1/incidents[?host=web1]`, and `GET /hub/v1/bans`
+incidents), `GET /hub/v1/incidents[?host=web1&limit=500]` (newest first, at
+most 1,000; `more` says whether the list was cut), `GET /hub/v1/bans`
 (applied `block_ip` actions still in force, from every host; a host key
-with the `bans:read` scope may read it too).
+with the `bans:read` scope may read it too) and `GET /metrics`. An address
+that fails authentication 30 times in a minute is refused for the rest of
+it. Record ids are kept for a week for deduplication.
 
 ## Sending warden's conclusions to a SIEM
 
