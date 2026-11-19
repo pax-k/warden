@@ -27,18 +27,23 @@ type Chat struct {
 	cfg    config
 	name   string
 	client sdk.Client
+	idle   string
 }
+
+// Idle reports a missing API key (module.Idler): the agent then shows "not
+// configured" instead of failing every run.
+func (c *Chat) Idle() string { return c.idle }
 
 func (c *Chat) Provision(_ context.Context, deps module.Deps, mc module.Config) error {
 	cfg := claude.Defaults(32000)
 	if err := mc.Decode(&cfg); err != nil {
 		return err
 	}
-	client, _, err := cfg.Client("chat.anthropic")
+	client, idle, err := cfg.Client("chat.anthropic")
 	if err != nil {
 		return err
 	}
-	c.cfg, c.name, c.client = cfg, deps.Name, client
+	c.cfg, c.name, c.client, c.idle = cfg, deps.Name, client, idle
 	return nil
 }
 

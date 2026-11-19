@@ -31,7 +31,10 @@ func TestRunJob(t *testing.T) {
 		res, err := svc.RunJob(ctx, chat.JobRequest{Actor: "agent:investigate", Consumer: "agent", System: "s", Prompt: "investigate",
 			Allow: []string{"query_events", "propose_block"},
 			Extra: []chat.Tool{{ChatTool: module.ChatTool{Name: "submit", Schema: map[string]any{"type": "object"}},
-				Run: func(context.Context, json.RawMessage) (string, string, error) { submitted = true; return "stored", "stored", nil }}},
+				Run: func(context.Context, json.RawMessage) (string, string, error) {
+					submitted = true
+					return "stored", "stored", nil
+				}}},
 			MaxTurns: 4, Done: func() bool { return submitted }})
 		if err != nil {
 			t.Fatal(err)
