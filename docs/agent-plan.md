@@ -237,7 +237,8 @@ drafts") on the agent page and in the pilot report (P5).
 |---|---|---|
 | **A1a** | `internal/agent` core (jobs, queue, per-job budget on G4's ledger), `agent_runs` / `agent_items` store, `agent:` config and levels, `agent:` proposals forced to `ask`, the Investigate job (the analyst moved over), pause, the "not configured" health item, `warden ctl agent` and its API | J0 decision log, G4 |
 | **A1b** | Briefing job (replaces the digest while the agent is on), the dashboard Inbox and Agent activity pages (dismiss with a reason → label), `warden init` / `setup` asking for a provider | A1a |
-| **A2** | Code-computed read tools; `schedule_followup`, `run_audit`, `add_note`, `raise`; watches with TTL; Compromise follow-up | A1 |
+| **A2a** | Code-computed read tools (`timeline`, `related_keys`, `evidence`, `scores` behind J1, `rule_stats`, `retro_hunt`, `simulate_rule`) and the registry safety test | A1a |
+| **A2b** | `schedule_followup`, `run_audit`, `add_note`, `raise`; watches with TTL; the Compromise follow-up job | A2a, A1b |
 | **A3** | Detection engineering and false-positive review. Split: A3a false-positive review, A3b the weekly detection-engineering job | A2; J4 for "likely misses" (A3b) |
 | **A4** | Posture × traffic, intel retro-hunt, health triage | A2 |
 | **A5** | `act` level: narrow automatic actions under policy for rule-proposed targets only, after `warden eval` numbers and a new ADR (P4/J5) | P2, J2, J4 |
@@ -325,12 +326,71 @@ Files: `internal/agent` (briefing), `internal/report` (digest hand-over),
 `web/` (inbox, activity), `web/src/api/gen`, `internal/setup` (init),
 docs/install.md, CHANGELOG.
 
+A2 was split into A2a and A2b on 2026-11-19, for the same reason as A1:
+seven computed tools, four side-effect tools, a migration and a job are more
+than one careful review.
+
+### A2a: read tools computed in code
+
+- `timeline(key, window)`, `related_keys(key)`, `evidence(incident)`,
+  `rule_stats(rule, window)`, `retro_hunt(cve | path_class | feed, window)`,
+  `simulate_rule(yaml)`, and `scores(incident)` (available only once J1's
+  scorer is wired, through G4's availability check). All are computed in
+  code from the store, bounded in rows and bytes, and log-derived text in
+  them is fenced as untrusted.
+- They register in the chat registry, so chat can use them too. The
+  Investigate job's allowlist gains `timeline`, `related_keys` and
+  `evidence`.
+- A registry test finds no tool that unbans, allowlists, edits config, loads
+  rules, runs commands or fetches URLs.
+
+Failure modes: none new (reads; tool errors go back to the model as today).
+
+Tests: each tool against the replayed store (bounds, fencing, empty
+results), `simulate_rule` matching `draft_rule`'s simulation, and the
+registry safety test.
+
+Proof: the registry test passes. Against the replayed store, `timeline` and
+`related_keys` for the SSH brute-force source return what the events show,
+and `retro_hunt` for a path class finds the probes. An Investigate run on
+the offline provider can call them.
+
+Files: `internal/chat` (tools), `internal/agent` (allowlists),
+`internal/store` (bounded queries behind existing roles), docs, CHANGELOG.
+
+### A2b: bounded side effects and the Compromise follow-up
+
+- `schedule_followup` (10 min–24 h, at most 3 per case, depth 2), `run_audit`
+  (read-only auditors, once per auditor per hour), `add_note` (plain text),
+  `raise` (`urgent_per_day`; notifications rendered from stored records).
+- `create_watch` gains a TTL (default 7 days, max 30) and the `agent` tag,
+  with `agent.max_watches` open agent watches. Expired watches stop (the next
+  migration).
+- The Compromise follow-up job: success after failures or J1's
+  `credential_misuse` starts it. It leaves an urgent item with steps as
+  text, a watch on the account and a fresh sshd audit.
+
+Failure modes: caps reached (counted), audit run refused by the rate limit
+(counted), a follow-up past its depth (refused, counted). Each gets a line
+in failure-modes.md.
+
+Tests: the follow-up caps, the audit rate limit, `urgent_per_day`, watch
+TTL expiry, and the Compromise job from a replayed success after failures.
+
+Proof: a replayed success after failures starts the Compromise follow-up,
+which gives an urgent item, a watch and a fresh sshd audit. Watch TTLs
+expire, and the follow-up caps hold.
+
+Files: `internal/agent` (jobs, follow-ups), `internal/chat` (tools),
+`internal/store` (migration, watch TTL), `internal/core` (trigger, audit
+run), `internal/config` (`urgent_per_day`, `max_watches`), docs, CHANGELOG.
+
 Later: `harden plan` suggestions (`harden plan` itself ships in v0.5) through typed, reversible enforcer
 actions; approvals from chat-ops buttons; per-user accounts.
 
 | Milestone | Phases |
 |---|---|
-| v0.5 MVP | A1a #105, A1b #202, A2 #106, A3a #109 (false-positive review), A4 #110 (with J1–J3) |
+| v0.5 MVP | A1a #105, A1b #202, A2a #106, A2b #214, A3a #109 (false-positive review), A4 #110 (with J1–J3) |
 | v0.8 Autonomous agent and decision models | A3b #179 (weekly detection engineering), A5 #113 |
 
 ## Out of scope
