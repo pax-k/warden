@@ -21,6 +21,8 @@ import type {
   Health,
   Histogram,
   Incident,
+  IntelCheck,
+  IntelList,
   IpSummary,
   PackInfo,
   Receipt,
@@ -177,6 +179,8 @@ export const api = {
     request<{ key: APIKey; secret: string }>("POST", "/v1/keys", undefined, { name, scopes }),
   revokeKey: (name: string) => request<unknown>("DELETE", `/v1/keys/${encodeURIComponent(name)}`),
   feeds: () => get<FeedStatus[]>("/v1/feeds"),
+  intelLists: () => get<IntelList[]>("/v1/intel/lists"),
+  intelCheck: (addr: string) => get<IntelCheck>(`/v1/intel/check/${encodeURIComponent(addr)}`),
   setFeedMode: (name: string, verb: "promote" | "demote") =>
     request<FeedStatus>("POST", `/v1/feeds/${encodeURIComponent(name)}/${verb}`),
   ruleReloads: (limit = 10) => get<RuleReload[]>("/v1/rules/reloads", { limit: String(limit) }),

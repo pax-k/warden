@@ -51,12 +51,14 @@ DEV_ENV = set -a; [ ! -f .env ] || . ./.env; set +a
 dev-config:
 	@mkdir -p tmp/dev-cfg/conf.d tmp/dev-cfg/packs tmp/dev/www/uploads && cp testdata/dev.yaml tmp/dev-cfg/conf.d/00-dev.yaml
 	@sed "s|@REPO@|$(CURDIR)|g" testdata/dev-host.yaml > tmp/dev-cfg/conf.d/10-host.yaml && cp packs/yara-webshells.yaml tmp/dev-cfg/packs/
+	@sed "s|@REPO@|$(CURDIR)|g" testdata/dev-intel.yaml > tmp/dev-cfg/conf.d/20-intel.yaml
 	@cp testdata/dev-www/index.php tmp/dev/www/index.php && cp testdata/dev-www/shell.php.txt tmp/dev/www/uploads/shell.php
 	@$(DEV_ENV); if [ -n "$${ANTHROPIC_API_KEY:-}" ]; then \
 		cp testdata/dev-llm.yaml $(DEV_CFG); echo "dev: chat and agent on Claude (ANTHROPIC_API_KEY from .env)"; \
 	else echo "{}" > $(DEV_CFG); echo "dev: no ANTHROPIC_API_KEY in .env; chat and agent use the offline script"; fi
 	@$(DEV_ENV); if [ -n "$${TYPESAFE_API_KEY:-}" ]; then echo "dev: Jev scorer on (TYPESAFE_API_KEY from .env)"; \
 	else echo "dev: no TYPESAFE_API_KEY in .env; the Jev scorer stays idle"; fi
+	@if [ -x ./$(BIN) ]; then ./$(BIN) intel update -c $(DEV_CFG) >/dev/null && echo "dev: sample intel lists loaded (Intel page)"; fi
 
 # Dashboard over replayed sample data on http://127.0.0.1:9478 (token is printed).
 dev: build-ui dev-config

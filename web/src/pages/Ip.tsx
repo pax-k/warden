@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ShieldCheck } from "lucide-react";
 import { api } from "../api/client";
-import { useGeo, useHistogram, useIp, useNow, useUnban } from "../api/queries";
+import { useGeo, useHistogram, useIntelCheck, useIp, useNow, useUnban } from "../api/queries";
 import type { Event } from "../api/types";
 import { ActionCard } from "../components/ActionCard";
 import { useAsk } from "../components/chat-context";
@@ -23,6 +23,7 @@ import {
 } from "../components/kit";
 import { compactNumber, countdown, relativeTime } from "../lib/format";
 import { EventLines } from "./Incidents";
+import { IntelNow } from "./Intel";
 
 /** What the enrichers (geoip, cdncheck, iplist, warninglist) recorded on an address's events. */
 interface Enrichment {
@@ -125,6 +126,7 @@ export function Ip({ addr }: { addr: string }) {
     queryFn: () => api.events({ src_ip: addr, limit: 100 }),
   });
   const unban = useUnban();
+  const check = useIntelCheck(addr);
   const now = useNow();
   const ask = useAsk();
   const geoQ = useGeo([addr]).data;
@@ -222,6 +224,15 @@ export function Ip({ addr }: { addr: string }) {
           {events.isLoading ? <Spinner /> : <EventLines events={events.data?.events ?? []} />}
         </Panel>
         <div className="flex min-w-0 flex-col gap-3">
+          <Panel title="Intel now" bodyClassName="p-3">
+            {check.error ? (
+              <ErrorNote error={check.error} />
+            ) : !check.data ? (
+              <Spinner />
+            ) : (
+              <IntelNow check={check.data} />
+            )}
+          </Panel>
           <Panel title={`Incidents (${d.incidents.length})`}>
             {d.incidents.length === 0 ? (
               <Empty title="No incidents" />

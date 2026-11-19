@@ -188,6 +188,64 @@ export interface Health {
 }
 
 //////////
+// source: intelview.go
+
+/**
+ * IntelExplainer is implemented by enrichers that can say which of their
+ * lists contain an address and how old each copy is (enricher.iplist).
+ */
+export type IntelExplainer = any;
+/**
+ * IntelList is one configured IP list as the dashboard shows it: where it
+ * comes from, its licence and how fresh the copy in use is.
+ */
+export interface IntelList {
+  name: string;
+  provider: string;
+  url: string;
+  licence?: string;
+  confidence: number /* int */; // 0-3
+  anon?: string; // anonymiser label (net.anon), e.g. "tor"
+  block_set?: boolean; // also a feed set (Rules → Feeds)
+  /**
+   * State is ok, missing, expired, broken or kept (intel.State*).
+   */
+  state: string;
+  problem?: string;
+  prefixes: number /* int */;
+  updated: string /* RFC3339 */; // zero when never downloaded
+  refresh: number /* nanoseconds */;
+  max_age: number /* nanoseconds */;
+  /**
+   * Late is true when the copy is older than two refresh intervals plus an
+   * hour, the same test as the intel health item.
+   */
+  late?: boolean;
+}
+/**
+ * IntelHit is one list that contains an address now, with the download
+ * time of the copy that says so.
+ */
+export interface IntelHit {
+  list: string;
+  provider: string;
+  confidence: number /* int */;
+  anon?: string;
+  updated: string /* RFC3339 */;
+}
+/**
+ * IntelCheck is what the configured intel says about one address right now.
+ * Events keep the list names they matched when they were stored; this says
+ * whether the address is still listed, and as of when.
+ */
+export interface IntelCheck {
+  addr: string;
+  lists: IntelHit[];
+  benign?: string[]; // warninglists (intel.benign)
+  checked_at: string /* RFC3339 */;
+}
+
+//////////
 // source: packs.go
 
 /**

@@ -1,0 +1,3 @@
+# Sample scanner list for make dev and make dev-live. Documentation addresses only.
+198.51.100.77
+198.51.100.99

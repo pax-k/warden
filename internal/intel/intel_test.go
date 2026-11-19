@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -512,6 +513,62 @@ func TestCatalogue(t *testing.T) {
 		case builtin[n], n == "cdncheck", n == "cisa-kev", n == "first-epss", n == "ubuntu-security":
 		default:
 			t.Errorf("scripts/check-sources.sh checks %s, which is not a built-in source", n)
+		}
+	}
+}
+
+func TestExplainAndStatusProvenance(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+	var lists []List
+	for name, body := range map[string]string{"feodo": "198.51.100.7\n", "tor-exits": "198.51.100.7\n"} {
+		src := filepath.Join(dir, name+".src")
+		if err := os.WriteFile(src, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		lists = append(lists, List{Name: name, URL: "file://" + src, Format: "plain", Licence: "test licence"}.Defaults())
+	}
+	for _, r := range Update(context.Background(), nil, dir, lists, now, true) {
+		if r.Err != nil {
+			t.Fatal(r.Err)
+		}
+	}
+	set, status, err := Load(dir, lists, now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		ip    string
+		lists []string
+	}{
+		{"198.51.100.7", []string{"feodo", "tor-exits"}},
+		{"::ffff:198.51.100.7", []string{"feodo", "tor-exits"}},
+		{"203.0.113.1", nil},
+	}
+	for _, c := range cases {
+		hits := set.Explain(netip.MustParseAddr(c.ip))
+		var got []string
+		for _, h := range hits {
+			got = append(got, h.List)
+			if !h.Updated.Equal(now) {
+				t.Errorf("%s in %s: updated %v, want the download time %v", c.ip, h.List, h.Updated, now)
+			}
+			if h.Provider == "" {
+				t.Errorf("%s in %s: no provider", c.ip, h.List)
+			}
+		}
+		if !slices.Equal(got, c.lists) {
+			t.Errorf("Explain(%s) = %v, want %v", c.ip, got, c.lists)
+		}
+	}
+	if set.Explain(netip.Addr{}) != nil || (*Set)(nil).Explain(netip.MustParseAddr("198.51.100.7")) != nil {
+		t.Error("Explain on an invalid address or a nil set should be empty")
+	}
+	for _, sts := range [][]ListStatus{status, set.Status()} {
+		for _, st := range sts {
+			if st.Licence != "test licence" || st.Provider == "" || !strings.HasPrefix(st.URL, "file://") {
+				t.Errorf("status %s lacks provenance: %+v", st.Name, st)
+			}
 		}
 	}
 }

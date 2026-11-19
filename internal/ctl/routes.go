@@ -163,6 +163,19 @@ func registerExtra(mux *http.ServeMux, e *core.Engine) {
 		})
 	}
 
+	// Intel lists and what they say about one address now. Read-only.
+	mux.HandleFunc("GET /v1/intel/lists", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, e.IntelLists(), nil)
+	})
+	mux.HandleFunc("GET /v1/intel/check/{addr}", func(w http.ResponseWriter, r *http.Request) {
+		a, err := netip.ParseAddr(r.PathValue("addr"))
+		if err != nil {
+			badRequest(w, err)
+			return
+		}
+		writeJSON(w, e.IntelCheck(a), nil)
+	})
+
 	mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
 		q, err := eventQuery(r, e.Now(), 0)
 		if err != nil {

@@ -122,6 +122,10 @@ export const useRuleReloads = (limit = 5) =>
   useQuery({ queryKey: ["rules", "reloads", limit], queryFn: () => api.ruleReloads(limit) });
 
 export const useIp = (addr: string) => useQuery({ queryKey: ["ip", addr], queryFn: () => api.ip(addr) });
+export const useIntelLists = () =>
+  useQuery({ queryKey: ["intel", "lists"], queryFn: () => api.intelLists(), refetchInterval: 60_000 });
+export const useIntelCheck = (addr: string) =>
+  useQuery({ queryKey: ["intel", "check", addr], queryFn: () => api.intelCheck(addr), enabled: addr !== "" });
 
 function useInvalidating<TArg, TRes>(fn: (arg: TArg) => Promise<TRes>, keys: string[]) {
   const qc = useQueryClient();

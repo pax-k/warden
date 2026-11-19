@@ -73,6 +73,38 @@ function EvidenceFacts({ ev }: { ev: Evidence }) {
             <List items={inc.cve} mono />
           </Field>
         )}
+        {!!inc.exploits?.length && (
+          <Field label="Exploitation">
+            <ul className="space-y-0.5">
+              {inc.exploits.map((x) => (
+                <li key={x.id} className="flex flex-wrap items-center gap-1.5">
+                  <span className="mono">{x.id}</span>
+                  {x.kev && (
+                    <Hint
+                      text={`On the CISA Known Exploited Vulnerabilities catalogue${x.kev_added ? ` since ${x.kev_added}` : ""}: attackers use it in the wild.`}
+                    >
+                      <span>
+                        <Badge className="border-destructive/40 bg-destructive/10 text-destructive">
+                          KEV
+                        </Badge>
+                      </span>
+                    </Hint>
+                  )}
+                  {x.ransomware && (
+                    <Badge className="border-destructive/40 text-destructive">used by ransomware</Badge>
+                  )}
+                  {x.epss !== undefined && x.epss > 0 && (
+                    <Hint
+                      text={`FIRST EPSS${x.epss_date ? ` (${x.epss_date})` : ""}: probability of exploitation in the next 30 days${x.percentile ? `, higher than ${Math.round(x.percentile * 100)}% of CVEs` : ""}.`}
+                    >
+                      <span className="tnum text-muted-foreground">EPSS {(x.epss * 100).toFixed(1)}%</span>
+                    </Hint>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Field>
+        )}
       </Section>
 
       {src ? (

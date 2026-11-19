@@ -39,7 +39,7 @@ packages:
 
   - path: github.com/pax-k/warden/internal/core
     output_path: web/src/api/gen/core.ts
-    include_files: [bus.go, status.go, watch.go, audit.go, packs.go, health.go, feeds.go]
+    include_files: [bus.go, status.go, watch.go, audit.go, packs.go, health.go, feeds.go, intelview.go]
     frontmatter: |
       import type { Finding } from "./model";
       import type { RuleInfo } from "./module";

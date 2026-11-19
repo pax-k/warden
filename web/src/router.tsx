@@ -8,6 +8,7 @@ import { Decisions } from "./pages/Decisions";
 import { type EventSearch, Events } from "./pages/Events";
 import { Inbox } from "./pages/Inbox";
 import { IncidentDetail, type IncidentSearch, Incidents } from "./pages/Incidents";
+import { Intel } from "./pages/Intel";
 import { Ip } from "./pages/Ip";
 import { Live } from "./pages/Live";
 import { Posture } from "./pages/Posture";
@@ -91,6 +92,7 @@ const rulesRoute = createRoute({
   component: Rules,
 });
 const systemRoute = createRoute({ getParentRoute: () => rootRoute, path: "/system", component: System });
+const intelRoute = createRoute({ getParentRoute: () => rootRoute, path: "/intel", component: Intel });
 
 const ipRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -114,6 +116,7 @@ const routeTree = rootRoute.addChildren([
   postureRoute,
   rulesRoute,
   systemRoute,
+  intelRoute,
   ipRoute,
 ]);
 

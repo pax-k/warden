@@ -19,6 +19,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -229,6 +230,10 @@ func (e *Enricher) Run(ctx context.Context) error {
 
 // Status reports the lists in use.
 func (e *Enricher) Status() []intel.ListStatus { return e.set.Load().Status() }
+
+// ExplainAddr reports the lists in use that contain a, with the download
+// time of each copy (core's intel check).
+func (e *Enricher) ExplainAddr(a netip.Addr) []intel.ListHit { return e.set.Load().Explain(a) }
 
 // ListStatuses reports every configured list at the last reload, including
 // lists that are missing, expired or broken (core's intel health).

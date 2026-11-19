@@ -1,0 +1,28 @@
+# Offline intel for `make dev` and `make dev-live`: three sample lists read
+# from testdata/dev-intel (documentation addresses that appear in the sample
+# logs) and the bundled MISP warninglists. `make dev-config` writes this with
+# @REPO@ replaced and runs `warden intel update` so the lists are in use.
+enrichers:
+  - module: enricher.warninglist
+  - module: enricher.iplist
+    config:
+      dir: "@REPO@/tmp/dev/intel"
+      lists:
+        - name: sample-blocklist
+          url: "file://@REPO@/testdata/dev-intel/sample-blocklist.txt"
+          format: plain
+          confidence: 2
+          provider: dev-sample
+          licence_note: "sample data for the dev stack (repository licence)"
+        - name: sample-scanners
+          url: "file://@REPO@/testdata/dev-intel/sample-scanners.txt"
+          format: plain
+          confidence: 1
+          provider: dev-sample
+          licence_note: "sample data for the dev stack (repository licence)"
+        - name: sample-tor
+          url: "file://@REPO@/testdata/dev-intel/sample-tor.txt"
+          format: plain
+          anon: tor
+          provider: dev-sample-tor
+          licence_note: "sample data for the dev stack (repository licence)"

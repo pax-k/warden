@@ -582,3 +582,21 @@ func TestConfigViewSends(t *testing.T) {
 		}
 	})
 }
+
+// TestIntelRoutes: the intel view answers with an empty list when no IP
+// lists are configured, checks a valid address and rejects a bad one.
+func TestIntelRoutes(t *testing.T) {
+	withReplayed(t, func(_ *core.Engine, srv *httptest.Server) {
+		var lists []core.IntelList
+		if code := get(t, srv, "/v1/intel/lists", &lists); code != http.StatusOK || lists == nil {
+			t.Errorf("lists: %d %#v", code, lists)
+		}
+		var c core.IntelCheck
+		if code := get(t, srv, "/v1/intel/check/198.51.100.23", &c); code != http.StatusOK || c.Addr != "198.51.100.23" || c.Lists == nil {
+			t.Errorf("check: %d %+v", code, c)
+		}
+		if code := get(t, srv, "/v1/intel/check/not-an-ip", nil); code != http.StatusBadRequest {
+			t.Errorf("bad address: %d, want 400", code)
+		}
+	})
+}

@@ -17,6 +17,16 @@
   sysctl finding shows once as resolved and as new in the next audit.
 
 ### Added
+- **Where the intel comes from, in the dashboard.** A new Intel page lists
+  every configured IP list with its provider, source, licence, weight, how
+  many prefixes it holds, when the copy in use was downloaded and whether it
+  is missing, too old or late, and checks any address against the lists now
+  (`GET /v1/intel/lists`, `GET /v1/intel/check/{addr}`, both read only). The
+  IP page shows the same check as "Intel now", with the date of each list's
+  copy, so an old incident's list names can be compared with today's lists.
+  An incident's Evidence shows the exploitation facts of the CVEs it
+  probed: CISA KEV (and ransomware use) and the FIRST EPSS score. `make dev`
+  loads three offline sample lists so the page has data.
 - **The dashboard catches up with v0.4 and v0.5.** An incident lists the
   signals that joined it through a shared file, folder or pid, with the
   reason, and its containers. Events filter on every kind, including

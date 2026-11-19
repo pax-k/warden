@@ -537,6 +537,31 @@ type Hit struct {
 	Anon []string
 }
 
+// ListHit is one list that contains an address, with the time of the copy
+// that says so: the provenance of an intel.lists field.
+type ListHit struct {
+	List       string
+	Provider   string
+	Confidence int
+	Anon       string    // anonymiser label, e.g. "tor"; empty for reputation lists
+	Updated    time.Time // when the copy in use was downloaded
+}
+
+// Explain reports every list in use that contains addr, sorted by name.
+func (s *Set) Explain(addr netip.Addr) []ListHit {
+	if s == nil || !addr.IsValid() {
+		return nil
+	}
+	addr = addr.Unmap()
+	var out []ListHit
+	for _, l := range s.lists {
+		if l.set.Contains(addr) {
+			out = append(out, ListHit{List: l.Name, Provider: l.ProviderName(), Confidence: l.Confidence, Anon: l.Anon, Updated: l.meta.Updated})
+		}
+	}
+	return out
+}
+
 // Lookup reports which lists contain addr. ok is true when any list,
 // reputation or anonymiser, does.
 func (s *Set) Lookup(addr netip.Addr) (Hit, bool) {
@@ -586,6 +611,22 @@ type ListStatus struct {
 	State    string // StateOK, StateMissing, …
 	Refresh  time.Duration
 	MaxAge   time.Duration
+	// From the list's definition, so the dashboard can say where it comes from.
+	Provider   string // ProviderName()
+	URL        string
+	Licence    string
+	Confidence int
+	Anon       string
+	BlockSet   bool
+}
+
+// statusOf starts a ListStatus from a list's definition.
+func statusOf(l List) ListStatus {
+	return ListStatus{
+		Name: l.Name, State: StateOK, Refresh: l.Refresh, MaxAge: l.MaxAge,
+		Provider: l.ProviderName(), URL: l.URL, Licence: l.Licence,
+		Confidence: l.Confidence, Anon: l.Anon, BlockSet: l.BlockSet,
+	}
 }
 
 // Status lists every configured list and whether it is in use.
@@ -595,7 +636,9 @@ func (s *Set) Status() []ListStatus {
 	}
 	out := make([]ListStatus, 0, len(s.lists))
 	for _, l := range s.lists {
-		out = append(out, ListStatus{Name: l.Name, Prefixes: l.meta.Prefixes, Updated: l.meta.Updated, State: StateOK, Refresh: l.Refresh, MaxAge: l.MaxAge})
+		st := statusOf(l.List)
+		st.Prefixes, st.Updated = l.meta.Prefixes, l.meta.Updated
+		out = append(out, st)
 	}
 	return out
 }
@@ -610,7 +653,7 @@ func Load(dir string, lists []List, now time.Time, prev *Set) (*Set, []ListStatu
 	for _, l := range lists {
 		l = l.Defaults()
 		lp, _ := Paths(dir, l.Name)
-		st := ListStatus{Name: l.Name, State: StateOK, Refresh: l.Refresh, MaxAge: l.MaxAge}
+		st := statusOf(l)
 		meta, ok := ReadMeta(dir, l.Name)
 		fi, err := os.Stat(lp)
 		switch {
