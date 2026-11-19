@@ -323,6 +323,8 @@ type Scores struct {
 	Summary    string   `json:"summary"` // a template over the answers, not model text
 	Answers    []Answer `json:"answers"`
 	Shadow     bool     `json:"shadow"`
+	TokensIn   int      `json:"tokens_in,omitempty"`
+	TokensOut  int      `json:"tokens_out,omitempty"`
 }
 
 // Finding is one audit result.

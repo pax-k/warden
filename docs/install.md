@@ -249,6 +249,7 @@ enabled in your config.
 | `exporter.syslog` | host | the configured syslog server (OCSF incidents, actions and findings) |
 | `notifier.sighting` | attacker | the configured MISP or STIX target (addresses, counts, times, rule ids) |
 | `notifier.webhook` | host | the webhook URL (alerts and digests) |
+| `scorer.jev` | host | api.typesafe.ai (the scorer state: incident behaviour and host facts, without addresses, names or raw lines) |
 <!-- /sends-table -->
 
 Senders of `attacker` or `host` data are off unless you configure them, with
