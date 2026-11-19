@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -19,6 +20,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/pax-k/warden/internal/web"
 	"github.com/pax-k/warden/pkg/clock"
 )
 
@@ -32,6 +34,9 @@ type Config struct {
 	// TokenEnv names the variable with the operator token for the fleet
 	// API (default WARDEN_HUB_TOKEN).
 	TokenEnv string `yaml:"token_env"`
+	// Dashboards maps a host name to its own dashboard URL, linked from the
+	// fleet view (W3). Empty: no links.
+	Dashboards map[string]string `yaml:"dashboards"`
 }
 
 // RatePerMinute bounds each key's ingest requests. exporter.http sends a
@@ -76,6 +81,11 @@ func (c *Config) check() error {
 	if !loopback(host) && c.TLSCert == "" {
 		return fmt.Errorf("listen %s is not loopback: set tls_cert and tls_key (host keys travel in headers)", c.Listen)
 	}
+	for h, u := range c.Dashboards {
+		if p, err := url.Parse(u); err != nil || (p.Scheme != "https" && p.Scheme != "http") || p.Host == "" {
+			return fmt.Errorf("dashboards.%s: %q is not an http(s) URL", h, u)
+		}
+	}
 	return nil
 }
 
@@ -97,6 +107,8 @@ type Server struct {
 	log   *slog.Logger
 	clock clock.Clock
 	token string // the operator token for the fleet API
+
+	dash http.Handler // the fleet dashboard, when EnableDashboard ran
 
 	mu      sync.Mutex
 	buckets map[string]*bucket // per host
@@ -124,8 +136,30 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /hub/v1/incidents", s.operator(s.incidents))
 	mux.HandleFunc("GET /hub/v1/bans", s.bans)
 	mux.HandleFunc("GET /hub/v1/bans/stream", s.stream)
+	mux.HandleFunc("GET /hub/v1/fleet", s.operator(s.fleet))
 	mux.HandleFunc("GET /metrics", s.operator(s.metrics))
+	if s.dash != nil {
+		mux.Handle("/", s.dash)
+	}
 	return mux
+}
+
+// EnableDashboard serves the dashboard bundle in hub mode beside the API
+// (W3): the fleet view, read only, behind a login with the operator token.
+// Its only API is GET /api/v1/fleet.
+func (s *Server) EnableDashboard() error {
+	api := http.NewServeMux()
+	api.HandleFunc("GET /v1/fleet", s.fleet)
+	host, _, _ := net.SplitHostPort(s.cfg.Listen)
+	// Off loopback the hub already requires TLS (check), so any Host header
+	// is the hub's own name.
+	ws, err := web.New(web.Options{Listen: s.cfg.Listen, Token: s.token, TokenEnv: s.cfg.TokenEnv, AllowRemote: !loopback(host),
+		API: api, Log: s.log, Mode: "hub"})
+	if err != nil {
+		return err
+	}
+	s.dash = ws.Handler()
+	return nil
 }
 
 func (s *Server) count(result string) {
@@ -245,6 +279,16 @@ func (s *Server) operator(h http.HandlerFunc) http.HandlerFunc {
 		}
 		h(w, r)
 	}
+}
+
+func (s *Server) fleet(w http.ResponseWriter, r *http.Request) {
+	f, err := s.st.Fleet(r.Context(), s.clock.Now(), s.cfg.Dashboards)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	f.Customer = s.cfg.Customer
+	writeJSON(w, http.StatusOK, f)
 }
 
 func (s *Server) hosts(w http.ResponseWriter, r *http.Request) {
@@ -372,7 +416,11 @@ func Serve(ctx context.Context, cfg *Config, log *slog.Logger) error {
 	if token == "" {
 		log.Warn("hub: no operator token: the fleet API answers 401 until " + cfg.TokenEnv + " is set")
 	}
-	srv := &http.Server{Addr: cfg.Listen, Handler: NewServer(cfg, st, log, clock.Real{}, token).Handler(),
+	hs := NewServer(cfg, st, log, clock.Real{}, token)
+	if err := hs.EnableDashboard(); err != nil {
+		log.Warn("hub: no fleet dashboard", "err", err)
+	}
+	srv := &http.Server{Addr: cfg.Listen, Handler: hs.Handler(),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: time.Minute, WriteTimeout: time.Minute}
 	errc := make(chan error, 1)
 	go func() {
