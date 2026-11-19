@@ -73,15 +73,31 @@ type Store struct {
 	// (store or source queues full) within DropWindow. 0 disables.
 	DropAlert  int           `yaml:"drop_alert"`
 	DropWindow time.Duration `yaml:"drop_window"`
+	// Retention prunes history older than a window per table. Every window
+	// is 0 by default: keep everything. Raw events use pipeline.retention.
+	Retention StoreRetention `yaml:"retention"`
+	// WarnBytes makes the store health item warn once the database and its
+	// WAL pass this size. 0, the default, never warns on size.
+	WarnBytes int64 `yaml:"warn_bytes"`
+}
+
+// StoreRetention is store.retention. Rows an active ban, a pending approval
+// or an operator label depends on are kept whatever the window.
+type StoreRetention struct {
+	Incidents time.Duration `yaml:"incidents"` // closed incidents
+	Actions   time.Duration `yaml:"actions"`   // finished actions (expired, reverted, denied, ...)
+	Findings  time.Duration `yaml:"findings"`  // audit runs; the latest is always kept
+	Chat      time.Duration `yaml:"chat"`      // conversations, by last message
+	Drafts    time.Duration `yaml:"drafts"`    // rejected and retired rule drafts
+	Decisions time.Duration `yaml:"decisions"` // decision-log rows without a label; labels are kept
 }
 
 type Pipeline struct {
 	QueueSize int           `yaml:"queue_size"`
 	Retention time.Duration `yaml:"retention"`
-	// IncidentRetention and ActionRetention prune closed incidents and
-	// finished actions (expired, reverted, rejected, denied, failed, dry-run)
-	// older than this. 0, the default, keeps them all. Applied and pending
-	// actions are never pruned.
+	// IncidentRetention and ActionRetention are the older names of
+	// store.retention.incidents and store.retention.actions, kept as
+	// aliases for one release (v0.4).
 	IncidentRetention time.Duration `yaml:"incident_retention"`
 	ActionRetention   time.Duration `yaml:"action_retention"`
 }
@@ -269,6 +285,12 @@ func (c *Config) applyDefaults() {
 	if c.Store.DropWindow == 0 {
 		c.Store.DropWindow = 5 * time.Minute
 	}
+	if c.Store.Retention.Incidents == 0 {
+		c.Store.Retention.Incidents = c.Pipeline.IncidentRetention
+	}
+	if c.Store.Retention.Actions == 0 {
+		c.Store.Retention.Actions = c.Pipeline.ActionRetention
+	}
 	if c.Analyst.MaxConcurrent == 0 {
 		c.Analyst.MaxConcurrent = 2
 	}
@@ -302,6 +324,26 @@ func (c *Config) applyDefaults() {
 // Validate checks module IDs exist and policy parses.
 func (c *Config) Validate() error {
 	var errs []error
+	if a, b := c.Pipeline.IncidentRetention, c.Store.Retention.Incidents; a != 0 && a != b {
+		errs = append(errs, fmt.Errorf("pipeline.incident_retention (%s) and store.retention.incidents (%s) disagree; keep store.retention.incidents", a, b))
+	}
+	if a, b := c.Pipeline.ActionRetention, c.Store.Retention.Actions; a != 0 && a != b {
+		errs = append(errs, fmt.Errorf("pipeline.action_retention (%s) and store.retention.actions (%s) disagree; keep store.retention.actions", a, b))
+	}
+	r := c.Store.Retention
+	for _, w := range []struct {
+		key string
+		d   time.Duration
+	}{{"incidents", r.Incidents}, {"actions", r.Actions}, {"findings", r.Findings}, {"chat", r.Chat}, {"drafts", r.Drafts}, {"decisions", r.Decisions}} {
+		if w.d < 0 {
+			errs = append(errs, fmt.Errorf("store.retention.%s: must be 0 (keep everything) or a positive duration", w.key))
+		} else if w.d > 0 && w.d < time.Hour {
+			errs = append(errs, fmt.Errorf("store.retention.%s: %s is shorter than an hour; use 0 to keep everything", w.key, w.d))
+		}
+	}
+	if c.Store.WarnBytes < 0 {
+		errs = append(errs, errors.New("store.warn_bytes: must be 0 (off) or a size in bytes"))
+	}
 	check := func(section string, specs []ModuleSpec) {
 		seen := map[string]bool{}
 		for i := range specs {

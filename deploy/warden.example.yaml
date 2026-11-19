@@ -9,8 +9,8 @@ log_level: info                # debug | info | warn | error
 pipeline:
   queue_size: 10000            # raw records buffered; overflow is dropped and counted, never blocks sources
   retention: 168h              # keep raw events for 7 days
-  incident_retention: 0s       # prune closed incidents older than this; 0s keeps them all
-  action_retention: 0s         # prune finished actions (expired, reverted, denied, ...) older than this; 0s keeps them all
+  # incident_retention and action_retention are the old names of
+  # store.retention.incidents and .actions; they still work in v0.4.
 
 # --- Sources: where log lines come from. `tag` routes records to a parser. ---
 sources:
@@ -66,6 +66,20 @@ rules:
 store:
   drop_alert: 100               # alert when this many events are dropped within drop_window (0: off)
   drop_window: 5m
+  warn_bytes: 0                 # store health warns once the database and WAL pass this many bytes (0: off)
+  # History older than a window is pruned hourly; 0s keeps everything (the
+  # default). Kept whatever the window: open incidents, incidents behind an
+  # active ban, a pending approval or an operator label, applied and pending
+  # actions, the latest audit run, approved drafts, labelled decisions and
+  # every label. `warden store vacuum` gives the space back on stores made
+  # before v0.4.
+  retention:
+    incidents: 0s               # closed incidents, by last update (e.g. 2160h = 90 days)
+    actions: 0s                 # finished actions: expired, reverted, rejected, denied, failed, dry-run
+    findings: 0s                # audit runs and their findings
+    chat: 0s                    # chat conversations, by last message (e.g. 720h)
+    drafts: 0s                  # rejected and retired rule drafts
+    decisions: 0s               # decision-log rows with no label (labels are eval data and are kept)
 
 # --- Enrichers: add facts to events between parsing and detection. ---
 enrichers:
