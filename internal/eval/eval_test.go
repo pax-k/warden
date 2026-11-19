@@ -146,7 +146,7 @@ func TestEvalRecorded(t *testing.T) {
 	}
 	// The recorded answers' numbers: the corpus and the code fix them.
 	an, sc := rep.Candidates[0].Metrics, rep.Candidates[1].Metrics
-	if !near(an.Accuracy, 0.8) || !near(*an.FPR, 0.6) || !near(sc.Accuracy, 10.0/15) || !near(*sc.FPR, 1) || !near(*sc.Recall, 1) {
+	if !near(an.Accuracy, 13.0/15) || !near(*an.FPR, 0) || !near(*an.Recall, 0.8) || !near(sc.Accuracy, 10.0/15) || !near(*sc.FPR, 1) || !near(*sc.Recall, 1) {
 		t.Errorf("metrics moved: analyst %.3f/%.2f, scorer %.3f/%.2f", an.Accuracy, *an.FPR, sc.Accuracy, *sc.FPR)
 	}
 	th := ComputeThresholds(rep.Candidates[1], time.Unix(0, 0)) // scorer:… sorts after analyst:…
@@ -212,5 +212,43 @@ func TestForecaster(t *testing.T) {
 	}
 	if !f.SprayCaught || f.BusyAlarm || f.WarmupAlarm {
 		t.Fatalf("%+v", f)
+	}
+}
+
+// A model's failed calls count in its own row, and an incident's newest row
+// is its judgement even when that call failed.
+func TestMeasureErrors(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(t.TempDir(), "m.db"), store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	t0 := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
+	for _, id := range []string{"a", "b"} {
+		if err := st.SaveIncident(ctx, &model.Incident{ID: id, Key: "src_ip:192.0.2." + id, Opened: t0, Updated: t0}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.SaveLabel(ctx, store.DecisionLabel{IncidentID: id, Label: "malicious", Actor: "test", Time: t0}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ok := func(id, inc string, at time.Duration) store.DecisionRecord {
+		return store.DecisionRecord{ID: id, IncidentID: inc, Time: t0.Add(at), By: "scorer:jev", ModelVersion: "jev-1.13.0", Verdict: "malicious", Confidence: 0.9}
+	}
+	failed := func(id, inc string, at time.Duration) store.DecisionRecord {
+		return store.DecisionRecord{ID: id, IncidentID: inc, Time: t0.Add(at), By: "scorer:jev", Verdict: "unknown", Error: "timeout"}
+	}
+	for _, d := range []store.DecisionRecord{ok("1", "a", 0), ok("2", "b", 0), failed("3", "b", time.Minute)} {
+		if err := st.SaveDecision(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rep, err := Measure(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Candidates) != 1 || rep.Candidates[0].ModelVersion != "jev-1.13.0" || rep.Candidates[0].Metrics.N != 1 || rep.Candidates[0].Metrics.Errors != 1 {
+		t.Fatalf("%+v", rep.Candidates)
 	}
 }

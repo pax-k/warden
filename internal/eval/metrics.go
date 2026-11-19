@@ -34,7 +34,7 @@ var Prices = map[string]Price{
 type Metrics struct {
 	N         int     `json:"n"`
 	Positives int     `json:"positives"` // labelled malicious
-	Accuracy  float64 `json:"accuracy"`  // P >= 0.5 counts as malicious
+	Accuracy  float64 `json:"accuracy"`  // P > 0.5 counts as malicious; 0.5 ("unknown") does not
 	// FPR is the share of benign incidents judged malicious; NaN without
 	// benign labels (JSON: null).
 	FPR        *float64 `json:"false_positive_rate"`
@@ -59,7 +59,7 @@ func Compute(samples []Sample, price *Price, errors int) Metrics {
 	var tp, fp, tn, fn int
 	var lat []int64
 	for _, s := range samples {
-		pred := s.P >= 0.5
+		pred := s.P > 0.5
 		switch {
 		case pred && s.Malicious:
 			tp++

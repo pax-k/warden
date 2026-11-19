@@ -111,16 +111,20 @@ and TSFM forecasters moved to P2b (#178).
 The model's "malicious" probability: for Jev, the intent distribution's
 mass on `credential_attack`, `exploit_attempt` and `recon_scan` plus half of
 `not_enough_evidence`; for the analyst, its confidence for a malicious
-verdict, one minus it for benign, 0.5 for suspicious or unknown.
+verdict, one minus it for benign, 0.5 for suspicious or unknown. Above 0.5
+counts as calling the incident malicious, so an abstention is neither a
+hit nor a false positive.
 
 First numbers (live, 2026-11-19, the 15-label corpus):
 
 | Model | Accuracy | FPR | Recall | Brier | ECE | p50 | Cost |
 |---|---|---|---|---|---|---|---|
-| claude-opus-5-5 (analyst) | 0.80 | 0.60 | 1.00 | 0.097 | 0.120 | 8.5 s | $0.58 |
+| claude-opus-5-5 (analyst) | 0.87 | 0.00 | 0.80 | 0.096 | 0.117 | 8.5 s | $0.58 |
 | jev-1.13.0 (questions v1) | 0.67 | 1.00 | 1.00 | 0.32 | 0.32 | 0.18 s | $0.0007 |
 
-Jev called every benign incident hostile (the uptime monitor and the
+The analyst never called a benign incident malicious; it answered
+suspicious or unknown on three of them and on two attacks. Jev called every
+benign incident hostile (the uptime monitor and the
 crawler as `recon_scan`), so its thresholds file keeps `act` at "never":
 the cascade may not trust its "malicious" yet. Fifteen labels are too few
 to tune on; the numbers say where to look, not what to ship. The forecaster

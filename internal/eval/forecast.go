@@ -41,6 +41,7 @@ func RunForecast(ctx context.Context, base *config.Config) (*Forecast, error) {
 	}
 	defer os.RemoveAll(dir)
 	db := filepath.Join(dir, "w.db")
+	earlier := map[string]bool{} // incidents of the previous runs on the store
 	run := func(name, auth, web string, now time.Time) ([]string, error) {
 		var in []replay.Input
 		// A fixed order: auth first (see #217).
@@ -60,9 +61,10 @@ func RunForecast(ctx context.Context, base *config.Config) (*Forecast, error) {
 		}
 		var sigs []string
 		for _, inc := range res.Incidents {
-			if inc.Opened.Before(now.Add(-2 * time.Hour)) {
-				continue // from an earlier run on the same store
+			if earlier[inc.ID] {
+				continue
 			}
+			earlier[inc.ID] = true
 			for _, s := range inc.Signals {
 				if strings.HasPrefix(s.RuleID, "baseline-") {
 					sigs = append(sigs, s.RuleID)

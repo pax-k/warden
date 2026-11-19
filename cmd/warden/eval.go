@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -81,7 +82,9 @@ when the scorer was measured.`,
 			if err != nil {
 				return err
 			}
-			if !noForecast {
+			// The forecaster needs a config and replays series of its own;
+			// measuring a copied store (--from) does not.
+			if !noForecast && from == "" {
 				cfg, err := config.Load(*cfgPath)
 				if err != nil {
 					return err
@@ -90,13 +93,19 @@ when the scorer was measured.`,
 					return fmt.Errorf("forecaster: %w", err)
 				}
 			}
-			for _, c := range rep.Candidates {
-				if thresholds != "" && len(c.By) > 7 && c.By[:7] == "scorer:" && c.Metrics.N > 0 {
-					if err := eval.WriteThresholds(thresholds, eval.ComputeThresholds(c, time.Now())); err != nil {
-						return err
-					}
-					fmt.Fprintf(cmd.ErrOrStderr(), "wrote %s (%s)\n", thresholds, c.ModelVersion)
+			// The scorer version with the most samples gets the file; with
+			// several, say which one.
+			var best *eval.Candidate
+			for i, c := range rep.Candidates {
+				if strings.HasPrefix(c.By, "scorer:") && c.Metrics.N > 0 && (best == nil || c.Metrics.N > best.Metrics.N) {
+					best = &rep.Candidates[i]
 				}
+			}
+			if thresholds != "" && best != nil {
+				if err := eval.WriteThresholds(thresholds, eval.ComputeThresholds(*best, time.Now())); err != nil {
+					return err
+				}
+				fmt.Fprintf(cmd.ErrOrStderr(), "wrote %s for %s %s (%d labels)\n", thresholds, best.By, best.ModelVersion, best.Metrics.N)
 			}
 			if asJSON {
 				enc := json.NewEncoder(cmd.OutOrStdout())
@@ -115,7 +124,7 @@ when the scorer was measured.`,
 	f.StringVar(&thresholds, "thresholds", "eval-thresholds.yaml", `the thresholds file to write for the scorer ("" writes none)`)
 	f.BoolVar(&jev, "jev", false, "score with scorer.jev (calls TypeSafe's API)")
 	f.BoolVar(&analyst, "analyst", false, "assess with the configured analyst (calls its provider)")
-	f.BoolVar(&noForecast, "no-forecaster", false, "skip the forecaster series")
+	f.BoolVar(&noForecast, "no-forecaster", false, "skip the forecaster series (always skipped with --from)")
 	f.BoolVar(&asJSON, "json", false, "JSON output")
 	return cmd
 }

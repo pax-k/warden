@@ -221,7 +221,7 @@ func Measure(ctx context.Context, st *store.Store) (*Report, error) {
 	}
 	type key struct{ by, version string }
 	cands := map[key]*Candidate{}
-	errs := map[key]int{}
+	errs := map[string]int{}  // by model; failed calls carry no version
 	seen := map[string]bool{} // by|incident: the newest row only
 	for id, mal := range labels {
 		rows, err := st.FindDecisions(ctx, store.DecisionFilter{IncidentID: id, Limit: 1000})
@@ -232,12 +232,12 @@ func Measure(ctx context.Context, st *store.Store) (*Report, error) {
 			if seen[d.By+"|"+id] {
 				continue
 			}
+			seen[d.By+"|"+id] = true // the newest row is the judgement, failed or not
 			k := key{d.By, d.ModelVersion}
 			if d.Error != "" {
-				errs[k]++
+				errs[d.By]++
 				continue
 			}
-			seen[d.By+"|"+id] = true
 			c := cands[k]
 			if c == nil {
 				c = &Candidate{By: d.By, ModelVersion: d.ModelVersion}
@@ -246,10 +246,23 @@ func Measure(ctx context.Context, st *store.Store) (*Report, error) {
 			c.samples = append(c.samples, Sample{P: maliciousP(d), Malicious: mal, LatencyMS: d.LatencyMS, TokensIn: d.TokensIn, TokensOut: d.TokensOut})
 		}
 	}
-	for k := range errs { // a model whose every call failed still shows
-		if cands[k] == nil {
-			cands[k] = &Candidate{By: k.by, ModelVersion: k.version}
+	// Each model's errors go to its version with the most samples; a model
+	// whose every call failed still shows.
+	errAt := map[key]int{}
+	for by, n := range errs {
+		var best *key
+		for k, c := range cands {
+			if k.by == by && (best == nil || len(c.samples) > len(cands[*best].samples)) {
+				kk := k
+				best = &kk
+			}
 		}
+		if best == nil {
+			k := key{by, ""}
+			cands[k] = &Candidate{By: by}
+			best = &k
+		}
+		errAt[*best] = n
 	}
 	for k, c := range cands {
 		var price *Price
@@ -258,7 +271,7 @@ func Measure(ctx context.Context, st *store.Store) (*Report, error) {
 		} else if p, ok := Prices[strings.TrimSuffix(c.ModelVersion, "-"+lastDash(c.ModelVersion))]; ok {
 			price = &p // a dated snapshot of a priced model
 		}
-		c.Metrics = Compute(c.samples, price, errs[k])
+		c.Metrics = Compute(c.samples, price, errAt[k])
 		rep.Candidates = append(rep.Candidates, *c)
 	}
 	sort.Slice(rep.Candidates, func(i, j int) bool {
@@ -301,7 +314,8 @@ func incidentLabels(ctx context.Context, st *store.Store) (map[string]bool, erro
 // hostileIntents are the scorer's intent options that mean an attack.
 var hostileIntents = []string{"credential_attack", "exploit_attempt", "recon_scan"}
 
-// maliciousP is a judgement's probability that the incident is an attack.
+// maliciousP is a judgement's probability that the incident is an attack;
+// above 0.5 counts as calling it malicious.
 // A scorer row uses its intent distribution: the hostile intents' mass plus
 // half of not_enough_evidence. An analyst row has a verdict and a
 // confidence: malicious → confidence, benign → 1 - confidence, suspicious
