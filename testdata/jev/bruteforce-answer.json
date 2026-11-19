@@ -1,0 +1,66 @@
+{
+  "answers": {
+    "collateral": {
+      "noul": 0.22,
+      "type": "noul"
+    },
+    "credential_misuse": {
+      "noul": 0.83,
+      "type": "noul"
+    },
+    "exploit_reached": {
+      "confidence": 0.38,
+      "legend": {
+        "0": "No exploit probing.",
+        "1": "Probing, and every probe was refused (only 4xx in `source.http_status`).",
+        "2": "Some probes were answered 2xx or 3xx.",
+        "3": "A probe for a known-exploited CVE (an `exploits` entry with kev true) was answered 2xx.",
+        "4": "Signs of follow-up after a successful probe."
+      },
+      "probabilities": {
+        "0": 0.79,
+        "1": 0,
+        "2": 0.05,
+        "3": 0,
+        "4": 0.16
+      },
+      "score": 0.76,
+      "type": "score"
+    },
+    "intent": {
+      "choice": "credential_attack",
+      "confidence": 1,
+      "probabilities": {
+        "benign_automation": 0,
+        "credential_attack": 1,
+        "exploit_attempt": 0,
+        "legit_user_error": 0,
+        "not_enough_evidence": 0,
+        "recon_scan": 0
+      },
+      "type": "choice"
+    },
+    "urgency": {
+      "confidence": 0.93,
+      "legend": {
+        "0": "A daily digest is fine.",
+        "1": "Today.",
+        "2": "Within the hour.",
+        "3": "Now."
+      },
+      "probabilities": {
+        "0": 0,
+        "1": 0,
+        "2": 0.07,
+        "3": 0.93
+      },
+      "score": 2.93,
+      "type": "score"
+    }
+  },
+  "model": "jev-1.13.0",
+  "usage": {
+    "input_tokens": 1204,
+    "output_tokens": 144
+  }
+}

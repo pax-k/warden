@@ -471,7 +471,10 @@ func TestBaselineDistributedSpray(t *testing.T) {
 	run := func(name, auth, web string, now time.Time) *replay.Result {
 		t.Helper()
 		var in []replay.Input
-		for tag, body := range map[string]string{"sshd": auth, "nginx": web} {
+		// A fixed order: ranging over a map gave the inputs in a random
+		// order, and the run with nginx first missed the spray now and then.
+		for _, src := range []struct{ tag, body string }{{"sshd", auth}, {"nginx", web}} {
+			tag, body := src.tag, src.body
 			if body == "" {
 				continue
 			}

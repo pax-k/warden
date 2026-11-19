@@ -273,6 +273,7 @@ enabled in your config.
 | `exporter.syslog` | host | the configured syslog server (OCSF incidents, actions and findings) |
 | `notifier.sighting` | attacker | the configured MISP or STIX target (addresses, counts, times, rule ids) |
 | `notifier.webhook` | host | the webhook URL (alerts and digests) |
+| `scorer.jev` | host | api.typesafe.ai (the scorer state: incident behaviour and host facts, without addresses, names or raw lines) |
 <!-- /sends-table -->
 
 Senders of `attacker` or `host` data are off unless you configure them, with
@@ -288,6 +289,37 @@ It never sends secrets, the config file or anything from the enforcer.
 Anthropic keeps API inputs and outputs under its commercial terms and
 retention policy; check them before you set a key. A config written by
 hand without an `analyst:` block sends nothing.
+
+
+### The Jev scorer (shadow mode)
+
+`scorer.jev` asks TypeSafe's Jev five typed questions about each incident
+at `low` or above (intent, credential misuse, how far exploit probing got,
+collateral, urgency) and records the answers with their probabilities. It
+is off by default. In this release it runs in shadow mode only: the
+answers show on the incident page ("Jev scores (shadow)") and in
+`warden ctl decision-log`, and nothing acts on them.
+
+```yaml
+scorer:
+  enabled: true
+  module: scorer.jev
+  config: { model: jev-1.13.0, api_key_env: TYPESAFE_API_KEY }   # key in /etc/warden/warden.env
+```
+
+What it sends is not the evidence the analyst sees. The state keeps the
+behaviour and drops the identity: the incident key's type (`src_ip`), not
+the address; counts and durations, not timestamps; path and User-Agent
+classes, not the strings; whether the network is hosting, a CDN edge or an
+anonymiser, and the hosting provider's name from the GeoIP data, but not the
+country, ASN or organisation; and host facts from your config (the services warden reads logs
+for, and whether `trusted_proxies` is set). No user name or log line is
+sent. TypeSafe's privacy policy says inputs are not used to train models
+and are kept as long as reasonably necessary; there is no zero-retention
+option. Answers are cached by the state's hash, so the same behaviour from
+another address costs no call. `daily_budget` (5000 calls) and
+`llm.daily_tokens` bound the cost (about $0.0001 a call at jev-1.13.0's
+price). Without the key it is idle and health shows `scorer: off`.
 
 ## Manual install
 

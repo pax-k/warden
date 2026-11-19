@@ -58,7 +58,7 @@ func (e *Engine) RegisterHealth(component string, fn func() HealthItem) {
 
 // Health reports every component's state.
 func (e *Engine) Health() Health {
-	items := []HealthItem{e.enforcerHealth(), e.eventsHealth(), e.storeHealth(), e.analystHealth(), e.sourcesHealth(), e.detectorsHealth()}
+	items := []HealthItem{e.enforcerHealth(), e.eventsHealth(), e.storeHealth(), e.analystHealth(), e.scorerHealth(), e.sourcesHealth(), e.detectorsHealth()}
 	e.healthMu.Lock()
 	names := make([]string, 0, len(e.healthFns))
 	for n := range e.healthFns {

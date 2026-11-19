@@ -35,6 +35,7 @@ import (
 	_ "github.com/pax-k/warden/modules/parser/nginx"
 	_ "github.com/pax-k/warden/modules/parser/regex"
 	_ "github.com/pax-k/warden/modules/parser/sshd"
+	_ "github.com/pax-k/warden/modules/scorer/jev"
 	_ "github.com/pax-k/warden/modules/source/file"
 	_ "github.com/pax-k/warden/modules/source/journald"
 	_ "github.com/pax-k/warden/modules/source/replay"

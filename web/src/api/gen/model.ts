@@ -193,6 +193,10 @@ export interface Incident {
   signals: Signal[];
   assessment?: Assessment;
   /**
+   * Scores are the scorer's latest answers (J1, shadow only).
+   */
+  scores?: Scores;
+  /**
    * Labels merged from the incident's signals.
    */
   labels?: Labels;
@@ -346,9 +350,55 @@ export interface Assessment {
  * Answer is a model's answer to one typed question about an incident.
  */
 export interface Answer {
-  question: string; // "verdict"
+  question: string; // "verdict", "intent", ...
   answer: string;
-  probability: number /* float64 */; // 0-1
+  probability: number /* float64 */; // 0-1: of Answer
+  /**
+   * Kind is the question type for scorer answers: choice (Answer is the
+   * option), score (Value is the expected level) or noul (Value is P(yes)
+   * and Answer "yes" or "no"). Empty for the analyst's verdict.
+   */
+  kind?: '' | 'choice' | 'score' | 'noul';
+  value?: number /* float64 */;
+  /**
+   * Probabilities is the full distribution the model returned: per option
+   * (choice) or per level ("0", "1", ...: score).
+   */
+  probabilities?: { [key: string]: number /* float64 */};
+  /**
+   * Confidence is the model's own confidence in the answer (0-1); noul
+   * answers have none.
+   */
+  confidence?: number /* float64 */;
+}
+/**
+ * Scores are a scorer's typed answers about an incident's evidence (J1,
+ * scorer.jev). In shadow mode they are recorded and shown, and change
+ * nothing: no decision, notification or analyst call depends on them.
+ */
+export interface Scores {
+  by: string; // scorer:<name>
+  time: string /* RFC3339 */;
+  model: string; // the model id asked for (pinned)
+  model_version: string; // the one the provider says answered
+  questions_version: number /* int */;
+  /**
+   * StateHash identifies exactly what was sent; the same state gets the
+   * same answers from the cache.
+   */
+  state_hash: string;
+  /**
+   * Verdict and Confidence are combined in code from the answers
+   * (malicious | suspicious | benign | unknown), comparable with the
+   * analyst's in the decision log.
+   */
+  verdict: string;
+  confidence: number /* float64 */;
+  summary: string; // a template over the answers, not model text
+  answers: Answer[];
+  shadow: boolean;
+  tokens_in?: number /* int */;
+  tokens_out?: number /* int */;
 }
 /**
  * Finding is one audit result.

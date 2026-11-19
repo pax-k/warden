@@ -4,6 +4,7 @@ package module
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -179,6 +180,21 @@ type Analyst interface {
 	Assess(ctx context.Context, inc *model.Incident, tb Toolbox) (*model.Assessment, error)
 	// Summarize writes a short human summary of audit findings.
 	Summarize(ctx context.Context, findings []model.Finding) (string, error)
+}
+
+// Scorer answers a fixed, versioned set of typed questions about an
+// incident's evidence (J1, scorer.jev). It sees only the scorer state the
+// engine builds (no addresses, user names, paths or raw lines) and never
+// proposes actions.
+type Scorer interface {
+	Module
+	Score(ctx context.Context, st ScorerState) (*model.Scores, error)
+}
+
+// ScorerState is what a scorer may send: the JSON object and its hash.
+type ScorerState struct {
+	State json.RawMessage
+	Hash  string
 }
 
 // Auditor inspects the host. It must be read-only.

@@ -29,6 +29,16 @@ any address banned without compromising anything.
   forced to `ask` like the analyst's. `warden ctl agent
   status|inbox|show|dismiss|run|runs|pause|resume`. Off by default;
   `agent.daily_token_budget` caps it.
+- **Jev scorer, shadow mode (J1).** `scorer.jev` asks TypeSafe's Jev five
+  typed questions about an incident (intent, credential misuse, exploit
+  progress, collateral, urgency) and records every answer with its full
+  probabilities, the model id Jev returned and the hash of the state sent, in
+  the decision log and on the incident page. Off by default. It sends the
+  incident's behaviour without the address, user names, paths, User-Agent
+  strings, log lines or timestamps. In this release nothing acts on the
+  answers. See install.md, "The Jev scorer".
+- The decision log records scorer rows: state hash, questions version,
+  latency, tokens and the error of a failed call (new store migration).
 - `auditor.runtime`: an inventory of nginx, PHP-FPM, JVMs and other
   long-running programs, and a finding (`runtime-stale:<unit>`) for each
   service still running code that an update replaced, with the CVEs the
@@ -49,9 +59,12 @@ any address banned without compromising anything.
   with the kit. See [docs/rarecloud-pilot.md](docs/rarecloud-pilot.md).
 - `WARDEN_ANTHROPIC_API_KEY` for `warden init` and `install.sh` stores the
   analyst's key in `/etc/warden/warden.env` (mode 0600).
-- `scripts/lab-soak.sh` replays the traffic corpus and an SSH brute force on
-  the lab VM and samples memory, CPU, store size, drops and unparsed lines
-  into a CSV. `make vm-lab-kit` proves the first-boot kit on a fresh VM.
+- `scripts/lab-soak.sh` replays the traffic corpus and SSH brute forces on
+  the lab VM, with the SSH rules on enforce and a short retention window,
+  and samples memory, CPU, store size, the oldest event, drops, bans, bans
+  inside never_touch and never_touch refusals into a CSV. It fails on a ban
+  inside never_touch, on no bans, and on events kept past the window.
+  `make vm-lab-kit` proves the first-boot kit on a fresh VM.
 - **`chat.openaicompat`**: the dashboard chat on any OpenAI-compatible
   server with tool calls (Ollama, llama.cpp, vLLM), so it can run on a local
   model.

@@ -131,8 +131,13 @@ RareCloud access.
 | False positives, lockouts | rejected proposals, support tickets | 0 |
 
 `scripts/lab-soak.sh [DURATION] [CSV]` samples the same numbers on the lab
-VM every 5 minutes while it replays the traffic corpus and runs an SSH brute
-force.
+VM every 5 minutes while it replays the traffic corpus and runs SSH brute
+forces, with the SSH rules on enforce (web rules stay dry-run) and events,
+incidents and actions kept for `SOAK_RETENTION` (default 30m). It also counts
+bans, bans inside never_touch (must stay 0) and never_touch refusals, and
+fails at the end if a ban landed inside never_touch, nothing was banned, or
+the store kept events past its window. It changes `/etc/warden/warden.yaml`
+on the lab VM for the run and puts it back after.
 
 ## Rollback
 
