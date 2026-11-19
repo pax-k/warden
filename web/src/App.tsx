@@ -6,6 +6,7 @@ import { useChat } from "./components/Chat";
 import { AskContext } from "./components/chat-context";
 import { Spinner } from "./components/kit";
 import { Shell } from "./components/Shell";
+import { FleetShell } from "./pages/Fleet";
 import { Login } from "./pages/Login";
 
 /** Root layout: decides between the login screen and the app shell. */
@@ -36,6 +37,10 @@ export function RootLayout() {
       />
     );
   }
+  const out = () =>
+    qc.setQueryData<Session>(["session"], (old) => ({ ui: true, ...old, authenticated: false }));
+  // warden-hub: the fleet view only; no host pages, stream or chat (W3).
+  if (session.data.mode === "hub") return <FleetShell onLogout={out} />;
   return (
     <StreamProvider>
       <Authed

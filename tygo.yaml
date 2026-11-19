@@ -74,3 +74,9 @@ packages:
       <<: *common
       model.CVEFact: CVEFact
       time.Hour: "3_600_000_000_000 /* time.Hour, ns */"
+
+  - path: github.com/pax-k/warden/internal/hub
+    output_path: web/src/api/gen/hub.ts
+    include_files: [fleet.go]
+    type_mappings:
+      <<: *common
