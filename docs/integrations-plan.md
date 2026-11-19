@@ -389,6 +389,11 @@ How I7a landed (for I7b and I8):
 
 ### I8: correlate files with traffic (v0.5 MVP)
 
+Split on 2026-11-19: **I8a** (#53) is the correlation over stored `file.yara`
+and `http.req` events, as rules in monitor. **I8b** (#236) adds
+`source.fswatch` and single-path scans through a queue on the ctl socket.
+**I8c** (#237) is the chat agent's YARA drafts, after G6b (#195).
+
 - This is something warden can do that standalone scanners cannot. `file.yara`
   events land in the same store as nginx events, so a threshold rule can say:
   - Requests to a path that a YARA rule flagged → `critical`, keyed by the
