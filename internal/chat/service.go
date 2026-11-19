@@ -123,6 +123,7 @@ type Service struct {
 
 	drafts  RuleDrafter
 	watches WatchCreator
+	scorer  Scorer
 
 	mu   sync.Mutex
 	busy map[string]context.CancelFunc // conversations with an answer in flight
@@ -146,6 +147,7 @@ func NewWith(e *core.Engine, p module.Chat, name string, cfg config.Chat, log *s
 	s := &Service{e: e, p: p, name: name, cfg: cfg, log: log, busy: map[string]context.CancelFunc{}, index: map[string]*tool{}}
 	s.tools = append(readTools(), proposeTools()...)
 	s.tools = append(s.tools, extraTools()...)
+	s.tools = append(s.tools, agentTools()...)
 	s.reindex()
 	return s
 }
