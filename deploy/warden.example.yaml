@@ -149,6 +149,17 @@ detectors:
       # fields: { path: path, uri: uri, status: status }
       # key: src_ip                       # score per this field; bans are proposed only for src_ip
       # labels: { confidence: 2, spoofable: 0, attack: [T1595.003], attack_version: v19 }
+  # Host baselines (distributed password spraying, unusual logins). Starts in
+  # monitor: signals are recorded, nobody is paged; it never proposes bans.
+  # - module: detector.baseline
+  #   config:
+  #     mode: monitor          # enforce lets its signals page and reach the analyst
+  #     warmup: 6h             # history before host-wide signals
+  #     history: 24h
+  #     k: 4                   # range width in robust standard deviations
+  #     min_value: 5           # points below this never signal
+  #     max_keys: 10000        # per-source and per-account series and profiles, each
+  #     cooldown: 10m
 
 correlation:
   window: 1h                   # signals for the same key within this window form one incident

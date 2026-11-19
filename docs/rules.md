@@ -143,6 +143,34 @@ order.
 After firing, a rule resets that key and does not fire again for it within
 the same timespan.
 
+## Baselines
+
+`detector.baseline` learns this host's usual minute-by-minute traffic and
+signals what per-address rules can't see: a distributed password spray,
+where many addresses each stay under `ssh-bruteforce`'s count and only the
+host-wide numbers move. It is configured, not a rule file, and it starts in
+monitor: its signals are recorded and grouped into incidents, but nobody is
+paged and the analyst is not called until you set `mode: enforce`. It never
+proposes a ban; a host-wide anomaly has no single address to block.
+
+| Rule | Fires when (after `warmup`, at most once per `cooldown`) |
+|---|---|
+| `baseline-host-auth-fail` | failed logins in a minute are above the forecast range |
+| `baseline-host-auth-fail-sources` | distinct sources of failed logins are above their range |
+| `baseline-host-http-4xx` | 4xx responses **and** their share of requests are both above range, so a busy but normal hour does not fire |
+| `baseline-source-rate` | one source is busier than its own last two hours (low) |
+| `baseline-account-fails` | one account fails more than its own last two hours (low) |
+| `baseline-account-new-source` | an account with 10 or more logins logs in from a source it hasn't used (low; medium at an hour it doesn't usually log in) |
+
+The range comes from a `Forecaster`. The default is pure Go: an exponentially
+weighted mean, plus or minus `k` robust standard deviations (the median
+absolute deviation), with a floor so a quiet host doesn't flag a single
+event. Points under `min_value` never signal. Requests in all and per service
+are kept as series too, without signals, for `warden eval`. The host-wide
+series and the account profiles are saved every 10 minutes and at shutdown,
+so a restart keeps the warm baseline. The minutes the daemon was down are
+not counted as quiet.
+
 ## Labels
 
 ```yaml
