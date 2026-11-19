@@ -27,7 +27,8 @@ any address banned without compromising anything.
   the lab VM, with the SSH rules on enforce and a short retention window,
   and samples memory, CPU, store size, the oldest event, drops, bans, bans
   inside never_touch and never_touch refusals into a CSV. It fails on a ban
-  inside never_touch, on no bans, and on events kept past the window. `make vm-lab-kit` proves the first-boot kit on a fresh VM.
+  inside never_touch, on no bans, and on events kept past the window.
+  `make vm-lab-kit` proves the first-boot kit on a fresh VM.
 - **`chat.openaicompat`**: the dashboard chat on any OpenAI-compatible
   server with tool calls (Ollama, llama.cpp, vLLM), so it can run on a local
   model.
