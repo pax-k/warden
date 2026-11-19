@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -67,6 +68,9 @@ sends nothing off its host.`,
 			fmt.Fprintf(cmd.OutOrStdout(), "%s\n", k)
 			fmt.Fprintf(cmd.ErrOrStderr(), "key for %s (%s), shown once. On the host, put it in /etc/warden/warden.env and add:\n"+
 				"exporters:\n  - module: exporter.http\n    config: { url: https://<hub>/hub/v1/ingest, token_env: WARDEN_HUB_KEY }\n", args[0], strings.Join(scopes, ","))
+			if slices.Contains(scopes, hub.ScopeBansRead) {
+				fmt.Fprintf(cmd.ErrOrStderr(), "and, to be offered the bans approved on other hosts:\nhub:\n  url: https://<hub>\n")
+			}
 			return nil
 		},
 	}

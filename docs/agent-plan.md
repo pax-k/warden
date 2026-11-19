@@ -413,3 +413,34 @@ actions; approvals from chat-ops buttons; per-user accounts.
 - **Briefing vs digest:** replace the digest when the agent is on, or send
   both?
 - **Analyst compatibility:** how long do `analyst:` and `module.Analyst` stay?
+
+
+### A4: health triage, intel retro-hunt, posture × traffic
+
+As built (2026-11-19, lane C). Code decides when a job runs, computes the
+facts and stores the item; the model explains through `submit_case`. The
+retro-hunt is urgent by its facts. As in A2b, the model may add notes and
+`raise` in each job, within `agent.urgent_per_day`.
+
+- **Health triage:** the agent's minute tick compares each health component
+  with the last tick and queues a triage when one turns warn or fail. The
+  agent's own item is never triaged. The item is an FYI with warden's
+  first step per component and the counters that name the component. The
+  same reason is not triaged again within a day.
+- **Intel retro-hunt:** there is no list of KEV ids to diff (the CVE data is
+  keyed by hash). Every 10 minutes the agent asks for the facts of the CVEs
+  that incidents of the last 30 days are labelled with (up to 500), and keeps
+  the KEV ones in the state table. A CVE that is newly KEV queues a hunt; the
+  first check only records. The hunt reads each labelled incident's
+  source's `http.req` events while the incident was open. A 2xx answer
+  makes the item urgent (through `finish`, so `agent.urgent_per_day`
+  applies). Feed-update hunts stay with the `retro_hunt` tool for now.
+- **Posture × traffic:** `core.SetAuditHook` hands an audit run that added
+  findings to the job. Up to 20 new findings are linked to the `http.req`
+  events of the last day. A `port-N` finding matches on probe paths for its
+  service (a code table; ports whose scans never reach the web logs link to
+  nothing). A `yara:<rule>:<path>` finding matches on requests ending in
+  the file's folder and name, or for the name at the top of the site. The ranking is answered 2xx, then sources, then
+  requests. The job may create a watch.
+- Tools: reads only (plus `create_watch` for posture). A test checks that
+  no A4 job can block, unban, allowlist, draft or change configuration.

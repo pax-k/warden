@@ -666,6 +666,31 @@ over your stored events, under Suggestions in the Inbox. You approve it on
 the Rules page like any draft. It never suggests an allowlist, a never_touch
 entry or disabling the rule. An answer that does is refused.
 
+Three more jobs watch warden's own data. In each, code decides when it runs,
+works out the facts and stores the item; the model explains them and lists
+steps. If the model fails, the item still shows warden's facts.
+
+- **Health triage:** when a health item turns warn or fail (a stopped
+  source, dropped events, an unreachable enforcer, a stale feed), an FYI
+  item gives the likely cause and the fix. The same reason is not
+  triaged again within a day.
+- **Intel retro-hunt:** every 10 minutes, the agent checks the CVEs your
+  stored incidents of the last 30 days are labelled with. When one of them
+  is newly in CISA KEV (after `warden intel update`), it looks at the
+  requests each source sent while its incident was open. If a probe was
+  answered 2xx, the item is urgent. Otherwise it is a low-priority FYI.
+- **Posture × traffic:** when an audit adds findings, the agent ranks them
+  by the requests of the last day. A newly listening port is matched on
+  probe paths for its service (Elasticsearch `/_cat/`, Docker
+  `/containers/json`, …). A file that matched a YARA rule is matched on
+  requests for it, in its folder or at the top of the site. The item lists them, most exposed first.
+
+```bash
+warden ctl agent run health sources        # triage a health item now
+warden ctl agent run retrohunt CVE-2026-1234
+warden ctl agent run posture latest        # the latest audit against the one before
+```
+
 `warden ctl health` shows `agent: off (not configured: …)` when the level is
 proactive but the provider has no key, and warns when its token budget is used
 up or runs fail. `analyst:` still works, and runs as before at the other
@@ -1181,6 +1206,45 @@ most 1,000; `more` says whether the list was cut), `GET /hub/v1/bans`
 with the `bans:read` scope may read it too) and `GET /metrics`. An address
 that fails authentication 30 times in a minute is refused for the rest of
 it. Record ids are kept for a week for deduplication.
+
+### Shared bans
+
+A ban an operator approves on one host can be offered on the customer's
+other hosts. The host's key needs the `bans:read` scope, which
+`warden hub key add` gives by default with `ingest`
+(`--scopes ingest` leaves it out). On the host, add:
+
+```yaml
+hub:
+  url: https://hub.example.net:9480   # empty (the default) turns this off
+  # token_env: WARDEN_HUB_KEY          # this host's key, in warden.env
+  # pull_every: 1m                     # at least 10s
+  # ca_file: /etc/warden/hub-ca.pem
+```
+
+Every minute the host asks the hub (`GET /hub/v1/bans/stream`) what is new.
+What it gets and does:
+
+- Only bans an operator approved are shared: a ban a rule applied on its
+  own is not, so one brute force doesn't become a question on every host.
+  A ban that itself came from the hub is never shared again, and a host
+  never gets its own back.
+- Each one becomes a `block_ip` proposal `by: hub:<origin>`, with the reason
+  "approved on <origin> by <who>" and the time left at the origin, capped
+  by this host's `max_ttl`. Policy always asks for it, whatever your rules
+  say. never_touch refuses it, as do an invalid address, a ban already run
+  out, a target this host already has pending or banned, and an offer you
+  already rejected here while it lasts.
+- A pending hub proposal does not hold the address: if it attacks this host
+  too, this host's own rules decide at once.
+- An unban or expiry at the origin withdraws the proposal while it is still
+  pending, as does a ban this host makes itself on the same address. One
+  you approved stays until its own TTL; unban it here. The TTL is not
+  escalated for repeat offenders: it is the time left at the origin.
+- At most 100 hub proposals wait at once; the rest are dropped and counted.
+- The pull sends this host's key and nothing else. `warden doctor` prints a
+  `sends hub` line with the URL, and `warden ctl health` shows `hub`: `ok`,
+  or `warn` after 10 minutes of failed pulls.
 
 ## Sending warden's conclusions to a SIEM
 

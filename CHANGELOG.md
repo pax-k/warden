@@ -6,6 +6,14 @@ Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
 ### Added
+- Agent jobs for health triage, intel retro-hunt and posture × traffic
+  (A4). A health item that turns bad gets an FYI with the likely cause
+  and the fix. A CVE your stored incidents name that is newly in CISA KEV
+  triggers a search of the requests behind them; if a probe was answered
+  2xx, the item is urgent. New audit findings (listening ports, YARA
+  hits) are ranked by the probing of the last day. Code computes the
+  facts and stores the item even when the model fails. The jobs run only
+  with `agent.level: proactive`.
 - **warden-hub (W1).** `warden hub serve` collects a customer's hosts'
   incidents and actions from their `exporter.http` (one key per host; the
   key decides the host; deduplicated, capped and rate limited) and serves
@@ -28,6 +36,12 @@ any address banned without compromising anything.
   is refused when you have no SSH key. A running daemon records each result
   as a `host.harden` event (`warden_harden_total{result}`), and the audits
   report warden's files edited by hand or overridden.
+- **Shared bans through warden-hub (W2).** With `hub: {url: ...}` and a
+  `bans:read` key, a host pulls the bans operators approved on the
+  customer's other hosts and offers each as an `ask` proposal
+  (`by: hub:<host>`), through its own policy and never_touch. An unban at
+  the origin withdraws one still pending. Off by default. New health item
+  `hub` and `warden_hub_*` metrics on the host.
 - **False-positive review.** After you reject a rule's proposal or unban an
   address a rule banned, the agent drafts a narrower rule with its
   simulation under Suggestions in the Inbox. It never suggests an allowlist

@@ -94,6 +94,14 @@ func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model
 		a.IncidentID = inc.ID
 	}
 	var rec *model.Receipt
+	// A ban shared through the hub (W2) never holds the target: if the
+	// address attacks this host too, its own rules still decide at once.
+	// The hub client dedups its proposals against the store instead.
+	hold := func(until time.Time) {
+		if !strings.HasPrefix(p.By, "hub:") {
+			e.active[key] = until
+		}
+	}
 	switch d.Verdict {
 	case model.VerdictAuto:
 		// Reserve the target and count it against the rate limit now, so
@@ -103,14 +111,14 @@ func (e *Engine) proposeLocked(ctx context.Context, inc *model.Incident, p model
 		return a, &autoApply{a: a, reason: d.Reason, key: key, inc: inc}, true
 	case model.VerdictAsk:
 		a.Status = model.ActionPending
-		e.active[key] = now.Add(pendingHold)
+		hold(now.Add(pendingHold))
 	case model.VerdictDryRun:
 		a.Status = model.ActionDryRun
 		rec = &model.Receipt{ActionID: a.ID, Kind: a.Kind, Target: a.Target, Applied: now, Expires: now.Add(a.TTL)}
-		e.active[key] = rec.Expires
+		hold(rec.Expires)
 	default:
 		a.Status = model.ActionDenied
-		e.active[key] = now.Add(denyHold)
+		hold(now.Add(denyHold))
 	}
 	e.recordDecision(ctx, a, string(d.Verdict), d.Reason, rec)
 	if a.Status == model.ActionPending {
@@ -311,6 +319,28 @@ func (e *Engine) Reject(ctx context.Context, id string) (model.Action, error) {
 	if e.feedbackHook != nil {
 		e.feedbackHook(model.ReportRejected, []model.Action{a})
 	}
+	return a, nil
+}
+
+// Withdraw discards a pending action because its source took it back (a
+// hub ban unbanned or run out at its origin, W2). It is not an operator's
+// rejection, so no rejection feedback is sent and nothing is reviewed as a
+// false positive.
+func (e *Engine) Withdraw(ctx context.Context, id, why string) (model.Action, error) {
+	e.opMu.Lock()
+	defer e.opMu.Unlock()
+	a, _, err := e.store.GetAction(ctx, id)
+	if err != nil {
+		return a, err
+	}
+	if a.Status != model.ActionPending {
+		return a, ErrNotPending
+	}
+	a.Status = model.ActionRejected
+	if err := e.store.SaveAction(ctx, a, why, nil); err != nil {
+		return a, err
+	}
+	e.publish(UpdateAction, a)
 	return a, nil
 }
 

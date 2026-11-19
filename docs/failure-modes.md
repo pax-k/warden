@@ -39,6 +39,7 @@ component as ok, warn, fail or off.
 | **A briefing fails** (provider down, no `submit_briefing` within the turns, budget used up) | The digest is sent instead, as before the agent; the run is stored as failed or skipped. | `reporting.digest_every`, `agent.max_turns` | `warden_briefing_fallback_total`, `warden_agent_runs_total{job="briefing"}` | `agent: warn` while runs fail |
 | **An agent cap is reached** (a fourth follow-up on a case or one past depth 2, an auditor run twice within an hour, more open agent watches than `agent.max_watches`) | The tool call is refused with the reason, and the run goes on without it. | `agent.max_watches` (the follow-up and audit limits are fixed) | `warden_agent_followups_refused_total{reason}`, `warden_agent_audits_refused_total`, `warden_agent_watches_refused_total` | (none) |
 | **More urgent items than `agent.urgent_per_day`** | Past the cap, urgent items stay urgent in the inbox but are not sent to the notifiers until the next UTC day. | `agent.urgent_per_day` (default 5) | `warden_agent_urgent_sent_total`, `warden_agent_urgent_suppressed_total` | (none) |
+| **The agent's KEV check fails** (the store does not answer while it reads incidents or saves what it saw) | No retro-hunt is queued that time; the next check, 10 minutes later, tries again with the same state, so no addition is lost. A health item that turns bad is triaged on the next minute's check; one that recovers before its run is skipped. | `agent.level` | `warden_agent_poll_errors_total` | (none: retried every 10 minutes) |
 | **The Compromise follow-up's model call fails** | The urgent item is stored anyway, with what warden did (the watch, the sshd audit) and a note to check the account by hand. | `agent.timeout` | `warden_agent_runs_total{job="compromise",status="failed"}` | `agent: warn` while runs fail |
 | **The false-positive review answers with an allowlist** (or a never_touch entry, an exception, disabling the rule) | The answer is refused and the model is told to narrow the rule; if it gives no narrower rule, an FYI says so. Nothing about protection changes. | (none) | `warden_agent_review_refused_total` | (none) |
 | **An agent watch reaches its TTL** | It stops and stays listed as disabled; the operator can switch it on again. | (fixed: 7 days, 30 at most) | `warden_watches_expired_total` | (none) |
@@ -89,6 +90,17 @@ none of these failures loses data on a host.
 | **The hub can't write hub.db** (disk full, locked) | `500`; the outbox retries. | `data_dir` | `{result="store_error"}` | the hub's journal |
 | **A batch is sent again** (the outbox retried after a lost reply) | Stored once: records are deduplicated on (host, record id). | (none) | `{result="duplicate"}` | (none) |
 | **The fleet API without the operator token** | `401`; ingest is unaffected. | `token_env` | (none) | the hub logs a warning at start when the token is unset |
+
+Shared bans (W2), on the host that pulls them:
+
+| Failure | Behaviour | Setting | Metric (on the host) | Seen as |
+|---|---|---|---|---|
+| **The hub is down or unreachable** | The pull fails and is retried next `pull_every`; detection and local bans are unaffected. The first good pull asks for a snapshot. | `hub.url`, `hub.pull_every` | `warden_hub_pulls_total{ok="false"}` | `hub: warn` after 10 minutes of failed pulls |
+| **No key for the hub** | Pulls stay off. | `hub.token_env` | (none) | `hub: warn`; `warden doctor` warns on `sends hub` |
+| **A shared ban is invalid, in never_touch, already run out, or already handled here** | Refused, not proposed. | `policy.never_touch` | `warden_hub_bans_refused_total{reason="invalid"\|"never_touch"\|"expired"\|"duplicate"}`; a store error while checking: `{reason="error"}` | the daemon's log |
+| **Too many hub proposals pending** (100) | New ones are dropped. | (hardcoded) | `warden_hub_asks_dropped_total` | the daemon's log |
+| **The hub lost this host's position** (a restored hub.db) | It sends a snapshot; what the host already has is refused as a duplicate, and a pending hub proposal missing from it is withdrawn. | (none) | `{reason="duplicate"}`, `warden_hub_bans_withdrawn_total` | the daemon's log |
+| **A delete never arrives** (the host was down when its origin unbanned) | The startup snapshot still reports it. Each pull also withdraws a pending hub proposal whose time has run out, or whose address this host has banned itself since. | (none) | `warden_hub_bans_withdrawn_total` | the daemon's log |
 
 ## warden harden
 

@@ -350,6 +350,15 @@ llm:
 #   - module: exporter.http
 #     config: { url: "https://hub.example.net:9480/hub/v1/ingest", token_env: WARDEN_HUB_KEY, ca_file: /etc/warden/hub-ca.pem }
 
+# Bans another host's operator approved, pulled from a warden-hub and
+# offered here as ask proposals (by: hub:<host>). Off while url is empty.
+# The host's key needs the bans:read scope.
+# hub:
+#   url: "https://hub.example.net:9480"
+#   token_env: WARDEN_HUB_KEY
+#   pull_every: 1m
+#   ca_file: /etc/warden/hub-ca.pem
+
 # API for other systems with scoped integration keys (`warden ctl keys create`):
 # SOAR proposals, EDR / SIEM findings, proxy bouncers. Off when empty; a
 # non-loopback address needs tls_cert and tls_key.

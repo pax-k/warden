@@ -133,3 +133,25 @@ func TestScanHealth(t *testing.T) {
 		t.Fatalf("stale: %+v", it)
 	}
 }
+
+// An audit run that adds findings goes to the audit hook (A4's posture
+// job); one that adds nothing does not.
+func TestAuditHook(t *testing.T) {
+	ctx := context.Background()
+	installYara(t, "shells", `rule php_eval { strings: $a = "eval(" condition: $a }`)
+	e, _, _ := newTestEngine(t, cfgYAML+"scan: {roots: [/var/www]}\n")
+	var got [][]model.Finding
+	e.SetAuditHook(func(res *AuditResult) { got = append(got, res.Added) })
+	hit := scan.Hit{Rule: "shells-php-eval", Path: "/var/www/x.php", SHA256: strings.Repeat("ab", 32), Size: 1}
+	if _, err := e.SubmitScan(ctx, scan.Report{Hits: []scan.Hit{hit}}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := e.RunAudit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(got) != 1 || len(got[0]) != 1 || got[0][0].CheckID != "yara:shells-php-eval:/var/www/x.php" {
+		t.Fatalf("hook calls: %+v", got)
+	}
+}

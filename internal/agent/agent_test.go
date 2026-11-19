@@ -34,10 +34,19 @@ import (
 // withEngine replays the sample logs and hands fn the engine.
 func withEngine(t *testing.T, fn func(e *core.Engine)) {
 	t.Helper()
+	withEngineCfg(t, nil, fn)
+}
+
+// withEngineCfg is withEngine with the replay config changed first.
+func withEngineCfg(t *testing.T, change func(*config.Config), fn func(e *core.Engine)) {
+	t.Helper()
 	t.Chdir("../..")
 	cfg, err := config.Load("testdata/replay.yaml")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if change != nil {
+		change(cfg)
 	}
 	ran := false
 	_, err = replay.Run(context.Background(), cfg,

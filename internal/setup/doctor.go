@@ -132,6 +132,14 @@ func checkSenders(s System, cfg *config.Config, configPath string) []Result {
 		}
 		rs = append(rs, Result{Info, "sends " + sp.DisplayName(), detail})
 	}
+	// The hub pull (W2) is not a module: it sends this host's key only.
+	if cfg.Hub.URL != "" {
+		r := Result{Info, "sends hub", "own data (this host's key) to " + cfg.Hub.URL + ", to pull the bans other hosts' operators approved"}
+		if !envHasKey(s, configPath, cfg.Hub.TokenEnv) {
+			r.Status, r.Detail = Warn, r.Detail+"; no "+cfg.Hub.TokenEnv+" in the environment or warden.env, so nothing is pulled"
+		}
+		rs = append(rs, r)
+	}
 	return rs
 }
 
