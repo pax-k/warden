@@ -180,7 +180,12 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 			// bad pack never stops the daemon (see `warden rules list`). Later
 			// reloads (file change, SIGHUP, `warden ctl rules reload`) are all
 			// or nothing and keep the running set on any error.
-			reloader := packs.NewReloader(e, cfg.Rules.Dirs, st, log.With("component", "packs"))
+			// packs.d holds the packs warden writes (approved YARA drafts);
+			// it exists before the watcher starts so new ones are seen.
+			if err := os.MkdirAll(cfg.PacksDir(), 0o750); err != nil {
+				log.Warn("cannot create the packs directory; approved YARA drafts will not load", "dir", cfg.PacksDir(), "err", err)
+			}
+			reloader := packs.NewReloader(e, cfg.PackDirs(), st, log.With("component", "packs"))
 			pr := reloader.Load(ctx)
 			for _, err := range pr.Errors {
 				log.Error("rule pack not loaded", "err", err)
@@ -208,7 +213,7 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 			// nothing else; the web token never passes through here. The
 			// unit's own user is restricted too, should scan.user name
 			// another.
-			scanRoutes := []string{"POST /v1/scan", "POST /v1/scan/queue"}
+			scanRoutes := []string{"POST /v1/scan", "POST /v1/scan/queue", "GET /v1/scan/drafts"}
 			ctlAPI := ctl.Restrict(ctl.Restrict(api, "ctl:"+cfg.Scan.User, scanRoutes...), "ctl:warden-scan", scanRoutes...)
 			ctlSrv := &http.Server{Handler: ctlAPI, ReadHeaderTimeout: 10 * time.Second, ConnContext: ctl.ConnContext}
 			go func() { _ = ctlSrv.Serve(ln) }()

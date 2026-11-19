@@ -205,7 +205,13 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 		}
 		write(w, map[string][]string{"paths": paths}, err)
 	})
-		mux.HandleFunc("GET /v1/findings", func(w http.ResponseWriter, r *http.Request) {
+	// warden-scan.service runs the pending YARA drafts over scan.roots (their
+	// clean scan, I8c) and reports how many files each matched.
+	mux.HandleFunc("GET /v1/scan/drafts", func(w http.ResponseWriter, r *http.Request) {
+		ds, err := e.PendingScanDrafts(r.Context())
+		write(w, map[string]any{"drafts": ds}, err)
+	})
+	mux.HandleFunc("GET /v1/findings", func(w http.ResponseWriter, r *http.Request) {
 		run, fs, err := st.LatestFindings(r.Context(), "")
 		if err != nil {
 			write(w, nil, err)
