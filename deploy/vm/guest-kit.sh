@@ -82,7 +82,13 @@ cloudinit)
       "$SRC/deploy/rarecloud/cloud-init.yaml" > /root/user-data.yaml
   cloud-init schema -c /root/user-data.yaml >/dev/null 2>&1 && ok "cloud-init schema valid" || { cloud-init schema -c /root/user-data.yaml; fail "schema"; }
   start=$(date +%s)
-  cloud-init --file /root/user-data.yaml single --name runcmd --frequency always >/dev/null 2>&1 || fail "cloud-init runcmd"
+  # cloud-init 26 (Ubuntu 24.04) dropped the global --file; older ones
+  # (Debian 12 has 22.4) only have it.
+  if cloud-init single --help 2>/dev/null | grep -q -- '--file'; then
+    cloud-init single --file /root/user-data.yaml --name runcmd --frequency always >/dev/null 2>&1 || fail "cloud-init runcmd"
+  else
+    cloud-init --file /root/user-data.yaml single --name runcmd --frequency always >/dev/null 2>&1 || fail "cloud-init runcmd"
+  fi
   cloud-init single --name scripts_user --frequency always >/dev/null 2>&1 || { tail -30 /var/log/warden-install.log; fail "cloud-init scripts_user"; }
   wait_green "$start"
   common_checks
