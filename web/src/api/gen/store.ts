@@ -83,6 +83,19 @@ export interface DecisionRecord {
    */
   action_ids: string[];
   /**
+   * For scorers: the hash of the state sent and the questions' version.
+   */
+  state_hash?: string;
+  questions_version?: number /* int */;
+  /**
+   * Error is why the call gave no usable answer (a timeout, a malformed
+   * response); Verdict is then "unknown".
+   */
+  error?: string;
+  latency_ms?: number /* int64 */;
+  tokens_in?: number /* int */;
+  tokens_out?: number /* int */;
+  /**
    * Labels is operator feedback on this assessment, its incident or one of
    * its actions (filled by FindDecisions).
    */

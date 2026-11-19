@@ -25,6 +25,7 @@ import {
   TimeAgo,
 } from "../components/kit";
 import { LabelControls } from "../components/LabelControls";
+import { ScoresPanel } from "../components/Scores";
 import { clockTime, dayClock, fullTime, ipFromKey, severityRank } from "../lib/format";
 import { latestLabel, rowFor } from "../lib/labels";
 
@@ -304,6 +305,7 @@ export function IncidentDetail({ id }: { id: string }) {
               </Empty>
             )}
           </Panel>
+          <ScoresPanel scores={inc.scores} />
           <Panel title="Actions" bodyClassName="space-y-2 p-2">
             {actions.data?.length ? (
               actions.data.map((a) => <ActionCard key={a.id} action={a} compact />)
