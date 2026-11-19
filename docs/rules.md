@@ -213,7 +213,7 @@ bans it proposes are dry runs until you set `mode: enforce`.
 | Rule | Fires when | Key, action |
 |---|---|---|
 | `file-request-flagged` | a request names a flagged file: the file's path ends with the request path (at least its folder and name), or the request is the name of a file directly in one of `webroots`. Once per source and file every 10 minutes | the requester, `block_ip` |
-| `upload-then-flagged` | a POST to an upload endpoint (a path containing one of `upload_paths`, answered 2xx or 3xx), then a file flagged in an upload dir (`upload_dirs`) whose modification time is within `window` after the POST | the uploader, `block_ip` |
+| `upload-then-flagged` | a POST to an upload endpoint (a path containing one of `upload_paths`, answered 2xx or 3xx), then a file flagged in an upload dir (`upload_dirs`) whose modification time is within `window` after the POST (or up to a minute before its log line, which is written when the upload ends) | the uploader, `block_ip` |
 
 Both are critical, with confidence 3 and ATT&CK T1505.003 (web shell).
 The scan may run hours after the upload: the file's mtime dates it, so the

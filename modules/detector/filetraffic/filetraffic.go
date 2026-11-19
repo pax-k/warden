@@ -52,6 +52,7 @@ const (
 	fileKeep   = 30 * 24 * time.Hour
 	cooldown   = 10 * time.Minute // per source and file, between request signals
 	saveEvery  = time.Minute
+	logSlack   = time.Minute // a POST's log line may come after the file it wrote
 	maxIDs     = 20
 	stateLabel = `warden_detector_state_errors_total{rule="filetraffic"}`
 )
@@ -262,7 +263,9 @@ func (d *Detector) flagged(e *model.Event) []model.Signal {
 		bySrc := map[string][]string{}
 		var order []string
 		for _, ps := range d.posts {
-			if ps.At.After(mtime) || mtime.Sub(ps.At) > d.cfg.Window {
+			// The access log is written when the request ends, after the
+			// upload wrote the file: allow a minute for that.
+			if ps.At.After(mtime.Add(logSlack)) || mtime.Sub(ps.At) > d.cfg.Window {
 				continue
 			}
 			if bySrc[ps.SrcIP] == nil {
@@ -360,6 +363,16 @@ func (d *Detector) evictOldest() {
 	}
 }
 
+// Run saves the state when the daemon stops (module.Runner).
+func (d *Detector) Run(ctx context.Context) error {
+	<-ctx.Done()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.saved = time.Time{}
+	d.maybeSave(d.clock.Now())
+	return nil
+}
+
 // maybeSave writes the state at most once a minute (caller holds d.mu).
 func (d *Detector) maybeSave(now time.Time) {
 	if !d.dirty || now.Sub(d.saved) < saveEvery || d.deps.State == nil {
@@ -438,4 +451,5 @@ func oneLine(s string, n int) string {
 var (
 	_ module.Detector   = (*Detector)(nil)
 	_ module.RuleLister = (*Detector)(nil)
+	_ module.Runner     = (*Detector)(nil)
 )

@@ -93,11 +93,18 @@ func TestUploadThenFlagged(t *testing.T) {
 		len(s.EventIDs) != 2 || s.EventIDs[0] != up.ID {
 		t.Fatalf("signal %+v", s)
 	}
+	// The log line is written when the upload ends, after the file: still
+	// tied to it.
+	slow := req(t0.Add(12*time.Minute), "203.0.113.9", "POST", "/upload", "200")
+	d.Observe(slow)
+	if s := d.Observe(flaggedEv(clk.Now(), "/tmp/php1234", t0.Add(12*time.Minute-20*time.Second))); len(s) != 1 || s[0].Key != "src_ip:203.0.113.9" {
+		t.Fatalf("a POST logged after the file: %+v", s)
+	}
 	// Not in an upload dir, or written after the window: nothing.
 	if s := d.Observe(flaggedEv(clk.Now(), "/var/www/html/index.php", t0.Add(time.Minute))); len(s) != 0 {
 		t.Fatalf("outside upload dirs: %+v", s)
 	}
-	if s := d.Observe(flaggedEv(clk.Now(), "/var/www/html/wp-content/uploads/late.php", t0.Add(11*time.Minute))); len(s) != 0 {
+	if s := d.Observe(flaggedEv(clk.Now(), "/var/www/html/wp-content/uploads/late.php", t0.Add(-11*time.Minute))); len(s) != 0 {
 		t.Fatalf("after the window: %+v", s)
 	}
 }
@@ -171,5 +178,23 @@ func TestDefaultsAndBounds(t *testing.T) {
 	}
 	if len(d.files) > maxFiles {
 		t.Fatalf("%d files kept", len(d.files))
+	}
+}
+
+// Run saves what the last minute added when the daemon stops.
+func TestSaveOnStop(t *testing.T) {
+	clk := clock.NewFake(t0)
+	st := &memState{m: map[string]string{}}
+	d := newDetector(t, st, clk, "")
+	d.Observe(req(t0, "198.51.100.1", "GET", "/", "200")) // saves (empty)
+	d.Observe(req(t0.Add(10*time.Second), "203.0.113.5", "POST", "/upload", "200"))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := d.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	d = newDetector(t, st, clk, "")
+	if len(d.posts) != 1 || d.posts[0].SrcIP != "203.0.113.5" {
+		t.Fatalf("posts after a restart: %+v", d.posts)
 	}
 }
