@@ -53,6 +53,9 @@ Risky fixes (PasswordAuthentication no, …) are applied only when named with
 			if os.Geteuid() != 0 {
 				return harden.ErrNotRoot
 			}
+			if err := harden.NoOpenWindow(setup.Host(), clock.Real{}.Now()); err != nil {
+				return err
+			}
 			var p *harden.Plan
 			saved := len(args) == 1
 			if saved {

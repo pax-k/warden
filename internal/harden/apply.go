@@ -83,10 +83,8 @@ func Apply(ctx context.Context, s setup.System, p *Plan, saved bool, opt ApplyOp
 	if s.UID != 0 {
 		return nil, ErrNotRoot
 	}
-	if m, err := openWindow(s, opt.Now); err != nil {
+	if err := NoOpenWindow(s, opt.Now); err != nil {
 		return nil, err
-	} else if m != nil {
-		return nil, fmt.Errorf("a confirm window is open for backup %s until %s: run warden harden confirm or rollback first", m.Name, m.Until.Format(time.TimeOnly))
 	}
 	if saved {
 		if err := checkSources(s, p); err != nil {
@@ -397,7 +395,7 @@ func Confirm(_ context.Context, s setup.System, now time.Time) (*Manifest, error
 	if s.UID != 0 {
 		return nil, ErrNotRoot
 	}
-	m, err := openWindow(s, now)
+	m, err := OpenWindow(s, now)
 	if err != nil {
 		return nil, err
 	}
@@ -430,8 +428,17 @@ func Backups(s setup.System) ([]Manifest, error) {
 	return out, nil
 }
 
-// openWindow is the applied backup whose confirm window is still open.
-func openWindow(s setup.System, now time.Time) (*Manifest, error) {
+// NoOpenWindow is an error while an apply waits for its confirm.
+func NoOpenWindow(s setup.System, now time.Time) error {
+	m, err := OpenWindow(s, now)
+	if err != nil || m == nil {
+		return err
+	}
+	return fmt.Errorf("a confirm window is open for backup %s until %s: run warden harden confirm or rollback first", m.Name, m.Until.Local().Format(time.TimeOnly))
+}
+
+// OpenWindow is the applied backup whose confirm window is still open.
+func OpenWindow(s setup.System, now time.Time) (*Manifest, error) {
 	ms, err := Backups(s)
 	if err != nil {
 		return nil, err
