@@ -1,0 +1,80 @@
+# Webshell and miner markers for `warden scan` (I7a). Written for warden
+# and released under the MIT licence, like the rest of the repository.
+# The rules look for code that runs request input or decoded blobs, the
+# marker strings of well-known PHP shells, and cryptominer pool configs.
+# They are kept narrow so a stock CMS (WordPress, Drupal, Joomla) and its
+# usual plugins raise nothing.
+#
+# The pack starts in monitor: its findings are `info` until an operator
+# promotes it (warden ctl packs promote warden-webshells). A hit is a
+# finding and a file.yara event; warden never quarantines or deletes a file.
+pack:
+  id: warden-webshells
+  version: 1
+  description: PHP webshell and cryptominer markers for warden scan
+  references:
+    - https://github.com/pax-k/warden/blob/main/docs/rules.md#yara-rules
+  mode: monitor
+
+yara:
+  author: warden
+  license: MIT
+  source: |
+    rule php_eval_request_input {
+      meta:
+        description = "PHP code runs request input (eval, assert or create_function on $_GET, $_POST, $_REQUEST or $_COOKIE)"
+        severity = "high"
+      strings:
+        $a = /\b(eval|assert|create_function)\s*\(\s*(stripslashes\s*\(\s*|base64_decode\s*\(\s*|urldecode\s*\(\s*)?\$_(GET|POST|REQUEST|COOKIE)\s*\[/
+      condition:
+        $a
+    }
+
+    rule php_eval_decoded_blob {
+      meta:
+        description = "PHP code evaluates a decoded or decompressed blob, the usual packing of obfuscated shells"
+        severity = "high"
+      strings:
+        $a = /\beval\s*\(\s*(base64_decode|gzinflate|gzuncompress|gzdecode|str_rot13|convert_uudecode)\s*\(/
+      condition:
+        $a
+    }
+
+    rule php_exec_request_input {
+      meta:
+        description = "PHP code passes request input to a shell (system, exec, shell_exec, passthru, popen or proc_open)"
+        severity = "critical"
+      strings:
+        $a = /\b(system|exec|shell_exec|passthru|popen|proc_open)\s*\(\s*\$_(GET|POST|REQUEST|COOKIE)\s*\[/
+      condition:
+        $a
+    }
+
+    rule php_shell_markers {
+      meta:
+        description = "Marker strings of well-known PHP webshells (WSO, b374k, c99, r57)"
+        severity = "high"
+      strings:
+        $php = "<?php" nocase
+        $m1 = "FilesMan"
+        $m2 = "WSOsetcookie"
+        $m3 = "b374k"
+        $m4 = "c99shell"
+        $m5 = "r57shell"
+      condition:
+        $php and any of ($m*)
+    }
+
+    rule miner_pool_config {
+      meta:
+        description = "A cryptominer config or script naming a stratum mining pool"
+        severity = "high"
+      strings:
+        $pool = /stratum\+(tcp|ssl|tls):\/\//
+        $x1 = "xmrig" nocase
+        $x2 = "randomx" nocase
+        $x3 = "donate-level"
+        $x4 = "\"coin\""
+      condition:
+        $pool and any of ($x*)
+    }

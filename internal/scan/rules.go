@@ -1,0 +1,278 @@
+// Package scan is YARA file scanning (I7a): the `yara` pack section, the
+// catalogue of loaded YARA rules, and the `warden scan` job that walks the
+// configured roots and reports hits to the daemon (ADR 0006). The engine is
+// yargo, a pure-Go YARA subset: its regexes run on go-re2 compiled to Go
+// (wasm2go), so it needs neither cgo nor executable memory.
+//
+// A pack's YARA rules look like this:
+//
+//	pack: {id: our-webshells, version: 1}
+//	yara:
+//	  author: Example Ltd     # default for rules without meta.author
+//	  license: MIT           # default for rules without meta.license
+//	  source: |
+//	    rule php_eval_post {
+//	      meta:
+//	        description = "eval of request input"
+//	        severity = "high"
+//	      strings:
+//	        $a = /eval\s*\(\s*\$_(POST|GET|REQUEST)/
+//	      condition: $a
+//	    }
+//
+// Each YARA rule is a warden rule with the id <pack>-<rule name in lower
+// case, "_" as "-">. The job never acts: a hit becomes a finding and a
+// file.yara event in the daemon, which decides their severity (info while
+// the pack is in monitor).
+package scan
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/sansecio/yargo/ast"
+	"github.com/sansecio/yargo/parser"
+	"github.com/sansecio/yargo/scanner"
+	"gopkg.in/yaml.v3"
+
+	"github.com/pax-k/warden/internal/packs/section"
+	"github.com/pax-k/warden/pkg/model"
+)
+
+// Limits on one pack's section. They bound what the daemon parses and
+// compiles from a pack file.
+const (
+	MaxSource   = 1 << 20
+	MaxRules    = 500
+	maxMetaText = 300
+)
+
+// Rule is one loaded YARA rule as warden knows it.
+type Rule struct {
+	ID          string         `json:"id"`
+	Name        string         `json:"name"` // the YARA rule name
+	Pack        string         `json:"pack"`
+	Author      string         `json:"author"`
+	License     string         `json:"license"`
+	Description string         `json:"description,omitempty"`
+	Severity    model.Severity `json:"severity"`
+}
+
+// Set is one pack's yara section: checked, with its rules' metadata, and
+// compiled.
+type Set struct {
+	Author  string `yaml:"author"`
+	License string `yaml:"license"`
+	Source  string `yaml:"source"`
+
+	rules    []Rule // ID and Pack unset: they need the pack id
+	compiled *scanner.Rules
+}
+
+var ruleNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
+
+// Slug is the rule-id part for a YARA rule name.
+func Slug(name string) string { return strings.ReplaceAll(strings.ToLower(name), "_", "-") }
+
+// Check parses and compiles YARA source with yargo and returns the rules'
+// metadata. It refuses what yargo cannot run: a syntax or module it lacks,
+// a construct it parses but would never match, or a regex it cannot use.
+// author and license are the defaults for rules without that meta.
+func Check(src, author, license string) ([]Rule, *scanner.Rules, error) {
+	if strings.TrimSpace(src) == "" {
+		return nil, nil, errors.New("source is empty")
+	}
+	if len(src) > MaxSource {
+		return nil, nil, fmt.Errorf("source is %d bytes, more than %d", len(src), MaxSource)
+	}
+	rs, err := parser.New().Parse(src)
+	if err != nil {
+		return nil, nil, fmt.Errorf("outside the rule syntax yargo supports: %w", err)
+	}
+	if len(rs.Warnings) > 0 {
+		return nil, nil, fmt.Errorf("outside yargo's subset (the rule would never match): %s", strings.Join(rs.Warnings, "; "))
+	}
+	if len(rs.Rules) == 0 || len(rs.Rules) > MaxRules {
+		return nil, nil, fmt.Errorf("%d rules; a pack holds 1 to %d", len(rs.Rules), MaxRules)
+	}
+	out := make([]Rule, 0, len(rs.Rules))
+	seen := map[string]string{}
+	for _, r := range rs.Rules {
+		if !ruleNameRE.MatchString(r.Name) {
+			return nil, nil, fmt.Errorf("rule name %q: use letters, digits and _ (at most 64)", r.Name)
+		}
+		if other, dup := seen[Slug(r.Name)]; dup {
+			return nil, nil, fmt.Errorf("rules %q and %q get the same rule id", other, r.Name)
+		}
+		seen[Slug(r.Name)] = r.Name
+		info, err := ruleInfo(r, author, license)
+		if err != nil {
+			return nil, nil, fmt.Errorf("rule %s: %w", r.Name, err)
+		}
+		out = append(out, info)
+	}
+	compiled, err := scanner.Compile(rs)
+	if err != nil {
+		return nil, nil, fmt.Errorf("yargo cannot compile it: %w", err)
+	}
+	return out, compiled, nil
+}
+
+func ruleInfo(r *ast.Rule, author, license string) (Rule, error) {
+	meta := func(k string) (string, error) {
+		for _, m := range r.Meta {
+			if m.Key == k {
+				s, ok := m.Value.(string)
+				if !ok {
+					return "", fmt.Errorf("meta %s must be a string", k)
+				}
+				if len(s) > maxMetaText {
+					return "", fmt.Errorf("meta %s is longer than %d", k, maxMetaText)
+				}
+				return strings.TrimSpace(s), nil
+			}
+		}
+		return "", nil
+	}
+	info := Rule{Name: r.Name, Author: author, License: license, Severity: model.SevHigh}
+	for k, dst := range map[string]*string{"author": &info.Author, "license": &info.License, "description": &info.Description} {
+		v, err := meta(k)
+		if err != nil {
+			return Rule{}, err
+		}
+		if v != "" {
+			*dst = v
+		}
+	}
+	if info.Author == "" || info.License == "" {
+		return Rule{}, errors.New("needs an author and a licence (meta author and license, or the section's author and license)")
+	}
+	sev, err := meta("severity")
+	if err != nil {
+		return Rule{}, err
+	}
+	if sev != "" {
+		s, ok := model.ParseSeverity(sev)
+		if !ok {
+			return Rule{}, fmt.Errorf("meta severity %q: use info, low, medium, high or critical", sev)
+		}
+		info.Severity = s
+	}
+	return info, nil
+}
+
+func decode(n *yaml.Node) (section.Rules, error) {
+	var s Set
+	if err := section.Strict(n, &s); err != nil {
+		return nil, err
+	}
+	s.Author, s.License = strings.TrimSpace(s.Author), strings.TrimSpace(s.License)
+	rules, compiled, err := Check(s.Source, s.Author, s.License)
+	if err != nil {
+		return nil, err
+	}
+	s.rules, s.compiled = rules, compiled
+	return &s, nil
+}
+
+// Len, RuleIDs and Units make a Set a section.Rules. A yara section is
+// data: it compiles to no detector, and the scan job reads it.
+func (s *Set) Len() int { return len(s.rules) }
+
+func (s *Set) RuleIDs(packID string) []string {
+	ids := make([]string, len(s.rules))
+	for i, r := range s.rules {
+		ids[i] = packID + "-" + Slug(r.Name)
+	}
+	return ids
+}
+
+func (s *Set) Units(string) ([]section.Unit, error) { return nil, nil }
+
+// Pack is one active pack's YARA rules, ready to scan with.
+type Pack struct {
+	ID     string
+	Source string // for the cache key: a changed rule rescans every file
+	rules  *scanner.Rules
+}
+
+type catalog struct {
+	rules map[string]Rule
+	packs []Pack
+}
+
+var current atomic.Pointer[catalog]
+
+func install(all []section.Installed) error {
+	c := &catalog{rules: map[string]Rule{}}
+	for _, in := range all {
+		s := in.Rules.(*Set)
+		for _, r := range s.rules {
+			r.Pack, r.ID = in.PackID, in.PackID+"-"+Slug(r.Name)
+			c.rules[r.ID] = r
+		}
+		c.packs = append(c.packs, Pack{ID: in.PackID, Source: s.Source, rules: s.compiled})
+	}
+	current.Store(c)
+	return nil
+}
+
+// Lookup returns a loaded YARA rule by rule id.
+func Lookup(id string) (Rule, bool) {
+	c := current.Load()
+	if c == nil {
+		return Rule{}, false
+	}
+	r, ok := c.rules[id]
+	return r, ok
+}
+
+// Rules lists the loaded YARA rules, sorted by id.
+func Rules() []Rule {
+	c := current.Load()
+	if c == nil {
+		return nil
+	}
+	out := make([]Rule, 0, len(c.rules))
+	for _, r := range c.rules {
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// Packs are the active packs' compiled rules (for the job).
+func Packs() []Pack {
+	c := current.Load()
+	if c == nil {
+		return nil
+	}
+	return c.packs
+}
+
+// Match scans one file's content with every pack and returns the rule ids
+// that matched. timeout bounds each pack's scan.
+func Match(packs []Pack, buf []byte, timeout time.Duration) ([]string, error) {
+	var ids []string
+	var errs []error
+	for _, p := range packs {
+		var m scanner.MatchRules
+		if err := p.rules.ScanMem(buf, 0, timeout, &m); err != nil {
+			errs = append(errs, fmt.Errorf("pack %s: %w", p.ID, err))
+			continue
+		}
+		for _, r := range m {
+			ids = append(ids, p.ID+"-"+Slug(r.Rule))
+		}
+	}
+	return ids, errors.Join(errs...)
+}
+
+func init() {
+	section.Register(section.Section{Name: "yara", Decode: decode, Install: install})
+}
