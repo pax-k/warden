@@ -19,12 +19,12 @@ import (
 
 	_ "github.com/pax-k/warden/modules/actuator/dryrun"
 	_ "github.com/pax-k/warden/modules/analyst/anthropic"
-	_ "github.com/pax-k/warden/modules/chat/anthropic"
 	_ "github.com/pax-k/warden/modules/auditor/listeners"
 	_ "github.com/pax-k/warden/modules/auditor/sshd"
 	_ "github.com/pax-k/warden/modules/auditor/suid"
 	_ "github.com/pax-k/warden/modules/auditor/sysctl"
 	_ "github.com/pax-k/warden/modules/auditor/updates"
+	_ "github.com/pax-k/warden/modules/chat/anthropic"
 	_ "github.com/pax-k/warden/modules/detector/pathprobe"
 	_ "github.com/pax-k/warden/modules/detector/threshold"
 	_ "github.com/pax-k/warden/modules/enricher/cdncheck"

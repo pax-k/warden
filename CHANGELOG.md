@@ -6,6 +6,12 @@ Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
 ### Added
+- Agent and chat tools computed in code: `timeline`, `related_keys`,
+  `evidence`, `rule_stats`, `retro_hunt` (a CVE, a path fragment or a feed),
+  `simulate_rule` (replays a candidate rule without saving it), and `scores`
+  once the scorer is wired. The Investigate job uses the first three. A test
+  checks that no tool can unban, allowlist, edit config, load rules, run
+  commands or fetch URLs.
 - **The agent's inbox and briefing.** While the agent runs, the dashboard
   opens on the Inbox: pending approvals with the agent's case summary,
   investigations and briefings, with a one-tap dismiss whose reason labels
