@@ -48,6 +48,9 @@ export type {
 } from "./gen/model";
 export type {
   ActionRow,
+  AgentItem,
+  AgentRun,
+  AgentTraceStep,
   APIKey,
   Bucket,
   Conversation,
@@ -60,6 +63,19 @@ export type {
 } from "./gen/store";
 
 export type ActionStatus = Action["status"];
+
+/** GET /v1/agent: built by hand in internal/agent/http.go. */
+export interface AgentStatus {
+  level: "off" | "assist" | "proactive";
+  configured: boolean;
+  why: string;
+  paused: boolean;
+  daily_token_budget: number;
+  tokens_today: number;
+  tokens_by: Record<string, number>;
+}
+/** The reasons the inbox offers; "wrong" and "already handled" also label the assessment. */
+export type DismissReason = "not relevant" | "wrong" | "already handled";
 export type IncidentState = Incident["state"];
 /** A watch as listed by the API: the stored watch plus its current count. */
 export type Watch = WatchStatus;
