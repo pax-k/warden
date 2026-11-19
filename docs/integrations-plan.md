@@ -332,6 +332,11 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
 
 ### I7: YARA file scanning (v0.5 MVP, ADR 0006)
 
+Split on 2026-11-19: **I7a** (#52) is the job, yargo, roots/caps/cache, results
+to the daemon, the `yara` pack section in monitor, `warden rules check` and a
+small pack of our own. **I7b** (#224) is the `yr` engine, the curated
+third-party pack and the clean-snapshot backtest.
+
 - **The scan runs out of the daemon.** `warden scan` is a one-shot job started by a systemd timer
   (`warden-scan.service`, the same pattern as R8):
   - It runs as a dedicated user with group read on webroots, with no network
