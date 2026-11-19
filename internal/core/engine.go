@@ -118,6 +118,7 @@ type Engine struct {
 	// runtime is the last inventory warden-runtime.service submitted; nil
 	// without a runtime auditor.
 	runtime *runtimeState
+	scan    *scanState // nil while scan.roots is empty
 	// draftModes: approved draft rule id -> monitor|enforce. Approved drafts
 	// start in monitor; only the operator promotes them.
 	draftModes sync.Map
@@ -275,6 +276,9 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 	}
 	if e.hasRuntimeAuditor() {
 		e.setupRuntime(ctx)
+	}
+	if cfg.Scan.Enabled() {
+		e.setupScan(ctx)
 	}
 	var notifiers []report.Named
 	if !opt.DisableNotifiers {
@@ -541,11 +545,16 @@ func (e *Engine) emitter(ctx context.Context, s NamedSource, raw chan<- model.Ra
 func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 	var evs []model.Event
 	var perrs int
-	if r.Tag == integrationTag {
+	switch r.Tag {
+	case integrationTag:
 		if ev, ok := integrationEvent(r, e.clock.Now()); ok {
 			evs = []model.Event{ev}
 		}
-	} else {
+	case scanEventTag:
+		if ev, ok := scanEvent(r); ok {
+			evs = []model.Event{ev}
+		}
+	default:
 		evs, _, perrs = e.pipe.Parse(&r)
 	}
 	if perrs > 0 {
