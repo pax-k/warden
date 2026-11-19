@@ -23,9 +23,10 @@ const (
 	ItemDone      = "done"
 	ItemDismissed = "dismissed"
 
-	ItemCase     = "case"     // an investigation of an incident
-	ItemBriefing = "briefing" // A1b
-	ItemFYI      = "fyi"
+	ItemCase       = "case"     // an investigation of an incident
+	ItemBriefing   = "briefing" // A1b
+	ItemFYI        = "fyi"
+	ItemSuggestion = "suggestion" // a rule draft to review (A3a)
 )
 
 // AgentTraceStep is one tool call in a run, as the operator sees it.
@@ -54,7 +55,7 @@ type AgentRun struct {
 // AgentItem is one entry in the operator's inbox.
 type AgentItem struct {
 	ID       string    `json:"id"`
-	Kind     string    `json:"kind" tstype:"'case' | 'briefing' | 'fyi'"`
+	Kind     string    `json:"kind" tstype:"'case' | 'briefing' | 'fyi' | 'suggestion'"`
 	Priority string    `json:"priority" tstype:"'urgent' | 'normal' | 'low'"`
 	Job      string    `json:"job"`
 	Ref      string    `json:"ref,omitempty"`

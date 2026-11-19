@@ -595,6 +595,12 @@ add notes and mark a case urgent. Urgent items reach your notifiers at most
 `agent.urgent_per_day` times a day (default 5). The agent's watches expire
 after 7 days and are capped by `agent.max_watches` (default 10).
 
+When you reject a rule's proposal or unban an address a rule banned, the
+agent reviews the rule and drafts a **narrower rule**, with its simulation
+over your stored events, under Suggestions in the Inbox. You approve it on
+the Rules page like any draft. It never suggests an allowlist, a never_touch
+entry or disabling the rule. An answer that does is refused.
+
 `warden ctl health` shows `agent: off (not configured: …)` when the level is
 proactive but the provider has no key, and warns when its token budget is used
 up or runs fail. `analyst:` still works, and runs as before at the other
