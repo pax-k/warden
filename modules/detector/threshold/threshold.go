@@ -330,7 +330,10 @@ func (r *Rule) validate() error {
 	if err := validGlobs(r.Match); err != nil {
 		return fail("%v", err)
 	}
-	if r.When != "" || r.Lang != "" {
+	if r.Lang != "" && r.When == "" {
+		return fail("lang: %q without a when: condition", r.Lang)
+	}
+	if r.When != "" {
 		if _, err := compileWhen(r.Lang, r.When); err != nil {
 			return fail("when: %v", err)
 		}

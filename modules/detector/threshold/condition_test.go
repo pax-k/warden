@@ -53,6 +53,9 @@ func TestConditionLang(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), `unknown lang "cel"`) {
 		t.Fatalf("unknown lang: %v", err)
 	}
+	if err := ValidateRules([]Rule{{ID: "x", Match: map[string]string{"kind": "auth.fail"}, Lang: "expr", GroupBy: GroupBy{"src_ip"}, Count: 1, Window: time.Minute}}); err == nil || !strings.Contains(err.Error(), "without a when") {
+		t.Fatalf("lang without when: %v", err)
+	}
 }
 
 type prefixCond string
