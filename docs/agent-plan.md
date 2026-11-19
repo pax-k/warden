@@ -418,8 +418,9 @@ actions; approvals from chat-ops buttons; per-user accounts.
 ### A4: health triage, intel retro-hunt, posture × traffic
 
 As built (2026-11-19, lane C). Code decides when a job runs, computes the
-facts and stores the item; the model explains through `submit_case`.
-Urgency comes from the facts.
+facts and stores the item; the model explains through `submit_case`. The
+retro-hunt is urgent by its facts. As in A2b, the model may add notes and
+`raise` in each job, within `agent.urgent_per_day`.
 
 - **Health triage:** the agent's minute tick compares each health component
   with the last tick and queues a triage when one turns warn or fail. The
@@ -438,8 +439,8 @@ Urgency comes from the facts.
   findings to the job. Up to 20 new findings are linked to the `http.req`
   events of the last day. A `port-N` finding matches on probe paths for its
   service (a code table; ports whose scans never reach the web logs link to
-  nothing). A `yara:<rule>:<path>` finding matches on requests for the
-  file's folder and name. The ranking is answered 2xx, then sources, then
+  nothing). A `yara:<rule>:<path>` finding matches on requests ending in
+  the file's folder and name, or for the name at the top of the site. The ranking is answered 2xx, then sources, then
   requests. The job may create a watch.
 - Tools: reads only (plus `create_watch` for posture). A test checks that
   no A4 job can block, unban, allowlist, draft or change configuration.

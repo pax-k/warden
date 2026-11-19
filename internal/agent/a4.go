@@ -25,8 +25,8 @@ import (
 // A4's jobs: health triage, intel retro-hunt and posture × traffic. As in
 // the Compromise follow-up, code decides when each runs, computes the facts
 // and stores the item; the model explains them. An item is stored even when
-// the model fails, and urgency comes from the facts, never from the model's
-// words alone.
+// the model fails. The retro-hunt is urgent by its facts; in every job the
+// model may add notes and raise, within agent.urgent_per_day (finish).
 
 const (
 	JobHealth    = "health"    // a health item turned warn or fail
@@ -262,7 +262,8 @@ func healthTriage(ctx context.Context, a *Agent, t task, r *store.AgentRun) erro
 		facts += "\n- Counters: " + strings.Join(counters, ", ")
 	}
 	prompt := "Health item (computed by warden; trusted):\n" + facts + "\n\nThen call submit_case.\n"
-	summary, steps, runErr := a.explain(ctx, t, r, healthPrompt, prompt, healthTools, &runState{})
+	rs := &runState{}
+	summary, steps, runErr := a.explain(ctx, t, r, healthPrompt, prompt, healthTools, rs)
 
 	item := store.AgentItem{ID: model.NewID(now), Kind: store.ItemFYI, Priority: "normal", Job: JobHealth, Ref: t.ref,
 		Title: oneLine(fmt.Sprintf("Health: %s is %s", t.ref, it.Status), 120), RunID: r.ID, Created: now, Updated: now,
@@ -270,6 +271,7 @@ func healthTriage(ctx context.Context, a *Agent, t task, r *store.AgentRun) erro
 	if err == nil {
 		item.ID, item.Created = old.ID, old.Created
 	}
+	a.finish(ctx, &item, rs, nil)
 	if err := st.SaveItem(ctx, item); err != nil {
 		return err
 	}
@@ -399,7 +401,7 @@ var portProbes = map[int][]string{
 	2379:  {"/v2/keys", "/v3/kv"},                          // etcd
 	3000:  {"/api/health", "/public/plugins/"},             // Grafana
 	5984:  {"/_all_dbs", "/_utils"},                        // CouchDB
-	8080:  {"/manager/html", "/script", "/actuator"},       // Tomcat, Jenkins, Spring
+	8080:  {"/manager/html", "/scripttext", "/actuator/"},  // Tomcat, Jenkins, Spring
 	8500:  {"/v1/agent/", "/v1/kv/"},                       // Consul
 	9200:  {"/_cat/", "/_search", "/_cluster/", "/_nodes"}, // Elasticsearch
 	10250: {"/pods", "/runningpods", "/exec/"},             // kubelet
@@ -415,27 +417,31 @@ type exposure struct {
 	Answered int    `json:"answered_2xx"`
 }
 
-// linkFinding returns the path fragments that tie a finding to requests:
-// probe paths for a newly listening port, the file's name and folder for a
-// YARA hit. ok is false for findings no request can show.
-func linkFinding(f model.Finding) (frags []string, label string, ok bool) {
+// linkFinding returns what ties a finding to requests: probe paths for a
+// newly listening port, requests for the file of a YARA hit. ok is false
+// for findings no request can show.
+func linkFinding(f model.Finding) (match func(path string) bool, label string, ok bool) {
 	if p, found := strings.CutPrefix(f.CheckID, "port-"); found {
 		n, err := strconv.Atoi(p)
 		if err != nil || len(portProbes[n]) == 0 {
 			return nil, "", false
 		}
-		return portProbes[n], "probe paths for port " + p, true
+		frags := portProbes[n]
+		return func(path string) bool {
+			return slices.ContainsFunc(frags, func(f string) bool { return strings.Contains(path, f) })
+		}, "probe paths for port " + p, true
 	}
 	if rest, found := strings.CutPrefix(f.CheckID, "yara:"); found {
-		// yara:<rule>:<path>: requests for the file by its last two path
-		// parts, as a webroot serves it.
+		// yara:<rule>:<path>. A webroot serves the file under its name, in
+		// its folder or at the top: requests ending in /<folder>/<name>, or
+		// for /<name> itself.
 		_, file, _ := strings.Cut(rest, ":")
-		dir, base := path.Split(file)
+		dir, base := path.Split(strings.ToLower(file))
 		if base == "" {
 			return nil, "", false
 		}
-		frag := "/" + strings.ToLower(path.Base(strings.TrimSuffix(dir, "/"))+"/"+base)
-		return []string{frag}, "requests for " + frag, true
+		inDir := "/" + path.Base(strings.TrimSuffix(dir, "/")) + "/" + base
+		return func(p string) bool { return p == "/"+base || strings.HasSuffix(p, inDir) }, "requests for " + base, true
 	}
 	return nil, "", false
 }
@@ -444,16 +450,16 @@ func (a *Agent) expose(ctx context.Context, fs []model.Finding) ([]exposure, err
 	since := a.e.Now().Add(-postureWindow)
 	type link struct {
 		i     int
-		frags []string
+		match func(string) bool
 		srcs  map[string]bool
 	}
 	out := make([]exposure, 0, len(fs))
 	var links []*link
 	for _, f := range fs {
 		x := exposure{Finding: f.Auditor + "/" + f.CheckID, Title: oneLine(f.Title, 200)}
-		if frags, label, ok := linkFinding(f); ok {
+		if match, label, ok := linkFinding(f); ok {
 			x.Match = label
-			links = append(links, &link{i: len(out), frags: frags, srcs: map[string]bool{}})
+			links = append(links, &link{i: len(out), match: match, srcs: map[string]bool{}})
 		}
 		out = append(out, x)
 	}
@@ -461,7 +467,7 @@ func (a *Agent) expose(ctx context.Context, fs []model.Finding) ([]exposure, err
 		err := a.e.Store().ScanEvents(ctx, module.EventQuery{Kind: model.KindHTTPRequest, Since: since, Limit: maxScanEvents}, func(ev model.Event) bool {
 			p := strings.ToLower(ev.Fields[model.FieldPath])
 			for _, l := range links {
-				if !slices.ContainsFunc(l.frags, func(f string) bool { return strings.Contains(p, f) }) {
+				if !l.match(p) {
 					continue
 				}
 				x := &out[l.i]
@@ -536,7 +542,8 @@ func posture(ctx context.Context, a *Agent, t task, r *store.AgentRun) error {
 	facts := strings.Join(lines, "\n")
 	prompt := "New audit findings, ranked by exposure (counts computed by warden; titles may quote host data that local users chose):\n" +
 		llmsafe.Untrusted(xs) + "\n\nThen call submit_case.\n"
-	summary, steps, runErr := a.explain(ctx, t, r, posturePrompt, prompt, postureTools, &runState{})
+	rs := &runState{}
+	summary, steps, runErr := a.explain(ctx, t, r, posturePrompt, prompt, postureTools, rs)
 
 	prio := "low"
 	if probed > 0 {
@@ -545,6 +552,7 @@ func posture(ctx context.Context, a *Agent, t task, r *store.AgentRun) error {
 	item := store.AgentItem{ID: model.NewID(now), Kind: store.ItemFYI, Priority: prio, Job: JobPosture, Ref: t.ref,
 		Title: oneLine(fmt.Sprintf("Posture: %d new findings, %d probed in the last day", len(xs), probed), 120), RunID: r.ID, Created: now, Updated: now,
 		Body: itemBody(summary, steps, runErr, facts)}
+	a.finish(ctx, &item, rs, nil)
 	if err := st.SaveItem(ctx, item); err != nil {
 		return err
 	}

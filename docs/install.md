@@ -648,7 +648,7 @@ steps. If the model fails, the item still shows warden's facts.
   by the requests of the last day. A newly listening port is matched on
   probe paths for its service (Elasticsearch `/_cat/`, Docker
   `/containers/json`, …). A file that matched a YARA rule is matched on
-  requests for it. The item lists them, most exposed first.
+  requests for it, in its folder or at the top of the site. The item lists them, most exposed first.
 
 ```bash
 warden ctl agent run health sources        # triage a health item now

@@ -144,21 +144,26 @@ func TestPostureRanksProbedListener(t *testing.T) {
 			httpReq(e, now.Add(-time.Duration(i+1)*time.Hour), ip, "/_cat/indices", "200")
 		}
 		httpReq(e, now.Add(-time.Hour), "198.51.100.24", "/wp-content/uploads/2026/11/thumb.php", "200")
+		httpReq(e, now.Add(-time.Hour), "198.51.100.25", "/x.php", "200")         // a file at the webroot's top
+		httpReq(e, now.Add(-time.Hour), "198.51.100.26", "/scripts/app.js", "200") // not a Jenkins probe
 		e.Store().Flush()
 		added := []model.Finding{
 			{Auditor: "listeners", CheckID: "port-5432", Severity: model.SevMedium, Title: "TCP port 5432 is listening on 0.0.0.0"},
 			{Auditor: "listeners", CheckID: "port-9200", Severity: model.SevMedium, Title: "TCP port 9200 is listening on 0.0.0.0"},
 			{Auditor: "scan", CheckID: "yara:warden-webshells-php-eval-post:/var/www/html/wp-content/uploads/2026/11/thumb.php", Severity: model.SevInfo, Title: "thumb.php matches"},
+			{Auditor: "scan", CheckID: "yara:warden-webshells-php-eval-post:/var/www/html/x.php", Severity: model.SevInfo, Title: "x.php matches"},
+			{Auditor: "listeners", CheckID: "port-8080", Severity: model.SevMedium, Title: "TCP port 8080 is listening on 0.0.0.0"},
 		}
 		if _, err := a.RunPosture(ctx, "run1", added); err != nil {
 			t.Fatal(err)
 		}
 		it := openItem(t, e, agent.JobPosture)
 		lines := strings.Split(it.Body[strings.Index(it.Body, "warden found:"):], "\n")
-		if it.Priority != "normal" || !strings.Contains(it.Title, "3 new findings, 2 probed") || len(lines) < 4 ||
+		if it.Priority != "normal" || !strings.Contains(it.Title, "5 new findings, 3 probed") || len(lines) < 6 ||
 			!strings.HasPrefix(lines[1], "1. listeners/port-9200: 3 sources, 3 requests, 3 answered 2xx") ||
 			!strings.HasPrefix(lines[2], "2. scan/yara:") || !strings.Contains(lines[2], "1 sources") ||
-			!strings.HasPrefix(lines[3], "3. listeners/port-5432: 0 sources") {
+			!strings.HasPrefix(lines[3], "3. scan/yara:") || !strings.Contains(lines[3], "1 sources") ||
+			!strings.Contains(it.Body, "listeners/port-8080: 0 sources") || !strings.Contains(it.Body, "listeners/port-5432: 0 sources") {
 			t.Fatalf("item %q\n%s", it.Title, it.Body)
 		}
 	})
