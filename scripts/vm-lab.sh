@@ -1,23 +1,35 @@
 #!/usr/bin/env bash
-# Disposable Debian 12 VM (Lima) for testing warden under real systemd and
-# nftables. See docs/vm-lab.md.
+# Disposable VM (Lima) for testing warden under real systemd and nftables, on
+# each distro in release-facts.env. See docs/vm-lab.md.
 #
-#   scripts/vm-lab.sh up        create/start the VM (deploy/vm/warden-lab.yaml)
+#   scripts/vm-lab.sh up        create/start the VM (deploy/vm/images/<distro>.yaml + warden-lab.yaml)
 #   scripts/vm-lab.sh install   build for the VM's arch, copy in, install, start services
 #   scripts/vm-lab.sh smoke     hardening checks + brute force -> ban -> unban
 #   scripts/vm-lab.sh all       up + install + smoke (default)
+#   scripts/vm-lab.sh matrix    all, on every lab distro in turn; stops each VM after
+#   scripts/vm-lab.sh upgrade   fresh VM: v0.3.0 .deb, a ban, upgrade to this tree's .deb
 #   scripts/vm-lab.sh logs      follow the journal of both services
 #   scripts/vm-lab.sh shell     open a shell in the VM
 #   scripts/vm-lab.sh stop      stop the VM (keeps its disk)
 #   scripts/vm-lab.sh destroy   delete the VM
 #
-# WARDEN_VM sets the instance name (default: warden-lab).
+# WARDEN_VM_DISTRO picks the distro (default: debian-12; see
+# WARDEN_LAB_DISTROS in release-facts.env). WARDEN_VM sets the instance name
+# (default: warden-lab for debian-12, else warden-lab-<distro>, e.g.
+# warden-lab-ubuntu-2404). WARDEN_VM_ARCH=x86_64|aarch64 picks the VM's
+# architecture (default: the host's; the other one runs emulated, slowly).
+# WARDEN_UPGRADE_FROM sets the release the upgrade test starts from (0.3.0).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. ./release-facts.env
 
-VM="${WARDEN_VM:-warden-lab}"
+DISTRO="${WARDEN_VM_DISTRO:-debian-12}"
+default_vm() { if [ "$1" = debian-12 ]; then echo warden-lab; else echo "warden-lab-${1//./}"; fi; }
+VM="${WARDEN_VM:-$(default_vm "$DISTRO")}"
 TEMPLATE=deploy/vm/warden-lab.yaml
 STAGE_DIR=/opt/warden-lab   # staged files inside the VM
+UPGRADE_FROM="${WARDEN_UPGRADE_FROM:-0.3.0}"
+CACHE=build/vm-lab          # downloaded release packages (gitignored build/)
 
 need_lima() {
   command -v limactl >/dev/null || {
@@ -29,11 +41,42 @@ need_lima() {
 vm_status() { limactl list --format '{{.Status}}' "$VM" 2>/dev/null || true; }
 vm() { limactl shell --workdir / "$VM" "$@"; }
 
+check_distro() {
+  case " $WARDEN_LAB_DISTROS " in
+    *" $1 "*) [ -f "deploy/vm/images/$1.yaml" ] || { echo "no deploy/vm/images/$1.yaml" >&2; exit 1; } ;;
+    *) echo "WARDEN_VM_DISTRO=$1 is not a lab distro: $WARDEN_LAB_DISTROS" >&2; exit 2 ;;
+  esac
+}
+
 up() {
   case "$(vm_status)" in
     Running) echo "$VM is running" ;;
-    "")      limactl start --tty=false --name="$VM" "$TEMPLATE" ;;
-    *)       limactl start --tty=false "$VM" ;;
+    "")
+      check_distro "$DISTRO"
+      local tpl args=()
+      tpl=$(mktemp -d)/warden-lab.yaml
+      cat "deploy/vm/images/$DISTRO.yaml" "$TEMPLATE" > "$tpl"
+      [ -n "${WARDEN_VM_ARCH:-}" ] && args+=(--arch="$WARDEN_VM_ARCH")
+      echo "creating $VM ($DISTRO${WARDEN_VM_ARCH:+, $WARDEN_VM_ARCH})"
+      limactl start --tty=false --name="$VM" ${args[@]+"${args[@]}"} "$tpl"
+      rm -rf "$(dirname "$tpl")"
+      ;;
+    *) limactl start --tty=false "$VM" ;;
+  esac
+}
+
+# vm_goarch prints the Go architecture of the VM, refusing one that has no release.
+vm_goarch() {
+  local arch goarch
+  arch=$(vm uname -m)
+  case "$arch" in
+    aarch64) goarch=arm64 ;;
+    x86_64)  goarch=amd64 ;;
+    *) goarch=$arch ;;
+  esac
+  case " $WARDEN_ARCHES " in
+    *" $goarch "*) echo "$goarch" ;;
+    *) echo "unsupported VM arch: $arch (releases: $WARDEN_ARCHES)" >&2; return 1 ;;
   esac
 }
 
@@ -43,13 +86,8 @@ require_running() {
 
 install() {
   require_running
-  local arch goarch
-  arch=$(vm uname -m)
-  case "$arch" in
-    aarch64) goarch=arm64 ;;
-    x86_64)  goarch=amd64 ;;
-    *) echo "unsupported VM arch: $arch" >&2; exit 1 ;;
-  esac
+  local goarch
+  goarch=$(vm_goarch)
   echo "building linux/$goarch"
   stage=$(mktemp -d)
   trap 'rm -rf "$stage"' EXIT
@@ -72,15 +110,79 @@ smoke() {
   vm sudo bash "$STAGE_DIR/deploy/vm/guest-smoke.sh"
 }
 
+# matrix runs `all` on every lab distro, one VM each, and stops each VM after
+# its run. It goes on after a failure and prints a table at the end.
+matrix() {
+  local d failed=0 results=()
+  for d in $WARDEN_LAB_DISTROS; do
+    echo "===== $d"
+    if WARDEN_VM_DISTRO="$d" WARDEN_VM="$(default_vm "$d")" "$0" all; then
+      results+=("$d PASS")
+    else
+      results+=("$d FAIL"); failed=1
+    fi
+    WARDEN_VM_DISTRO="$d" WARDEN_VM="$(default_vm "$d")" "$0" stop || true
+  done
+  echo "===== matrix"
+  printf '  %s\n' "${results[@]}"
+  return $failed
+}
+
+# fetch_release_deb ARCH: the $UPGRADE_FROM .deb from the GitHub release,
+# checked against that release's checksums.txt, cached in $CACHE.
+fetch_release_deb() {
+  local arch=$1 file dir base want got
+  file="warden_${UPGRADE_FROM}_linux_${arch}.deb"
+  dir="$CACHE/v$UPGRADE_FROM"
+  base="https://github.com/$WARDEN_REPO/releases/download/v$UPGRADE_FROM"
+  mkdir -p "$dir"
+  [ -f "$dir/checksums.txt" ] || curl -fsSL --retry 3 -o "$dir/checksums.txt" "$base/checksums.txt" >&2
+  [ -f "$dir/$file" ] || curl -fsSL --retry 3 -o "$dir/$file" "$base/$file" >&2
+  want=$(awk -v f="$file" '$2 == f { print $1 }' "$dir/checksums.txt")
+  got=$(shasum -a 256 "$dir/$file" | cut -d' ' -f1)
+  [ -n "$want" ] && [ "$want" = "$got" ] || { rm -f "$dir/$file"; echo "checksum mismatch for $file" >&2; return 1; }
+  echo "$dir/$file"
+}
+
+# build_branch_deb ARCH: a .deb of this tree, built the way a release is
+# (goreleaser, unsigned snapshot).
+build_branch_deb() {
+  local arch=$1 deb
+  command -v goreleaser >/dev/null || { echo "goreleaser not found: brew install goreleaser" >&2; return 1; }
+  goreleaser release --snapshot --clean --skip=sign,sbom,publish,validate >&2
+  deb=$(ls dist/warden_*_linux_"$arch".deb 2>/dev/null | head -n 1)
+  [ -n "$deb" ] || { echo "goreleaser built no linux/$arch .deb" >&2; return 1; }
+  echo "$deb"
+}
+
+# upgrade: on a fresh VM, install the $UPGRADE_FROM package, enforce, get an
+# attacker banned, then install this tree's package over it and check that
+# config, state and the ban are kept and that migrations ran once.
+upgrade() {
+  [ "${WARDEN_VM:-}" ] || VM="$(default_vm "$DISTRO")-upgrade"
+  [ -z "$(vm_status)" ] || limactl delete --force "$VM"
+  up
+  local goarch old new
+  goarch=$(vm_goarch)
+  old=$(fetch_release_deb "$goarch")
+  new=$(build_branch_deb "$goarch")
+  echo "upgrade on $VM ($DISTRO): $(basename "$old") -> $(basename "$new")"
+  COPYFILE_DISABLE=1 tar -C . -czf - "$old" "$new" deploy/vm/guest-upgrade.sh |
+    vm sudo sh -c "rm -rf $STAGE_DIR && mkdir -p $STAGE_DIR && tar --no-same-owner --warning=no-unknown-keyword -xzf - -C $STAGE_DIR"
+  vm sudo bash "$STAGE_DIR/deploy/vm/guest-upgrade.sh" "$STAGE_DIR/$old" "$STAGE_DIR/$new"
+}
+
 need_lima
 case "${1:-all}" in
   up)      up ;;
   install) install ;;
   smoke)   smoke ;;
   all)     up; install; smoke ;;
+  matrix)  matrix ;;
+  upgrade) upgrade ;;
   logs)    require_running; vm sudo journalctl -u warden -u warden-enforcer -f ;;
   shell)   require_running; limactl shell "$VM" ;;
   stop)    limactl stop "$VM" ;;
   destroy) limactl delete --force "$VM" ;;
-  *) sed -n '2,15p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,21p' "$0" >&2; exit 2 ;;
 esac
