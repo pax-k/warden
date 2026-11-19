@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/pax-k/warden/internal/core"
-	"github.com/pax-k/warden/internal/scan"
 	"github.com/pax-k/warden/internal/evidence"
 	"github.com/pax-k/warden/internal/report"
+	"github.com/pax-k/warden/internal/scan"
 	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/pkg/model"
 )

@@ -343,8 +343,16 @@ yara:
       condition:
         $a
     }
+  tests:                   # run whenever the pack loads
+    - name: a one-line shell
+      content: '<?php eval($_POST["x"]); ?>'
+      expect: [php_eval_post]          # YARA rule names; [] must match nothing
 ```
 
+- `tests:` are file contents and the rules each must match. A sample that
+  matches anything else fails the pack, on the host and in
+  `warden rules test --pack FILE --fixtures`. A pack whose sections are
+  all YARA needs no log `tests:` at the top level.
 - Every rule needs an author and a licence, from its meta or the section.
   Both appear on every finding.
 - A rule's id is the pack id and the rule name in lower case with `-` for
@@ -352,8 +360,8 @@ yara:
   the pack.
 - A pack holds up to 500 rules and 1 MiB of source.
 - In monitor, the pack's findings are `info`; promoted, they get the rule's
-  severity. YARA rules have no log fixtures and no log backtest, so
-  `warden rules coverage` doesn't list them. Scan a clean copy of your
+  severity. YARA rules have no log backtest, and `warden rules coverage`
+  doesn't list them (their samples are checked on load). Scan a clean copy of your
   sites with `warden scan PATH` before promoting a pack.
 - The shipped pack is `warden-webshells` (`/usr/share/warden/packs/`):
   code that runs request input or decoded blobs, marker strings of known

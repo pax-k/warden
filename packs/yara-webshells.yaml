@@ -78,3 +78,33 @@ yara:
       condition:
         $pool and any of ($x*)
     }
+  # File contents and the rules each must match; they run whenever the pack
+  # loads, so a rule that stops firing (or starts firing on CMS code) fails it.
+  tests:
+    - name: one-line shell from an upload dir
+      content: '<?php @eval(base64_decode($_POST["x"])); ?>'
+      expect: [php_eval_decoded_blob, php_eval_request_input]
+    - name: assert on a cookie
+      content: '<?php assert(stripslashes($_COOKIE["k"])); ?>'
+      expect: [php_eval_request_input]
+    - name: packed payload
+      content: '<?php eval(gzinflate(base64_decode("y0vNyy/KScrPz1EoSy0qzszPUzA0MjYxMbE0MDLRMzAwM9AzAA==")));'
+      expect: [php_eval_decoded_blob]
+    - name: command runner
+      content: '<?php echo shell_exec($_GET["cmd"]); ?>'
+      expect: [php_exec_request_input]
+    - name: WSO marker
+      content: "<?php\n$default_action = 'FilesMan';\n"
+      expect: [php_shell_markers]
+    - name: xmrig config
+      content: '{"pools": [{"url": "stratum+tcp://pool.example.net:3333", "coin": "monero"}], "donate-level": 1}'
+      expect: [miner_pool_config]
+    - name: CMS code that decodes and reads input
+      content: "<?php\nfunction wp_decode($s) { return base64_decode( $s ); }\n$data = json_decode( wp_unslash( $_POST['data'] ), true );\n// never eval( $_POST ) here\n$out = shell_exec( 'uname -a' );\n"
+      expect: []
+    - name: JavaScript with eval in a name
+      content: 'const evaluate = (x) => x; window.evalCache = {}; system.exec(cmd);'
+      expect: []
+    - name: a changelog naming a miner
+      content: 'Fixed: xmrig and randomx are mentioned here without any pool url.'
+      expect: []

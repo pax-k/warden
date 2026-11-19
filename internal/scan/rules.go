@@ -30,6 +30,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -43,6 +44,13 @@ import (
 	"github.com/pax-k/warden/internal/packs/section"
 	"github.com/pax-k/warden/pkg/model"
 )
+
+// Sample is one test of a yara section.
+type Sample struct {
+	Name    string   `yaml:"name"`
+	Content string   `yaml:"content"`
+	Expect  []string `yaml:"expect"` // YARA rule names
+}
 
 // Limits on one pack's section. They bound what the daemon parses and
 // compiles from a pack file.
@@ -69,6 +77,9 @@ type Set struct {
 	Author  string `yaml:"author"`
 	License string `yaml:"license"`
 	Source  string `yaml:"source"`
+	// Tests are file contents and the rule names each must match (none:
+	// it must match nothing). They run whenever the pack loads.
+	Tests []Sample `yaml:"tests"`
 
 	rules    []Rule // ID and Pack unset: they need the pack id
 	compiled *scanner.Rules
@@ -177,8 +188,56 @@ func decode(n *yaml.Node) (section.Rules, error) {
 		return nil, err
 	}
 	s.rules, s.compiled = rules, compiled
+	if err := s.runTests(); err != nil {
+		return nil, err
+	}
 	return &s, nil
 }
+
+const (
+	maxTests       = 100
+	maxTestContent = 64 << 10
+)
+
+// runTests matches each sample and compares the rule names that fired.
+func (s *Set) runTests() error {
+	if len(s.Tests) > maxTests {
+		return fmt.Errorf("at most %d tests", maxTests)
+	}
+	p := []Pack{{ID: "t", rules: s.compiled}}
+	for i, t := range s.Tests {
+		if t.Name == "" || len(t.Content) > maxTestContent {
+			return fmt.Errorf("tests[%d]: needs a name and at most %d bytes of content", i, maxTestContent)
+		}
+		ids, err := Match(p, []byte(t.Content), 5*time.Second)
+		if err != nil {
+			return fmt.Errorf("test %q: %w", t.Name, err)
+		}
+		var got []string
+		for _, id := range ids {
+			got = append(got, s.nameOf(strings.TrimPrefix(id, "t-")))
+		}
+		want := slices.Clone(t.Expect)
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			return fmt.Errorf("test %q: matched %v, want %v", t.Name, got, want)
+		}
+	}
+	return nil
+}
+
+func (s *Set) nameOf(slug string) string {
+	for _, r := range s.rules {
+		if Slug(r.Name) == slug {
+			return r.Name
+		}
+	}
+	return slug
+}
+
+// SelfTested reports that the section's own tests ran on load.
+func (s *Set) SelfTested() int { return len(s.Tests) }
 
 // Len, RuleIDs and Units make a Set a section.Rules. A yara section is
 // data: it compiles to no detector, and the scan job reads it.

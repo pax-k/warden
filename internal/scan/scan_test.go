@@ -188,6 +188,17 @@ func TestPackParse(t *testing.T) {
 	}
 }
 
+// A section's own samples run on load: one that stops matching fails it.
+func TestSamples(t *testing.T) {
+	head := "pack: {id: yara-test, version: 1}\nyara:\n  author: me\n  license: MIT\n  source: |\n    rule r1 { strings: $a = \"abc\" condition: $a }\n  tests:\n"
+	if _, err := packs.Parse([]byte(head+"    - {name: hit, content: xxabcxx, expect: [r1]}\n    - {name: miss, content: xyz, expect: []}\n"), "p.yaml", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := packs.Parse([]byte(head+"    - {name: wrong, content: xyz, expect: [r1]}\n"), "p.yaml", false); err == nil || !strings.Contains(err.Error(), `test "wrong": matched [], want [r1]`) {
+		t.Fatalf("a failing sample: %v", err)
+	}
+}
+
 func TestUnderRoot(t *testing.T) {
 	roots := []string{"/var/www", "/tmp/"}
 	for p, want := range map[string]bool{

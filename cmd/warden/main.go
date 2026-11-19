@@ -204,8 +204,11 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 			ag := agent.Start(ctx, e, cfg, log.With("component", "agent"))
 			api := apiHandler(ctx, cfg, e, log, filepath.Join(cfg.DataDir, "rules.d"), reloader.Register(st), ag.Register)
 			// The scan job's user (ADR 0006) may send its results and
-			// nothing else; the web token never passes through here.
-			ctlSrv := &http.Server{Handler: ctl.Restrict(api, "ctl:"+cfg.Scan.User, "POST /v1/scan"), ReadHeaderTimeout: 10 * time.Second, ConnContext: ctl.ConnContext}
+			// nothing else; the web token never passes through here. The
+			// unit's own user is restricted too, should scan.user name
+			// another.
+			ctlAPI := ctl.Restrict(ctl.Restrict(api, "ctl:"+cfg.Scan.User, "POST /v1/scan"), "ctl:warden-scan", "POST /v1/scan")
+			ctlSrv := &http.Server{Handler: ctlAPI, ReadHeaderTimeout: 10 * time.Second, ConnContext: ctl.ConnContext}
 			go func() { _ = ctlSrv.Serve(ln) }()
 			defer ctlSrv.Close()
 
