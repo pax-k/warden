@@ -5,10 +5,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/pax-k/warden/internal/metrics"
 	"github.com/pax-k/warden/internal/scan"
 	"github.com/pax-k/warden/pkg/model"
 )
@@ -37,6 +40,79 @@ type scanSubmission struct {
 type scanState struct {
 	last  atomic.Pointer[scanSubmission]
 	since time.Time
+	queue scanQueue
+}
+
+// scanQueue holds the paths source.fswatch saw written under scan.roots,
+// for warden-scan-queue.service to take (I8b). The daemon only keeps the
+// names; it never opens the files.
+type scanQueue struct {
+	mu     sync.Mutex
+	paths  []string
+	queued map[string]bool
+	oldest time.Time
+}
+
+const (
+	maxScanQueue  = 1000
+	maxScanTake   = 100
+	scanQueueWait = 10 * time.Minute // queued paths older than this warn: nothing drains the queue
+)
+
+func (q *scanQueue) add(p string, roots []string, now time.Time, m *metrics.Registry) {
+	if !scan.UnderRoot(p, roots) {
+		m.Inc("warden_scan_queue_outside_total")
+		return
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	switch {
+	case q.queued[p]:
+		return
+	case len(q.paths) >= maxScanQueue:
+		m.Inc("warden_scan_queue_dropped_total") // never block the pipeline: drop and count
+		return
+	}
+	if q.queued == nil {
+		q.queued = map[string]bool{}
+	}
+	if len(q.paths) == 0 {
+		q.oldest = now
+	}
+	q.paths = append(q.paths, p)
+	q.queued[p] = true
+	m.Inc("warden_scan_queued_total")
+}
+
+func (q *scanQueue) take(n int, now time.Time) []string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	n = min(n, len(q.paths))
+	out := slices.Clone(q.paths[:n])
+	q.paths = append(q.paths[:0], q.paths[n:]...)
+	for _, p := range out {
+		delete(q.queued, p)
+	}
+	q.oldest = time.Time{}
+	if len(q.paths) > 0 {
+		q.oldest = now
+	}
+	return out
+}
+
+func (q *scanQueue) waiting() (int, time.Time) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.paths), q.oldest
+}
+
+// TakeScanQueue hands warden-scan-queue.service up to 100 queued paths
+// (`warden scan --submit --queue`).
+func (e *Engine) TakeScanQueue() ([]string, error) {
+	if e.scan == nil {
+		return nil, fmt.Errorf("%w: scan.roots is empty in the daemon's config", ErrInvalid)
+	}
+	return e.scan.queue.take(maxScanTake, e.clock.Now()), nil
 }
 
 // ScanResult is what the daemon did with one report.
@@ -58,7 +134,14 @@ func (e *Engine) setupScan(ctx context.Context) {
 }
 
 func (s *scanState) health(now time.Time) HealthItem {
+	if n, oldest := s.queue.waiting(); n > 0 && now.Sub(oldest) > scanQueueWait {
+		at := oldest
+		return HealthItem{Status: HealthWarn, Since: &at, Reason: fmt.Sprintf("%d written files wait to be scanned since %s: is warden-scan-queue.timer enabled? (systemctl enable --now warden-scan-queue.timer)", n, at.Format(time.RFC3339))}
+	}
 	last := s.last.Load()
+	if last != nil && last.Time.IsZero() {
+		last = nil // only single-path scans so far
+	}
 	switch {
 	case last == nil && now.Sub(s.since) < scanFirstGrace:
 		return HealthItem{Status: HealthOK, Reason: "waiting for the first run of warden-scan.service"}
@@ -90,9 +173,10 @@ func (e *Engine) SubmitScan(ctx context.Context, rep scan.Report) (ScanResult, e
 		e.Metrics.Inc("warden_scan_submit_errors_total")
 		return res, fmt.Errorf("%w: scan.roots is empty in the daemon's config", ErrInvalid)
 	}
-	if len(rep.Hits) > scan.MaxHits || len(rep.Roots) > 100 {
+	if len(rep.Hits) > scan.MaxHits || len(rep.Roots) > 100 || len(rep.Paths) > scan.MaxHits ||
+		slices.ContainsFunc(rep.Paths, func(p string) bool { return !scan.UnderRoot(p, e.cfg.Scan.Roots) }) {
 		e.Metrics.Inc("warden_scan_submit_errors_total")
-		return res, fmt.Errorf("%w: at most %d hits", ErrInvalid, scan.MaxHits)
+		return res, fmt.Errorf("%w: at most %d hits and paths, all under scan.roots", ErrInvalid, scan.MaxHits)
 	}
 	now := e.clock.Now()
 	roots := e.cfg.Scan.Roots
@@ -120,6 +204,12 @@ func (e *Engine) SubmitScan(ctx context.Context, rep scan.Report) (ScanResult, e
 	e.Metrics.Add("warden_scan_hits_dropped_total", uint64(res.Rejected+max(rep.DroppedHits, 0)))
 	rep.Hits = nil
 	s := scanSubmission{Time: now, Report: rep, Findings: fs, Rejected: res.Rejected}
+	if len(rep.Paths) > 0 {
+		// Single paths from the queue: their findings replace those for
+		// the same files in the last full run, which keeps its time and
+		// counts (health judges the nightly timer by them).
+		s = mergeSingle(e.scan.last.Load(), rep.Paths, fs)
+	}
 	b, err := json.Marshal(s)
 	if err == nil {
 		err = e.store.SetState(ctx, scanStateKey, string(b))
@@ -193,4 +283,37 @@ func scanEvent(r model.RawRecord) (model.Event, bool) {
 		return model.Event{}, false
 	}
 	return ev, true
+}
+
+// mergeSingle puts a single-path run's findings into the last full run's.
+func mergeSingle(last *scanSubmission, files []string, fs []model.Finding) scanSubmission {
+	var s scanSubmission
+	if last != nil {
+		s = *last
+	}
+	done := map[string]bool{}
+	for _, f := range files {
+		done[f] = true
+	}
+	out := make([]model.Finding, 0, len(s.Findings)+len(fs))
+	for _, f := range s.Findings {
+		if !done[findingPath(f.CheckID)] {
+			out = append(out, f)
+		}
+	}
+	s.Findings = append(out, fs...)
+	if len(s.Findings) > scan.MaxHits {
+		s.Findings = s.Findings[len(s.Findings)-scan.MaxHits:]
+	}
+	return s
+}
+
+// findingPath is the file of a yara:<rule>:<path> check id.
+func findingPath(checkID string) string {
+	rest, ok := strings.CutPrefix(checkID, "yara:")
+	if !ok {
+		return ""
+	}
+	_, p, _ := strings.Cut(rest, ":")
+	return p
 }
