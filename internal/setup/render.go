@@ -192,6 +192,21 @@ analyst:
     model: claude-opus-5-5
     api_key_env: ANTHROPIC_API_KEY
 
+agent:
+{{- if eq .O.Analyst "off"}}
+  level: off                   # warden init --analyst=off; proactive runs jobs that fill an inbox
+{{- else}}
+  # Proactive: jobs run on their own and fill an inbox (warden ctl agent
+  # inbox). Its Investigate job takes the analyst's place with the same
+  # evidence, and its proposals ask first too. Idle until ANTHROPIC_API_KEY
+  # is set, like the analyst. warden ctl agent pause stops it.
+  level: proactive
+{{- end}}
+  module: chat.anthropic
+  config:
+    model: claude-opus-5-5
+    api_key_env: ANTHROPIC_API_KEY
+
 auditors:
   - module: auditor.listeners
     config: { expected: {{ports .F.Listening}} }   # what was listening when init ran
