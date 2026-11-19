@@ -110,6 +110,27 @@ func scanRun(sc interface{ Scan(...any) error }) (AgentRun, error) {
 	return r, nil
 }
 
+// AgentTokensSince sums the tokens of the runs started since a time, per
+// job, so a restart does not hand the agent a fresh day (the ledger is in
+// memory).
+func (s *Store) AgentTokensSince(ctx context.Context, since time.Time) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT job, COALESCE(SUM(tokens_in+tokens_out),0) FROM agent_runs WHERE started>=? GROUP BY job`, since.UnixNano())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var job string
+		var n int
+		if err := rows.Scan(&job, &n); err != nil {
+			return nil, err
+		}
+		out[job] = n
+	}
+	return out, rows.Err()
+}
+
 // Run returns one run.
 func (s *Store) Run(ctx context.Context, id string) (AgentRun, error) {
 	r, err := scanRun(s.db.QueryRowContext(ctx, `SELECT `+runCols+` FROM agent_runs WHERE id=?`, id))

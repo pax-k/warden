@@ -235,11 +235,28 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 	e.started = time.Now()
 	e.ledger = ledger.New(e.clock, cfg.LLM.DailyTokens)
 	if e.store != nil {
-		// The ledger is in memory; chat tokens are also in the store, so a
-		// restart does not hand chat a fresh day.
+		// The ledger is in memory; every consumer's tokens are also in the
+		// store, so a restart does not hand any of them a fresh day: chat
+		// messages, the agent's runs (per job, as the agent charges them)
+		// and the analyst's and scorer's decision-log rows.
 		day := e.clock.Now().UTC().Truncate(24 * time.Hour)
 		if n, err := e.store.ChatTokensSince(ctx, day); err == nil {
 			e.ledger.Charge(ledger.Chat, n)
+		}
+		if by, err := e.store.AgentTokensSince(ctx, day); err == nil {
+			for job, n := range by {
+				e.ledger.Charge("agent:"+job, n)
+			}
+		}
+		if by, err := e.store.DecisionTokensSince(ctx, day); err == nil {
+			for who, n := range by {
+				switch {
+				case strings.HasPrefix(who, "analyst:"):
+					e.ledger.Charge(ledger.Analyst, n)
+				case strings.HasPrefix(who, "scorer:"):
+					e.ledger.Charge(ledger.Scorer, n)
+				}
+			}
 		}
 	}
 	deps := module.Deps{Log: log, Clock: e.clock, Host: cfg.Host, State: opt.Store, Count: e.Metrics.Add}

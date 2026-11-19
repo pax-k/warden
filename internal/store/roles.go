@@ -150,6 +150,7 @@ type DecisionLog interface {
 	FindDecisions(ctx context.Context, f DecisionFilter) ([]DecisionRecord, error)
 	SaveLabel(ctx context.Context, l DecisionLabel) (int64, error)
 	FindLabels(ctx context.Context, f LabelFilter) ([]DecisionLabel, error)
+	DecisionTokensSince(ctx context.Context, since time.Time) (map[string]int, error)
 }
 
 // Agent stores the proactive agent's runs and the inbox items it leaves for
@@ -158,6 +159,7 @@ type Agent interface {
 	SaveRun(ctx context.Context, r AgentRun) error
 	Run(ctx context.Context, id string) (AgentRun, error)
 	Runs(ctx context.Context, job string, limit int) ([]AgentRun, error)
+	AgentTokensSince(ctx context.Context, since time.Time) (map[string]int, error)
 	SaveItem(ctx context.Context, it AgentItem) error
 	Item(ctx context.Context, id string) (AgentItem, error)
 	ItemFor(ctx context.Context, job, ref string) (AgentItem, error)

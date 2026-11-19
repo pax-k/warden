@@ -27,7 +27,16 @@ function Home() {
 const liveRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: Home });
 const liveOnlyRoute = createRoute({ getParentRoute: () => rootRoute, path: "/live", component: Live });
 const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: "/inbox", component: Inbox });
-const agentRoute = createRoute({ getParentRoute: () => rootRoute, path: "/agent", component: Agent });
+const agentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/agent",
+  validateSearch: (s: Record<string, unknown>): { run?: string } => ({ run: str(s.run) }),
+  component: function AgentPage() {
+    const { run } = agentRoute.useSearch();
+    const navigate = agentRoute.useNavigate();
+    return <Agent run={run} onRun={(id) => navigate({ search: { run: id } })} />;
+  },
+});
 
 const incidentsRoute = createRoute({
   getParentRoute: () => rootRoute,

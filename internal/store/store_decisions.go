@@ -83,6 +83,27 @@ func (s *Store) SaveDecision(ctx context.Context, d DecisionRecord) error {
 	return err
 }
 
+// DecisionTokensSince sums the tokens of the decision-log rows since a
+// time, per decision maker ("analyst:anthropic", "scorer:scorer.jev"), so a
+// restart does not hand them a fresh day (the ledger is in memory).
+func (s *Store) DecisionTokensSince(ctx context.Context, since time.Time) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT by, COALESCE(SUM(tokens_in+tokens_out),0) FROM decision_log WHERE time>=? GROUP BY by`, since.UnixNano())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var by string
+		var n int
+		if err := rows.Scan(&by, &n); err != nil {
+			return nil, err
+		}
+		out[by] = n
+	}
+	return out, rows.Err()
+}
+
 // FindDecisions returns decision-log rows, newest first, each with the
 // labels that apply to it.
 func (s *Store) FindDecisions(ctx context.Context, f DecisionFilter) ([]DecisionRecord, error) {
