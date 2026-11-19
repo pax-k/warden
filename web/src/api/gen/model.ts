@@ -78,10 +78,15 @@ export const FieldAuthor = "author"; // the rule's author
 export const FieldLicense = "license"; // the rule's licence
 export const FieldSeverity = "severity";
 /**
+ * Any event from a container's log (R7, the Docker journald driver).
+ */
+export const FieldContainer = "container"; // the container's name
+export const FieldImage = "image"; // its image
+/**
  * Well-known event field names. Parsers that fill one of these use the
  * name here, so rules and detectors work the same on every log format.
  */
-export type Field = typeof FieldService | typeof FieldMethod | typeof FieldPort | typeof FieldPath | typeof FieldURI | typeof FieldStatus | typeof FieldBytes | typeof FieldReferer | typeof FieldUA | typeof FieldUAClass | typeof FieldProto | typeof FieldReason | typeof FieldInvalidUser | typeof FieldTitle | typeof FieldRef | typeof FieldFault | typeof FieldUnit | typeof FieldComm | typeof FieldPID | typeof FieldUID | typeof FieldSignal | typeof FieldOrigin | typeof FieldPlanned | typeof FieldPool | typeof FieldFile | typeof FieldRule | typeof FieldPack | typeof FieldSHA256 | typeof FieldAuthor | typeof FieldLicense | typeof FieldSeverity;
+export type Field = typeof FieldService | typeof FieldMethod | typeof FieldPort | typeof FieldPath | typeof FieldURI | typeof FieldStatus | typeof FieldBytes | typeof FieldReferer | typeof FieldUA | typeof FieldUAClass | typeof FieldProto | typeof FieldReason | typeof FieldInvalidUser | typeof FieldTitle | typeof FieldRef | typeof FieldFault | typeof FieldUnit | typeof FieldComm | typeof FieldPID | typeof FieldUID | typeof FieldSignal | typeof FieldOrigin | typeof FieldPlanned | typeof FieldPool | typeof FieldFile | typeof FieldRule | typeof FieldPack | typeof FieldSHA256 | typeof FieldAuthor | typeof FieldLicense | typeof FieldSeverity | typeof FieldContainer | typeof FieldImage;
 /**
  * KindInfo describes one event kind.
  */
@@ -212,7 +217,16 @@ export interface Incident {
    * Labels merged from the incident's signals.
    */
   labels?: Labels;
+  /**
+   * Containers whose logs the incident's signals came from (R7), at most
+   * MaxIncidentContainers.
+   */
+  containers?: string[];
 }
+/**
+ * MaxIncidentContainers bounds Incident.Containers.
+ */
+export const MaxIncidentContainers = 8;
 /**
  * ActionKind names something an actuator can do.
  */

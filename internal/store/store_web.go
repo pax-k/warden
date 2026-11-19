@@ -163,6 +163,7 @@ func (s *Store) RuleHits(ctx context.Context, since time.Time) (map[string]RuleH
 // IncidentFilter narrows FindIncidents. Zero values match everything.
 type IncidentFilter struct {
 	Key         string
+	Container   string // one of the incident's containers (R7)
 	State       model.IncidentState
 	MinSeverity model.Severity
 	Since       time.Time
@@ -175,7 +176,8 @@ func (s *Store) FindIncidents(ctx context.Context, f IncidentFilter) ([]model.In
 		f.Limit = 50
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT data FROM incidents WHERE (?='' OR key=?) AND (?='' OR state=?) AND severity>=? AND updated>=?
-		ORDER BY updated DESC LIMIT ?`, f.Key, f.Key, string(f.State), string(f.State), int(f.MinSeverity), f.Since.UnixNano(), f.Limit)
+		AND (?='' OR EXISTS (SELECT 1 FROM json_each(data,'$.containers') WHERE value=?))
+		ORDER BY updated DESC LIMIT ?`, f.Key, f.Key, string(f.State), string(f.State), int(f.MinSeverity), f.Since.UnixNano(), f.Container, f.Container, f.Limit)
 	if err != nil {
 		return nil, err
 	}

@@ -68,6 +68,10 @@ const (
 	FieldAuthor   = "author"  // the rule's author
 	FieldLicense  = "license" // the rule's licence
 	FieldSeverity = "severity"
+
+	// Any event from a container's log (R7, the Docker journald driver).
+	FieldContainer = "container" // the container's name
+	FieldImage     = "image"     // its image
 )
 
 // KindInfo describes one event kind.

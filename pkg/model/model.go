@@ -153,7 +153,13 @@ type Incident struct {
 	Scores *Scores `json:"scores,omitempty"`
 	// Labels merged from the incident's signals.
 	Labels *Labels `json:"labels,omitempty"`
+	// Containers whose logs the incident's signals came from (R7), at most
+	// MaxIncidentContainers.
+	Containers []string `json:"containers,omitempty"`
 }
+
+// MaxIncidentContainers bounds Incident.Containers.
+const MaxIncidentContainers = 8
 
 // ActionKind names something an actuator can do.
 type ActionKind string
