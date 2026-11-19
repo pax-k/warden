@@ -1,0 +1,3 @@
+2026/11/18 10:02:00 [alert] 1234#0: worker process 5679 exited on signal 11
+2026/11/18 10:02:01 [alert] 1234#0: worker process 5680 exited on signal 6 (core dumped)
+2026/11/18 10:02:02 [error] 1234#0: *1 open() "/var/www/html/x" failed (2: No such file or directory)

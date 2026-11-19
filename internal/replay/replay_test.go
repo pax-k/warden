@@ -26,6 +26,7 @@ import (
 	_ "github.com/pax-k/warden/modules/detector/threshold"
 	_ "github.com/pax-k/warden/modules/enricher/cdncheck"
 	_ "github.com/pax-k/warden/modules/enricher/warninglist"
+	_ "github.com/pax-k/warden/modules/parser/fault"
 	_ "github.com/pax-k/warden/modules/parser/nginx"
 	_ "github.com/pax-k/warden/modules/parser/sshd"
 )
@@ -470,7 +471,10 @@ func TestBaselineDistributedSpray(t *testing.T) {
 	run := func(name, auth, web string, now time.Time) *replay.Result {
 		t.Helper()
 		var in []replay.Input
-		for tag, body := range map[string]string{"sshd": auth, "nginx": web} {
+		// A fixed order: ranging over a map gave the inputs in a random
+		// order, and the run with nginx first missed the spray now and then.
+		for _, src := range []struct{ tag, body string }{{"sshd", auth}, {"nginx", web}} {
+			tag, body := src.tag, src.body
 			if body == "" {
 				continue
 			}
@@ -537,5 +541,29 @@ func TestBaselineDistributedSpray(t *testing.T) {
 		if strings.HasPrefix(act.By, "rule:baseline-") {
 			t.Fatalf("baseline proposed an action: %+v", act)
 		}
+	}
+}
+
+// TestFaultsReplay is E2's proof: every line type in testdata/faults/ becomes
+// a service.fault event, without a source address, and alerts only.
+func TestFaultsReplay(t *testing.T) {
+	cfg := loadConfig(t, func(c *config.Config) {
+		c.Parsers = append(c.Parsers, config.ModuleSpec{Module: "parser.fault"})
+	})
+	var in []replay.Input
+	for _, f := range []string{"kern.log", "syslog", "nginx-error.log", "php-fpm.log", "jvm.log"} {
+		in = append(in, replay.Input{Path: "testdata/faults/" + f, Tag: "fault"})
+	}
+	res, err := replay.Run(context.Background(), cfg, in, replay.Options{Now: anchor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 4 kernel, 6 systemd and coredump, 2 nginx, 2 PHP, 1 JVM (one lookalike
+	// sudo line, a "Started", an [error] and a NOTICE are not faults).
+	if n := res.Counters[`warden_events_total{kind="service.fault"}`]; n != 15 {
+		t.Fatalf("service.fault events = %d, want 15 (%v)", n, res.Counters)
+	}
+	for _, a := range res.Actions {
+		t.Fatalf("a fault led to an action: %+v", a)
 	}
 }

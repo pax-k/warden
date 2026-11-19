@@ -229,7 +229,49 @@ func checkSources(s System, cfg *config.Config, acct Account, haveUser bool) []R
 			rs = append(rs, Result{Info, name, src.Module + ": not checked"})
 		}
 	}
-	return rs
+	return append(rs, checkFaultSource(cfg)...)
+}
+
+// checkFaultSource warns when parser.fault is configured but no source can
+// feed it: a journald source with kernel or matches (its trusted records are
+// tagged fault), or a source tagged with one of the parser's tags.
+func checkFaultSource(cfg *config.Config) []Result {
+	tags := map[string]bool{}
+	found := false
+	for _, p := range cfg.Parsers {
+		if p.Module != "parser.fault" {
+			continue
+		}
+		found = true
+		var c struct {
+			Tags []string `yaml:"tags"`
+		}
+		_ = p.Config.Decode(&c)
+		if len(c.Tags) == 0 {
+			c.Tags = []string{"fault"}
+		}
+		for _, t := range c.Tags {
+			tags[t] = true
+		}
+	}
+	if !found {
+		return nil
+	}
+	for _, src := range cfg.Sources {
+		if tags[src.Tag] {
+			return []Result{{OK, "faults", "parser.fault reads source " + src.DisplayName()}}
+		}
+		if src.Module == "source.journald" {
+			var c struct {
+				Kernel  bool       `yaml:"kernel"`
+				Matches [][]string `yaml:"matches"`
+			}
+			if src.Config.Decode(&c) == nil && (c.Kernel || len(c.Matches) > 0) {
+				return []Result{{OK, "faults", "parser.fault reads the journal's fault records (source " + src.DisplayName() + ")"}}
+			}
+		}
+	}
+	return []Result{{Info, "faults", "parser.fault has no source feeding it: add a source.journald with kernel: true, or tag a log source fault, to record service crashes"}}
 }
 
 func checkNeverTouch(s System, cfg *config.Config) []Result {

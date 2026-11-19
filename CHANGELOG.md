@@ -20,6 +20,14 @@ any address banned without compromising anything.
   own counts appended, and falls back to the digest when it fails. `warden
   init` writes the agent proactive where it writes the Anthropic analyst on.
   The Live page moves to `/live`.
+- **Service faults.** `parser.fault` turns crashes into `service.fault`
+  events: kernel segfaults and OOM kills, systemd core dumps and unit
+  crashes, nginx and PHP-FPM workers killed by a signal, PHP memory limits,
+  JVM fatal errors. `source.journald` takes `matches:` and `kernel: true`,
+  and tags only the journal's trusted fault records. `warden init` adds a
+  `journal-faults` source. `service-crash-loop` (5 in 10 minutes per
+  program) alerts and never bans. The `faults` health item lists the last
+  day's crashes per program.
 - **Proactive agent, first job** (ADR 0010). With `agent.level: proactive`,
   the Investigate job takes new incidents over from the analyst, on the
   chat tool loop with read-only tools, and leaves a case item in an inbox.

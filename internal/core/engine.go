@@ -106,6 +106,9 @@ type Engine struct {
 	// configMonitor holds the rule ids of configured detectors that run in
 	// monitor mode (RuleInfo.Mode, e.g. detector.baseline); set once in New.
 	configMonitor map[string]bool
+	// faults tracks service.fault events for the "faults" health item; nil
+	// when no configured parser makes them.
+	faults *faultLog
 	// draftModes: approved draft rule id -> monitor|enforce. Approved drafts
 	// start in monitor; only the operator promotes them.
 	draftModes sync.Map
@@ -244,6 +247,10 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		}
 		if st := pipe.edgeStats(); st != nil {
 			e.RegisterHealth("cdn", func() HealthItem { return edgeHealth(st, len(cfg.TrustedProxies) > 0) })
+		}
+		if pipe.parsersEmit(model.KindServiceFault) {
+			e.faults = &faultLog{}
+			e.RegisterHealth("faults", func() HealthItem { return e.faults.health(e.clock.Now()) })
 		}
 		if il := pipe.intelLists(); il != nil {
 			e.RegisterHealth("intel", func() HealthItem { return intelHealth(il.ListStatuses(), e.clock.Now()) })
@@ -519,6 +526,9 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 		e.store.AppendEvent(*ev)
 		e.publish(UpdateEvent, *ev)
 		e.Metrics.Inc(e.metricName("warden_events_total", "kind", ev.Kind))
+		if ev.Kind == model.KindServiceFault && e.faults != nil {
+			e.faults.note(ev)
+		}
 		sigs := e.pipe.Detect(ev)
 		if extra := e.extra.Load(); extra != nil {
 			for _, d := range *extra {
