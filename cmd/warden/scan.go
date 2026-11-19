@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -117,6 +120,12 @@ their findings into the last full run's.`,
 				return nil
 			}
 			opts := scan.Options{Roots: roots, Files: files, MaxFileSize: cfg.Scan.MaxFileSize, FileTimeout: cfg.Scan.FileTimeout, Budget: cfg.Scan.Budget, Clock: clock.Real{}}
+			if y := cfg.Scan.YR; y.Path != "" {
+				opts.YR = &scan.YR{Path: y.Path, SHA256: y.SHA256}
+				if submit {
+					opts.YR.Dir = filepath.Join(filepath.Dir(cfg.Scan.Cache), "yr") // the unit's StateDirectory
+				}
+			}
 			if submit {
 				opts.CachePath = cfg.Scan.Cache
 				opts.CleanRoots = cfg.Scan.CleanRoots // the backtest (I7b) goes with what the daemon gets
@@ -124,6 +133,9 @@ their findings into the last full run's.`,
 			rep, err := scan.Run(ctx, opts, ps)
 			if err != nil {
 				return err
+			}
+			for _, id := range slices.Sorted(maps.Keys(rep.NotRun)) {
+				fmt.Fprintf(cmd.ErrOrStderr(), "warning: pack %s did not run: %s\n", id, rep.NotRun[id])
 			}
 			if len(files) > 0 {
 				fmt.Fprintf(out, "%d queued files; ", len(files))
@@ -166,13 +178,16 @@ their findings into the last full run's.`,
 
 // rulesCheckCmd validates pack and rule files without a daemon or a config.
 func rulesCheckCmd() *cobra.Command {
-	return &cobra.Command{
+	var yr string
+	c := &cobra.Command{
 		Use:   "check FILE...",
 		Short: "Check rule packs and rule files load, including YARA rules yargo must be able to run",
 		Long: `Loads each file as warden would: a pack's sections are decoded and checked,
 and a yara section is parsed and compiled with yargo, so a rule that uses
 a module, syntax or construct outside yargo's subset is refused here
-rather than skipped on a host.`,
+rather than skipped on a host. A yara section with engine: yr is read for
+its rules' names and meta; with --yr it is also compiled with that yr
+binary.`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, files []string) error {
 			var bad []string
@@ -183,7 +198,19 @@ rather than skipped on a host.`,
 					bad = append(bad, f)
 					continue
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%s: ok, %d rules\n", f, len(p.RuleIDs()))
+				note := ""
+				if set, ok := p.Section("yara").(*scan.Set); ok && set.Engine == scan.EngineYR {
+					if yr == "" {
+						note = " (engine yr: not compiled; give --yr to compile with yr)"
+					} else if err := scan.CompileYR(cmd.Context(), yr, set.Source); err != nil {
+						fmt.Fprintf(cmd.OutOrStdout(), "%s: yr compile: %v\n", f, err)
+						bad = append(bad, f)
+						continue
+					} else {
+						note = " (compiled with yr)"
+					}
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "%s: ok, %d rules%s\n", f, len(p.RuleIDs()), note)
 			}
 			if len(bad) > 0 {
 				return fmt.Errorf("%d of %d files do not load: %s", len(bad), len(files), strings.Join(bad, ", "))
@@ -191,4 +218,6 @@ rather than skipped on a host.`,
 			return nil
 		},
 	}
+	c.Flags().StringVar(&yr, "yr", "", "a YARA-X yr binary to compile engine: yr sections with")
+	return c
 }

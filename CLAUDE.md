@@ -96,6 +96,8 @@ has `//go:build linux` and a `!linux` stub, so `make test` passes on macOS.
 
 - `web/src/api/gen/`: from Go structs via tygo (`tygo.yaml`). Run `make gen-types`.
 - `packs/nuclei-cves.yaml`: run `make cve-pack`.
+- `packs/yara-signature-base.yaml`, `yara-reversinglabs-linux.yaml`,
+  `yara-bartblaze.yaml`: run `make yara-packs` (pins in the Makefile).
 - `testdata/corpus/*.log.gz`: run `make corpus`.
 - `testdata/replay` goldens: run `go test ./internal/replay -update`.
 - `internal/web/dist/`: build output of `make web` (gitignored).

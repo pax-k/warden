@@ -20,6 +20,12 @@
 //	      condition: $a
 //	    }
 //
+// A section with `engine: yr` (I7c) runs with the YARA-X binary set in
+// scan.yr instead, for rules yargo cannot run (most third-party rules, and
+// modules such as math, hash and elf). The daemon never runs yr: it reads
+// those rules' names and meta with a small lexer (yrRules), and the job
+// compiles and runs them (engine.go).
+//
 // Each YARA rule is a warden rule with the id <pack>-<rule name in lower
 // case, "_" as "-">. The job never acts: a hit becomes a finding and a
 // file.yara event in the daemon, which decides their severity (info while
@@ -74,6 +80,9 @@ type Rule struct {
 // Set is one pack's yara section: checked, with its rules' metadata, and
 // compiled.
 type Set struct {
+	// Engine runs the rules: yargo (the default, in the binary) or yr, the
+	// YARA-X binary set in scan.yr (I7c), for rules yargo cannot run.
+	Engine  string `yaml:"engine"`
 	Author  string `yaml:"author"`
 	License string `yaml:"license"`
 	Source  string `yaml:"source"`
@@ -81,9 +90,15 @@ type Set struct {
 	// it must match nothing). They run whenever the pack loads.
 	Tests []Sample `yaml:"tests"`
 
-	rules    []Rule // ID and Pack unset: they need the pack id
-	compiled *scanner.Rules
+	rules    []Rule         // ID and Pack unset: they need the pack id
+	compiled *scanner.Rules // yargo only
 }
+
+// The engines a yara section can name.
+const (
+	EngineYargo = "yargo"
+	EngineYR    = "yr"
+)
 
 var ruleNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 
@@ -144,7 +159,7 @@ func Check(src, author, license string) ([]Rule, *scanner.Rules, error) {
 }
 
 func ruleInfo(r *ast.Rule, author, license string) (Rule, error) {
-	meta := func(k string) (string, error) {
+	return metaInfo(r.Name, func(k string) (string, error) {
 		for _, m := range r.Meta {
 			if m.Key == k {
 				s, ok := m.Value.(string)
@@ -158,8 +173,12 @@ func ruleInfo(r *ast.Rule, author, license string) (Rule, error) {
 			}
 		}
 		return "", nil
-	}
-	info := Rule{Name: r.Name, Author: author, License: license, Severity: model.SevHigh}
+	}, author, license)
+}
+
+// metaInfo makes a rule's catalogue entry from its meta.
+func metaInfo(name string, meta func(string) (string, error), author, license string) (Rule, error) {
+	info := Rule{Name: name, Author: author, License: license, Severity: model.SevHigh}
 	for k, dst := range map[string]*string{"author": &info.Author, "license": &info.License, "description": &info.Description} {
 		v, err := meta(k)
 		if err != nil {
@@ -192,6 +211,22 @@ func decode(n *yaml.Node) (section.Rules, error) {
 		return nil, err
 	}
 	s.Author, s.License = strings.TrimSpace(s.Author), strings.TrimSpace(s.License)
+	switch s.Engine {
+	case "", EngineYargo:
+		s.Engine = EngineYargo
+	case EngineYR:
+		if len(s.Tests) > 0 {
+			return nil, errors.New("engine yr: tests run with yargo in the daemon, which never runs yr; check the rules with warden rules check --yr")
+		}
+		rules, err := CheckYR(s.Source, s.Author, s.License)
+		if err != nil {
+			return nil, err
+		}
+		s.rules = rules
+		return &s, nil
+	default:
+		return nil, fmt.Errorf("engine %q: use yargo or yr", s.Engine)
+	}
 	rules, compiled, err := Check(s.Source, s.Author, s.License)
 	if err != nil {
 		return nil, err
@@ -245,6 +280,14 @@ func (s *Set) nameOf(slug string) string {
 	return slug
 }
 
+// TestedElsewhere says why a yr section has no tests here.
+func (s *Set) TestedElsewhere() string {
+	if s.Engine == EngineYR {
+		return "engine yr runs only in warden scan; compile its rules with warden rules check --yr PATH"
+	}
+	return ""
+}
+
 // SelfTested reports that the section's own tests ran on load.
 func (s *Set) SelfTested() int { return len(s.Tests) }
 
@@ -265,8 +308,9 @@ func (s *Set) Units(string) ([]section.Unit, error) { return nil, nil }
 // Pack is one active pack's YARA rules, ready to scan with.
 type Pack struct {
 	ID     string
-	Source string // for the cache key: a changed rule rescans every file
-	rules  *scanner.Rules
+	Source string         // for the cache key: a changed rule rescans every file
+	Engine string         // EngineYargo or EngineYR
+	rules  *scanner.Rules // yargo's; nil for yr
 }
 
 type catalog struct {
@@ -284,7 +328,7 @@ func install(all []section.Installed) error {
 			r.Pack, r.ID = in.PackID, RuleID(in.PackID, r.Name)
 			c.rules[r.ID] = r
 		}
-		c.packs = append(c.packs, Pack{ID: in.PackID, Source: s.Source, rules: s.compiled})
+		c.packs = append(c.packs, Pack{ID: in.PackID, Source: s.Source, Engine: s.Engine, rules: s.compiled})
 	}
 	current.Store(c)
 	return nil
@@ -298,6 +342,16 @@ func Lookup(id string) (Rule, bool) {
 	}
 	r, ok := c.rules[id]
 	return r, ok
+}
+
+// IsYRPack reports whether id is a loaded pack whose yara section runs
+// with yr.
+func IsYRPack(id string) bool {
+	c := current.Load()
+	if c == nil {
+		return false
+	}
+	return slices.ContainsFunc(c.packs, func(p Pack) bool { return p.ID == id && p.Engine == EngineYR })
 }
 
 // Rules lists the loaded YARA rules, sorted by id.
@@ -323,12 +377,16 @@ func Packs() []Pack {
 	return c.packs
 }
 
-// Match scans one file's content with every pack and returns the rule ids
-// that matched. timeout bounds each pack's scan.
+// Match scans one file's content with every yargo pack and returns the
+// rule ids that matched. timeout bounds each pack's scan. Run also uses yr
+// for yr packs.
 func Match(packs []Pack, buf []byte, timeout time.Duration) ([]string, error) {
 	var ids []string
 	var errs []error
 	for _, p := range packs {
+		if p.rules == nil {
+			continue // a yr pack
+		}
 		var m scanner.MatchRules
 		if err := p.rules.ScanMem(buf, 0, timeout, &m); err != nil {
 			errs = append(errs, fmt.Errorf("pack %s: %w", p.ID, err))
@@ -348,6 +406,9 @@ func init() {
 		Draft: &section.Draft{Data: true, Validate: func(r section.Rules) error {
 			if r.Len() != 1 {
 				return fmt.Errorf("a YARA draft holds exactly one rule, found %d", r.Len())
+			}
+			if r.(*Set).Engine != EngineYargo {
+				return errors.New("a YARA draft runs with yargo (engine yr is for vendored and operator packs)")
 			}
 			return nil
 		}}})

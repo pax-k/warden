@@ -79,6 +79,15 @@ func TestYaraBacktest(t *testing.T) {
 	if bt := e2.Packs()[0].YaraBacktest; bt != nil {
 		t.Fatalf("a partial run recorded %+v", bt)
 	}
+	// A yr pack the run could not match with (I7c) gets no backtest.
+	// NotRun only counts for yr packs (TestScanNotRun).
+	installYaraEngine(t, "broad", `rule decode { meta: severity = "medium" condition: true }`, "yr")
+	if _, err := e2.SubmitScan(ctx, scan.Report{Files: 10, Previous: true, NotRun: map[string]string{"broad": "engine yr: scan.yr is not set"}}); err != nil {
+		t.Fatal(err)
+	}
+	if bt := e2.Packs()[0].YaraBacktest; bt != nil {
+		t.Fatalf("a pack that did not run recorded %+v", bt)
+	}
 	// A pack that is gone loses its backtest; a mixed pack keeps its log one.
 	e2.SetPacks(nil, nil, []PackInfo{{ID: "broad", Version: 2, Hash: "h2", Rules: []string{"broad-decode"}, Backtest: &BacktestSummary{Fires: 7}}})
 	if _, err := e2.SubmitScan(ctx, scan.Report{Files: 10, Previous: true}); err != nil {

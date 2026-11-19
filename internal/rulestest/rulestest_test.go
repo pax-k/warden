@@ -131,3 +131,28 @@ func TestGeoRuleThroughPipeline(t *testing.T) {
 		t.Fatalf("DE source must not fire: %+v", res[1])
 	}
 }
+
+// A pack of yr sections has no tests here: rules test says so and passes
+// (I7c); a pack with neither tests nor self-testing sections still fails.
+func TestFixturesYRPack(t *testing.T) {
+	dir := t.TempDir()
+	yr := filepath.Join(dir, "yr.yaml")
+	if err := os.WriteFile(yr, []byte(`pack: {id: yrp, version: 1}
+yara: {engine: yr, author: a, license: MIT, source: "rule a { condition: true }"}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if n, err := Fixtures(context.Background(), &out, yr, false); err != nil || n != 0 || !strings.Contains(out.String(), "engine yr runs only in warden scan") {
+		t.Fatalf("yr pack: %d %v %q", n, err, out.String())
+	}
+	bare := filepath.Join(dir, "bare.yaml")
+	if err := os.WriteFile(bare, []byte(`pack: {id: bare, version: 1}
+yara: {author: a, license: MIT, source: "rule a { strings: $a = \"x\" condition: $a }"}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Fixtures(context.Background(), &out, bare, false); err == nil {
+		t.Fatal("a yargo pack without tests passed")
+	}
+}
