@@ -19,6 +19,7 @@ import (
 	"github.com/pax-k/warden/internal/core"
 	"github.com/pax-k/warden/internal/replay"
 	"github.com/pax-k/warden/internal/store"
+	"github.com/pax-k/warden/internal/thresholds"
 	"github.com/pax-k/warden/pkg/model"
 )
 
@@ -311,24 +312,14 @@ func incidentLabels(ctx context.Context, st *store.Store) (map[string]bool, erro
 	return out, nil
 }
 
-// hostileIntents are the scorer's intent options that mean an attack.
-var hostileIntents = []string{"credential_attack", "exploit_attempt", "recon_scan"}
-
 // maliciousP is a judgement's probability that the incident is an attack;
-// above 0.5 counts as calling it malicious.
-// A scorer row uses its intent distribution: the hostile intents' mass plus
-// half of not_enough_evidence. An analyst row has a verdict and a
+// above 0.5 counts as calling it malicious. A scorer row uses its intent
+// distribution (thresholds.MaliciousP). An analyst row has a verdict and a
 // confidence: malicious → confidence, benign → 1 - confidence, suspicious
 // and unknown → 0.5.
 func maliciousP(d store.DecisionRecord) float64 {
-	for _, a := range d.Answers {
-		if a.Question == "intent" && len(a.Probabilities) > 0 {
-			p := 0.5 * a.Probabilities["not_enough_evidence"]
-			for _, h := range hostileIntents {
-				p += a.Probabilities[h]
-			}
-			return clamp(p)
-		}
+	if p, ok := thresholds.MaliciousP(d.Answers); ok {
+		return p
 	}
 	switch d.Verdict {
 	case "malicious":
