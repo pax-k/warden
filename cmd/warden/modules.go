@@ -31,6 +31,7 @@ import (
 	_ "github.com/pax-k/warden/modules/notifier/sighting"
 	_ "github.com/pax-k/warden/modules/notifier/stdout"
 	_ "github.com/pax-k/warden/modules/notifier/webhook"
+	_ "github.com/pax-k/warden/modules/parser/auditd"
 	_ "github.com/pax-k/warden/modules/parser/fault"
 	_ "github.com/pax-k/warden/modules/parser/fswatch"
 	_ "github.com/pax-k/warden/modules/parser/json"

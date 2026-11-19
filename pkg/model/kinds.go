@@ -27,7 +27,8 @@ const (
 	// (source.fswatch, I8b). It carries the name only: nothing reads the
 	// file but the scan job.
 	KindFileCreated = "file.created"
-	// KindProcExec is a process execution. Planned for E5 (auditd).
+	// KindProcExec is a process execution: auditd's execve records, put
+	// together by parser.auditd (E5). No src_ip.
 	KindProcExec = "proc.exec"
 )
 
@@ -81,6 +82,14 @@ const (
 	FieldResult = "result" // applied, failed, rolled_back
 	FieldBackup = "backup" // the backup's name under /var/lib/warden/harden
 
+	// proc.exec (E5); also uid, pid and comm above.
+	FieldExe        = "exe"         // the program's path
+	FieldArgv       = "argv"        // UNTRUSTED: the arguments, quoted and bounded
+	FieldCwd        = "cwd"         // working directory
+	FieldPPID       = "ppid"        // parent process id
+	FieldParentComm = "parent_comm" // the parent's program, when its exec was seen
+	FieldAuditKey   = "audit_key"   // the audit rule's key, e.g. warden-exec
+
 	// Any event from a container's log (R7, the Docker journald driver).
 	FieldContainer = "container" // the container's name
 	FieldImage     = "image"     // its image
@@ -112,7 +121,7 @@ var Kinds = []KindInfo{
 	{Kind: KindFileYara, Type: "file", Owner: "warden scan", Description: "A file matched a YARA rule (no src_ip)", Fields: []string{FieldFile, FieldRule, FieldPack, FieldSHA256, FieldAuthor, FieldLicense, FieldSeverity, FieldMTime}},
 	{Kind: KindHarden, Type: "host", Owner: "warden harden", Description: "warden harden applied fixes, failed, or rolled back (no src_ip)", Fields: []string{FieldResult, FieldBackup, FieldTitle}},
 	{Kind: KindFileCreated, Type: "file", Owner: "parser.fswatch", Description: "A file was written or moved into a watched directory (no src_ip)", Fields: []string{FieldFile, FieldOp}},
-	{Kind: KindProcExec, Type: "runtime", Owner: "planned (E5)", Description: "A process was executed"},
+	{Kind: KindProcExec, Type: "runtime", Owner: "parser.auditd", Description: "A process was executed (auditd; no src_ip)", Fields: []string{FieldExe, FieldArgv, FieldCwd, FieldUID, FieldPID, FieldPPID, FieldComm, FieldParentComm, FieldAuditKey}},
 	{Kind: FamilyDerived, Type: "derived", Owner: "planned (E6)", Description: "Events warden derives from other events", Family: true},
 	{Kind: FamilyCustom, Type: "custom", Owner: "parser.regex, parser.json", Description: "An operator's own kinds", Family: true},
 }
