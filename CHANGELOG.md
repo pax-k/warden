@@ -61,6 +61,12 @@ any address banned without compromising anything.
   `release-facts.env`. A test fails when goreleaser, install.sh or the
   first-boot kit disagree with it, or when a workflow uses an action that is
   not pinned by commit SHA. The workflows' actions are now pinned.
+- Open incidents survive a daemon restart. At start, incidents updated within
+  `correlation.window` go back into the correlator, so an attack that goes on
+  after a restart or upgrade continues the same incident (same id, signals and
+  severity). Older ones are closed. If the store can't be read, the daemon
+  starts anyway, counts `warden_incident_restore_errors_total` and shows
+  `incidents: warn`.
 
 ### Upgrading
 - `warden init` no longer writes without `--write` (or the old `--force`).

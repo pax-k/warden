@@ -330,3 +330,94 @@ func TestCDNEdgeDenied(t *testing.T) {
 		t.Errorf("edge denials not counted: %v", res.Counters["warden_policy_edge_deny_total"])
 	}
 }
+
+// TestRestartMidAttack replays an attack in two halves on one store, as a
+// daemon restart between them (T4): the second half continues the incident
+// the first opened, unless the correlation window passed in between.
+func TestRestartMidAttack(t *testing.T) {
+	const ip = "198.51.100.42"
+	lines := func(at time.Time, n int) string {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, "%s web1 sshd[%d]: Failed password for root from %s port %d ssh2\n",
+				at.Add(time.Duration(i)*time.Second).Format(time.Stamp), 3000+i, ip, 41000+i)
+		}
+		return b.String()
+	}
+	day := time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name     string
+		gap      time.Duration // between the halves
+		sameIncs bool
+	}{
+		{"restart inside the window continues the incident", 20 * time.Minute, true},
+		{"restart after the window opens a new one and closes the old", 3 * time.Hour, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := loadConfig(t, nil)
+			dir := t.TempDir()
+			db := filepath.Join(dir, "w.db")
+			half := func(name string, at time.Time) []model.Incident {
+				t.Helper()
+				p := filepath.Join(dir, name)
+				if err := os.WriteFile(p, []byte(lines(at, 8)), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				// Each Run is a fresh engine on the same store: a restart.
+				if _, err := replay.Run(context.Background(), cfg, []replay.Input{{Path: p}},
+					replay.Options{Now: at.Add(-time.Second), DB: db}); err != nil {
+					t.Fatal(err)
+				}
+				st, err := store.Open(db, store.Options{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer st.Close()
+				incs, err := st.ListIncidents(context.Background(), "", time.Time{}, 100)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var mine []model.Incident
+				for _, inc := range incs {
+					if strings.Contains(inc.Key, ip) {
+						mine = append(mine, inc)
+					}
+				}
+				return mine
+			}
+			first := half("a.log", day)
+			if len(first) != 1 {
+				t.Fatalf("first half: %d incidents for %s, want 1", len(first), ip)
+			}
+			second := half("b.log", day.Add(tt.gap))
+			if tt.sameIncs {
+				if len(second) != 1 || second[0].ID != first[0].ID {
+					t.Fatalf("after the restart: %d incidents %+v, want only %s", len(second), ids(second), first[0].ID)
+				}
+				if len(second[0].Signals) <= len(first[0].Signals) || second[0].Severity < first[0].Severity ||
+					!second[0].Opened.Equal(first[0].Opened) || !second[0].Updated.After(first[0].Updated) {
+					t.Fatalf("incident not continued: before %d signals %s, after %d signals %s",
+						len(first[0].Signals), first[0].Severity, len(second[0].Signals), second[0].Severity)
+				}
+				return
+			}
+			if len(second) != 2 {
+				t.Fatalf("after the window: %d incidents, want 2", len(second))
+			}
+			for _, inc := range second {
+				if inc.ID == first[0].ID && inc.State != model.IncidentClosed {
+					t.Fatalf("the old incident is %s, want closed", inc.State)
+				}
+			}
+		})
+	}
+}
+
+func ids(incs []model.Incident) []string {
+	var out []string
+	for _, i := range incs {
+		out = append(out, i.ID)
+	}
+	return out
+}

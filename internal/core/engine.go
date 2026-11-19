@@ -293,6 +293,7 @@ func (e *Engine) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	e.seedAutoTimes(ctx)
+	e.restoreIncidents(ctx)
 	if err := e.reconcile(ctx); err != nil {
 		if e.replay {
 			return err
