@@ -134,9 +134,37 @@ func (a *Auditor) Audit(context.Context) ([]model.Finding, error) {
 		add("x11-forwarding", model.SevLow, "X11Forwarding is enabled", "Set X11Forwarding no unless needed",
 			fix("X11Forwarding", "no", ""))
 	}
+	fs = append(fs, a.drift(cfg)...)
 	if n, err := strconv.Atoi(get("maxauthtries", "6")); err == nil && n > 4 {
 		add("max-auth-tries", model.SevInfo, "MaxAuthTries is "+strconv.Itoa(n), "Set MaxAuthTries 3",
 			fix("MaxAuthTries", "3", ""))
 	}
 	return fs, nil
+}
+
+// drift reports warden's own drop-in (written by warden harden apply)
+// edited by hand, and a fix in it that sshd no longer uses.
+func (a *Auditor) drift(cfg map[string]string) []model.Finding {
+	name := filepath.Join(filepath.Dir(a.path), "sshd_config.d", "10-warden.conf")
+	b, err := os.ReadFile(name)
+	if err != nil {
+		return nil
+	}
+	lines, edited, ok := model.HardenLines(b)
+	if !ok {
+		return nil
+	}
+	var fs []model.Finding
+	if edited {
+		fs = append(fs, model.Finding{CheckID: "warden-file-edited", Severity: model.SevMedium,
+			Title: name + " was changed by hand since warden harden apply wrote it", Remediation: "Run warden harden plan to see what it would write now, or warden harden rollback"})
+	}
+	for _, l := range lines {
+		k, v := splitKeyword(l)
+		if got, set := cfg[k]; set && got != strings.ToLower(strings.Trim(v, `"`)) {
+			fs = append(fs, model.Finding{CheckID: "warden-fix-lost", Severity: model.SevMedium,
+				Title: "warden's fix " + l + " no longer holds: sshd uses " + got, Remediation: "Run warden harden plan to see which file overrides it"})
+		}
+	}
+	return fs
 }

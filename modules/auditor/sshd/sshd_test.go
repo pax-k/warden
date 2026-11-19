@@ -4,7 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/pax-k/warden/pkg/model"
 )
 
 func TestSplitKeyword(t *testing.T) {
@@ -82,5 +86,38 @@ func TestFindingsCarryFixes(t *testing.T) {
 		if got[k] != v {
 			t.Errorf("%s: %q, want %q", k, got[k], v)
 		}
+	}
+}
+
+// warden's own drop-in: a hand edit, and a fix another file overrides.
+func TestDrift(t *testing.T) {
+	dir := t.TempDir()
+	main := filepath.Join(dir, "sshd_config")
+	_ = os.MkdirAll(filepath.Join(dir, "sshd_config.d"), 0o755)
+	_ = os.WriteFile(main, []byte("Include "+dir+"/sshd_config.d/*.conf\nPasswordAuthentication no\n"), 0o644)
+	lines := []string{"X11Forwarding no"}
+	write := func(name string, body []string) {
+		b := "# Written by warden harden apply.\n" + model.HardenSumPrefix + model.HardenSum(lines) + "\n" + strings.Join(body, "\n") + "\n"
+		_ = os.WriteFile(filepath.Join(dir, "sshd_config.d", name), []byte(b), 0o644)
+	}
+	a := &Auditor{path: main}
+	ids := func() (out []string) {
+		fs, _ := a.Audit(context.Background())
+		for _, f := range fs {
+			out = append(out, f.CheckID)
+		}
+		return out
+	}
+	write("10-warden.conf", lines)
+	if got := ids(); slices.Contains(got, "warden-fix-lost") || slices.Contains(got, "warden-file-edited") {
+		t.Fatalf("clean: %v", got)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "sshd_config.d", "00-site.conf"), []byte("X11Forwarding yes\n"), 0o644)
+	if got := ids(); !slices.Contains(got, "warden-fix-lost") {
+		t.Fatalf("overridden: %v", got)
+	}
+	write("10-warden.conf", []string{"X11Forwarding yes"})
+	if got := ids(); !slices.Contains(got, "warden-file-edited") {
+		t.Fatalf("edited: %v", got)
 	}
 }

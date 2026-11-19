@@ -62,7 +62,8 @@ that emits it and its usual fields: `auth.fail`, `auth.ok`,
 `auth.invalid_user`, `auth.preauth_disconnect` (parser.sshd), `http.req`
 (parser.nginx, and parser.json or parser.regex mapped onto it),
 `integration.finding`, `service.fault` (parser.fault, below), `file.yara`
-(`warden scan`, see [YARA rules](#yara-rules)), and
+(`warden scan`, see [YARA rules](#yara-rules)), `host.harden` (`warden
+harden` apply, failure or rollback, with `result`), and
 `proc.exec` for a parser still to come. `derived.*` is kept for events warden derives from others, and
 `custom.*` is yours. `parser.regex` and `parser.json` refuse any other kind.
 

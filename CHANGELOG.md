@@ -3,6 +3,15 @@
 ## Unreleased
 
 ### Added
+- **`sudo warden harden apply`, `confirm`, `rollback`, `status`.** apply
+  backs up warden's two files and the live sysctl values, checks sshd with
+  `sshd -t` before reloading, reads the result back with `sshd -T`, and puts
+  the backup back on any failure. An sshd change opens a 120-second confirm
+  window: without `warden harden confirm` from a new session, it rolls
+  itself back. Risky fixes need `--only`, and `PasswordAuthentication no`
+  is refused when you have no SSH key. A running daemon records each result
+  as a `host.harden` event (`warden_harden_total{result}`), and the audits
+  report warden's files edited by hand or overridden.
 - `detector.filetraffic` (I8a) ties YARA hits from `warden scan` to web
   traffic. A request for a flagged file, and a POST to an upload endpoint
   followed by a flagged file in an upload dir within 10 minutes (by the

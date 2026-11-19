@@ -29,7 +29,7 @@ var hardenAuditors = []struct{ module, key, path string }{
 	{"auditor.sysctl", "proc_root", "proc"},
 }
 
-func hardenCmd(load func() (*config.Config, error)) *cobra.Command {
+func hardenCmd(load func() (*config.Config, error), cfgPath *string) *cobra.Command {
 	c := &cobra.Command{Use: "harden", Short: "Plan fixes for sshd and sysctl findings (ADR 0012)"}
 	var asJSON bool
 	var out, root string
@@ -50,32 +50,7 @@ the plan is marked partial. --root DIR reads a copy of a host's /etc and
 absolute Include against /, so use relative ones in such a copy).`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			specs, err := hardenSpecs(load, root)
-			if err != nil {
-				return err
-			}
-			ctx, cancel := signalContext()
-			defer cancel()
-			log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-			deps := module.Deps{Log: log, Clock: clock.Real{}}
-			var findings []model.Finding
-			for _, s := range specs {
-				a, err := core.Provision[module.Auditor](ctx, s, deps)
-				if err != nil {
-					return err
-				}
-				fs, err := a.Audit(ctx)
-				if err != nil {
-					return fmt.Errorf("%s: %w", s.DisplayName(), err)
-				}
-				for i := range fs {
-					if fs[i].Auditor == "" {
-						fs[i].Auditor = s.DisplayName()
-					}
-				}
-				findings = append(findings, fs...)
-			}
-			p, err := harden.Build(root, findings, clock.Real{}.Now())
+			p, err := freshPlan(load, root)
 			if err != nil {
 				return err
 			}
@@ -90,7 +65,7 @@ absolute Include against /, so use relative ones in such a copy).`,
 				enc.SetIndent("", "  ")
 				return enc.Encode(p)
 			}
-			printPlan(cmd, p)
+			printPlan(cmd, p, true)
 			if out != "" {
 				fmt.Fprintf(cmd.OutOrStdout(), "\nPlan written to %s.\n", out)
 			}
@@ -100,8 +75,38 @@ absolute Include against /, so use relative ones in such a copy).`,
 	plan.Flags().BoolVar(&asJSON, "json", false, "print the plan as JSON")
 	plan.Flags().StringVarP(&out, "output", "o", "", "also write the plan as JSON to `FILE`")
 	plan.Flags().StringVar(&root, "root", "", "read the host's files under `DIR` instead of / (testing)")
-	c.AddCommand(plan)
+	c.AddCommand(plan, hardenApplyCmd(load, cfgPath), hardenConfirmCmd(), hardenRollbackCmd(load), hardenStatusCmd())
 	return c
+}
+
+// freshPlan runs the sshd and sysctl auditors and plans their fixes.
+func freshPlan(load func() (*config.Config, error), root string) (*harden.Plan, error) {
+	specs, err := hardenSpecs(load, root)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := signalContext()
+	defer cancel()
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	deps := module.Deps{Log: log, Clock: clock.Real{}}
+	var findings []model.Finding
+	for _, s := range specs {
+		a, err := core.Provision[module.Auditor](ctx, s, deps)
+		if err != nil {
+			return nil, err
+		}
+		fs, err := a.Audit(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", s.DisplayName(), err)
+		}
+		for i := range fs {
+			if fs[i].Auditor == "" {
+				fs[i].Auditor = s.DisplayName()
+			}
+		}
+		findings = append(findings, fs...)
+	}
+	return harden.Build(root, findings, clock.Real{}.Now())
 }
 
 // hardenSpecs takes the configured sshd and sysctl auditors (for their skip
@@ -149,7 +154,7 @@ func hardenSpecs(load func() (*config.Config, error), root string) ([]config.Mod
 	return specs, nil
 }
 
-func printPlan(cmd *cobra.Command, p *harden.Plan) {
+func printPlan(cmd *cobra.Command, p *harden.Plan, footer bool) {
 	w := cmd.OutOrStdout()
 	if len(p.Entries) == 0 {
 		fmt.Fprintln(w, "No sshd or sysctl finding has a fix: nothing to write.")
@@ -175,5 +180,7 @@ func printPlan(cmd *cobra.Command, p *harden.Plan) {
 	if len(p.Partial) > 0 {
 		fmt.Fprintf(w, "\nPartial plan: could not read %v. Run it as root; an override in those files would be missed.\n", p.Partial)
 	}
-	fmt.Fprintln(w, "\nNothing was changed. Risky fixes need `warden harden apply --only CHECK` (not in this version).")
+	if footer {
+		fmt.Fprintln(w, "\nNothing was changed. Apply with sudo warden harden apply; risky fixes only with --only CHECK.")
+	}
 }
