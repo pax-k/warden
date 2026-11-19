@@ -94,6 +94,7 @@ type CleanRun struct {
 	Roots   []string `json:"roots"`
 	Files   int      `json:"files"`
 	Scanned int      `json:"scanned"`
+	Errors  int      `json:"errors"` // unreadable files and dirs, scan timeouts
 	Hits    []Hit    `json:"hits"`
 	// DroppedHits are hits beyond MaxHits, counted and not sent.
 	DroppedHits int `json:"dropped_hits,omitempty"`
@@ -374,7 +375,7 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 		// counted apart from the roots'.
 		c := &CleanRun{Roots: o.CleanRoots, Hits: []Hit{}}
 		hits, dropped = &c.Hits, &c.DroppedHits
-		files, scanned, cached, skipped := rep.Files, rep.Scanned, rep.Cached, rep.Skipped
+		files, scanned, cached, skipped, errs := rep.Files, rep.Scanned, rep.Cached, rep.Skipped, rep.Errors
 		for _, root := range o.CleanRoots {
 			start := root
 			if !strings.HasSuffix(start, "/") {
@@ -383,14 +384,21 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 			if err := filepath.WalkDir(start, visit); err != nil {
 				if errors.Is(err, errBudget) {
 					rep.Partial = true
+					// The clean files the budget did not reach keep their
+					// cache entries.
+					for p, e := range old.Files {
+						if _, done := next.Files[p]; !done && UnderRoot(p, o.CleanRoots) {
+							next.Files[p] = e
+						}
+					}
 				} else {
 					walkErr = err
 				}
 				break
 			}
 		}
-		c.Files, c.Scanned = rep.Files-files, rep.Scanned-scanned
-		rep.Files, rep.Scanned, rep.Cached, rep.Skipped = files, scanned, cached, skipped
+		c.Files, c.Scanned, c.Errors = rep.Files-files, rep.Scanned-scanned, rep.Errors-errs
+		rep.Files, rep.Scanned, rep.Cached, rep.Skipped, rep.Errors = files, scanned, cached, skipped, errs
 		rep.Clean = c
 	}
 	sortHits(rep.Hits)

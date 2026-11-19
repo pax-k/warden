@@ -32,7 +32,7 @@ func TestYaraBacktest(t *testing.T) {
 	if _, err := e.SubmitScan(ctx, scan.Report{Files: 3, Hits: []scan.Hit{hit("/var/www/a.php", false)}}); err != nil {
 		t.Fatal(err)
 	}
-	if bt := e.Packs()[0].Backtest; bt != nil {
+	if bt := e.Packs()[0].YaraBacktest; bt != nil {
 		t.Fatalf("a backtest without a basis: %+v", bt)
 	}
 
@@ -49,7 +49,7 @@ func TestYaraBacktest(t *testing.T) {
 	if res.Findings != 2 { // the roots' hits only
 		t.Fatalf("findings %d", res.Findings)
 	}
-	bt := e.Packs()[0].Backtest
+	bt := e.Packs()[0].YaraBacktest
 	if bt == nil || bt.Kind != "yara" || bt.CleanFiles != 2000 || bt.CleanHits != 2 || bt.UnchangedHits != 1 || bt.RuleHits["broad-decode"] != 3 || len(bt.Samples) != 3 {
 		t.Fatalf("backtest %+v", bt)
 	}
@@ -60,18 +60,42 @@ func TestYaraBacktest(t *testing.T) {
 	if _, err := e.SubmitScan(ctx, scan.Report{Files: 10, Previous: true, Clean: &scan.CleanRun{Files: 2000}}); err != nil {
 		t.Fatal(err)
 	}
-	if bt := e.Packs()[0].Backtest; bt.CleanHits != 2 {
+	if bt := e.Packs()[0].YaraBacktest; bt.CleanHits != 2 {
 		t.Fatalf("overwritten: %+v", bt)
 	}
 	// It survives a restart; a new version gets a backtest of its own.
 	e2, _ := reopenEngine(t, st, cfgYAML+"scan: {roots: [/var/www], clean_roots: [/srv/clean]}\n")
 	e2.SetPacks(nil, nil, []PackInfo{{ID: "broad", Version: 1, Hash: "h1", Rules: []string{"broad-decode"}}})
-	if bt := e2.Packs()[0].Backtest; bt == nil || bt.CleanHits != 2 {
+	if bt := e2.Packs()[0].YaraBacktest; bt == nil || bt.CleanHits != 2 {
 		t.Fatalf("after restart: %+v", bt)
 	}
 	e2.SetPacks(nil, nil, []PackInfo{{ID: "broad", Version: 2, Hash: "h2", Rules: []string{"broad-decode"}}})
-	if bt := e2.Packs()[0].Backtest; bt != nil {
+	if bt := e2.Packs()[0].YaraBacktest; bt != nil {
 		t.Fatalf("v2 has v1's backtest: %+v", bt)
+	}
+	if _, err := e2.SubmitScan(ctx, scan.Report{Files: 10, Previous: true, Partial: true, Clean: &scan.CleanRun{Files: 5}}); err != nil {
+		t.Fatal(err)
+	}
+	if bt := e2.Packs()[0].YaraBacktest; bt != nil {
+		t.Fatalf("a partial run recorded %+v", bt)
+	}
+	// A pack that is gone loses its backtest; a mixed pack keeps its log one.
+	e2.SetPacks(nil, nil, []PackInfo{{ID: "broad", Version: 2, Hash: "h2", Rules: []string{"broad-decode"}, Backtest: &BacktestSummary{Fires: 7}}})
+	if _, err := e2.SubmitScan(ctx, scan.Report{Files: 10, Previous: true}); err != nil {
+		t.Fatal(err)
+	}
+	if p := e2.Packs()[0]; p.YaraBacktest == nil || p.Backtest == nil || p.Backtest.Fires != 7 {
+		t.Fatalf("mixed pack %+v", p)
+	}
+	e2.SetPacks(nil, nil, []PackInfo{{ID: "other", Version: 1, Hash: "x", Rules: []string{"broad-decode"}}})
+	if _, err := e2.SubmitScan(ctx, scan.Report{Files: 10, Previous: true}); err != nil {
+		t.Fatal(err)
+	}
+	e2.scan.btMu.Lock()
+	_, kept := e2.scan.backtests["broad"]
+	e2.scan.btMu.Unlock()
+	if kept {
+		t.Fatal("a removed pack's backtest was kept")
 	}
 }
 

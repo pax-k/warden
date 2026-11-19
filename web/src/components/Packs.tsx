@@ -89,14 +89,17 @@ function PackRow({ pack: p }: { pack: PackInfo }) {
       <PackMeta pack={p} />
       {p.error && <p className="mono mt-1 whitespace-pre-wrap break-words text-destructive">{p.error}</p>}
       {p.inactive && <p className="mt-1 text-muted-foreground">{p.inactive}</p>}
-      {loaded && (
+      {loaded && p.yara_backtest && (
+        <p className="mt-1 text-muted-foreground">
+          <YaraBacktest b={p.yara_backtest} />
+        </p>
+      )}
+      {loaded && (b || !p.yara_backtest) && (
         <p className="mt-1 text-muted-foreground">
           {!b ? (
             "Backtest pending…"
           ) : b.error ? (
             <span className="text-destructive">Backtest failed: {b.error}</span>
-          ) : b.kind === "yara" ? (
-            <YaraBacktest b={b} />
           ) : (
             <>
               In the last {Math.round((Date.parse(b.until) - Date.parse(b.since)) / 86_400_000)} days it would
@@ -188,7 +191,7 @@ function PackMeta({ pack: p }: { pack: PackInfo }) {
 
 // A YARA pack's backtest (I7b): hits on the clean copies and on files that
 // did not change since the scan before. Both are likely false positives.
-function YaraBacktest({ b }: { b: NonNullable<PackInfo["backtest"]> }) {
+function YaraBacktest({ b }: { b: NonNullable<PackInfo["yara_backtest"]> }) {
   const clean = b.clean_hits ?? 0;
   const unchanged = b.unchanged_hits ?? 0;
   const fp = clean + unchanged;

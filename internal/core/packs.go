@@ -19,6 +19,9 @@ type PackInfo struct {
 	DeclaredMode string           `json:"declared_mode,omitempty"`
 	Promoted     bool             `json:"promoted,omitempty"`
 	Backtest     *BacktestSummary `json:"backtest,omitempty"`
+	// YaraBacktest is a pack's yara section's backtest (I7b), from the scan
+	// job, apart from the log replay above.
+	YaraBacktest *BacktestSummary `json:"yara_backtest,omitempty"`
 	Source       string           `json:"source"`             // file path, or builtin:<name>
 	Hash         string           `json:"hash,omitempty"`     // sha256 of the file
 	Builtin      bool             `json:"builtin,omitempty"`  // shipped inside the binary
@@ -93,10 +96,8 @@ func (e *Engine) Packs() []PackInfo {
 	}
 	out := append([]PackInfo(nil), *p...)
 	for i := range out {
-		if out[i].Backtest == nil {
-			if bt, ok := e.yaraBacktest(out[i].ID, out[i].Hash); ok {
-				out[i].Backtest = &bt
-			}
+		if bt, ok := e.yaraBacktest(out[i].ID, out[i].Hash); ok {
+			out[i].YaraBacktest = &bt
 		}
 	}
 	return out

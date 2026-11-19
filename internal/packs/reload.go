@@ -297,8 +297,8 @@ func (r *Reloader) Register(st store.RuleReloads) func(*http.ServeMux) {
 				// A YARA pack's backtest is the scan job's (I7b); the
 				// engine keeps it.
 				for _, in := range r.e.Packs() {
-					if in.ID == req.PathValue("id") && in.Backtest != nil && in.Backtest.Kind == "yara" {
-						writeJSON(w, http.StatusOK, storedBacktest{Summary: *in.Backtest})
+					if in.ID == req.PathValue("id") && in.YaraBacktest != nil {
+						writeJSON(w, http.StatusOK, storedBacktest{Summary: *in.YaraBacktest})
 						return
 					}
 				}

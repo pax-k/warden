@@ -409,8 +409,11 @@ yara:
 - A YARA pack's backtest is the first nightly scan after the pack (or a new
   version of it) loads. It counts the pack's hits on the clean copies in
   `scan.clean_roots`, and on files that did not change since the scan
-  before, which only the new rules could have flagged. Both are likely false
-  positives, and neither becomes a finding. The pack card on the Rules page,
+  before, which only the new rules could have flagged. A clean-copy hit is
+  a false positive. An unchanged-file hit is either a false positive or an
+  old infection the earlier rules missed: it is also a finding, so look at
+  each one. Clean-copy hits never become findings. A run cut short by
+  `scan.budget` records no backtest. The pack card on the Rules page,
   `warden ctl packs` and `GET /v1/packs/{id}/backtest` show the counts, per
   rule, with up to five paths. Check them before you promote the pack.
   Without a clean copy, the very first scan has nothing to compare with, so

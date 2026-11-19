@@ -206,6 +206,11 @@ export interface PackInfo {
   declared_mode?: string;
   promoted?: boolean;
   backtest?: BacktestSummary;
+  /**
+   * YaraBacktest is a pack's yara section's backtest (I7b), from the scan
+   * job, apart from the log replay above.
+   */
+  yara_backtest?: BacktestSummary;
   source: string; // file path, or builtin:<name>
   hash?: string; // sha256 of the file
   builtin?: boolean; // shipped inside the binary

@@ -67,16 +67,26 @@ func (e *Engine) backtestYara(ctx context.Context, rep scan.Report, now time.Tim
 	if rep.Clean == nil && !rep.Previous {
 		return // nothing to compare with yet: the next run has the previous one
 	}
+	if rep.Partial {
+		return // cut short by scan.budget: a complete run gives the backtest
+	}
 	s := e.scan
 	s.btMu.Lock()
 	defer s.btMu.Unlock()
 	changed := false
-	for _, in := range e.yaraPacks() {
+	loaded := e.yaraPacks()
+	for id := range s.backtests {
+		if !slices.ContainsFunc(loaded, func(in PackInfo) bool { return in.ID == id }) {
+			delete(s.backtests, id) // the pack is gone
+			changed = true
+		}
+	}
+	for _, in := range loaded {
 		if old, ok := s.backtests[in.ID]; ok && old.Hash == in.Hash {
 			continue // this version has its backtest
 		}
 		bt := BacktestSummary{Kind: "yara", At: now, Since: rep.Started, Until: rep.Finished, Hash: in.Hash,
-			Truncated: rep.Partial, CleanRoots: cleanRoots, CleanFiles: cleanFiles, Events: rep.Files}
+			CleanRoots: cleanRoots, CleanFiles: cleanFiles, Events: rep.Files}
 		if t := per[in.ID]; t != nil {
 			bt.CleanHits, bt.UnchangedHits, bt.RuleHits, bt.Samples = t.clean, t.unchanged, t.rules, t.samples
 			bt.Fires = t.clean + t.unchanged
