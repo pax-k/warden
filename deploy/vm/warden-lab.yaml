@@ -49,6 +49,8 @@ probes:
     script: |
       #!/bin/bash
       set -eux -o pipefail
+      # Lima's first SSH session can predate /usr/sbin on PATH: add it here.
+      export PATH="$PATH:/usr/sbin:/sbin"
       if ! timeout 300s bash -c "until command -v nft >/dev/null && systemctl is-active --quiet rsyslog; do sleep 3; done"; then
         echo >&2 "nftables/rsyslog not ready"
         exit 1

@@ -136,8 +136,16 @@ fetch_release_deb() {
   dir="$CACHE/v$UPGRADE_FROM"
   base="https://github.com/$WARDEN_REPO/releases/download/v$UPGRADE_FROM"
   mkdir -p "$dir"
-  [ -f "$dir/checksums.txt" ] || curl -fsSL --retry 3 -o "$dir/checksums.txt" "$base/checksums.txt" >&2
-  [ -f "$dir/$file" ] || curl -fsSL --retry 3 -o "$dir/$file" "$base/$file" >&2
+  local f
+  for f in checksums.txt "$file"; do
+    [ -f "$dir/$f" ] && continue
+    # gh also works while the repository is private; curl needs it public.
+    if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
+      gh release download "v$UPGRADE_FROM" -R "$WARDEN_REPO" -p "$f" -D "$dir" >&2 || return 1
+    else
+      curl -fsSL --retry 3 -o "$dir/$f" "$base/$f" >&2 || { rm -f "$dir/$f"; return 1; }
+    fi
+  done
   want=$(awk -v f="$file" '$2 == f { print $1 }' "$dir/checksums.txt")
   got=$(shasum -a 256 "$dir/$file" | cut -d' ' -f1)
   [ -n "$want" ] && [ "$want" = "$got" ] || { rm -f "$dir/$file"; echo "checksum mismatch for $file" >&2; return 1; }
@@ -163,9 +171,9 @@ upgrade() {
   [ -z "$(vm_status)" ] || limactl delete --force "$VM"
   up
   local goarch old new
-  goarch=$(vm_goarch)
-  old=$(fetch_release_deb "$goarch")
-  new=$(build_branch_deb "$goarch")
+  goarch=$(vm_goarch) || return 1
+  old=$(fetch_release_deb "$goarch") || { echo "could not fetch the v$UPGRADE_FROM package" >&2; return 1; }
+  new=$(build_branch_deb "$goarch") || return 1
   echo "upgrade on $VM ($DISTRO): $(basename "$old") -> $(basename "$new")"
   COPYFILE_DISABLE=1 tar -C . -czf - "$old" "$new" deploy/vm/guest-upgrade.sh |
     vm sudo sh -c "rm -rf $STAGE_DIR && mkdir -p $STAGE_DIR && tar --no-same-owner --warning=no-unknown-keyword -xzf - -C $STAGE_DIR"
