@@ -471,7 +471,7 @@ sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin wa
 sudo install -d -m 0755 /etc/warden /etc/warden/rules /etc/warden/rules.d
 sudo install -m 0644 rules/*.yaml /etc/warden/rules/
 sudo install -d -m 0755 /usr/share/warden/packs
-sudo install -m 0644 packs/*.yaml /usr/share/warden/packs/   # shipped packs (nuclei-cves, yara-webshells)
+sudo install -m 0644 packs/*.yaml /usr/share/warden/packs/   # shipped packs (nuclei-cves, yara-*)
 sudo install -d -m 0755 /usr/share/warden/catalogue /usr/share/warden/catalogue/profiles
 sudo install -m 0644 catalogue/*.yaml /usr/share/warden/catalogue/   # targets and services for warden init
 sudo install -m 0644 catalogue/profiles/*.yaml /usr/share/warden/catalogue/profiles/   # config profiles
@@ -1144,7 +1144,73 @@ runs the same match by hand and prints the hits, with no cache and nothing
 sent. `warden rules check FILE` refuses a rule yargo can't run.
 
 The `scan` health item warns when no results arrived for two days, when a
-run ran out of budget, and when hits were dropped or refused.
+run ran out of budget, when hits were dropped or refused, and when a pack
+did not run although `scan.yr` is set.
+
+### The yr engine and the curated packs
+
+Three more YARA packs ship in monitor, vendored from third-party rule sets
+at pinned commits:
+
+| Pack | From | Rules | Licence |
+|---|---|---|---|
+| `sigbase-webshells` | [Neo23x0/signature-base](https://github.com/Neo23x0/signature-base) | 68: PHP, ASP and JSP webshells (Arnim Rupp), Linux and script miners (Florian Roth) | Detection Rule License 1.1 |
+| `rl-linux` | [reversinglabs/reversinglabs-yara-rules](https://github.com/reversinglabs/reversinglabs-yara-rules) | 22 Linux backdoors, trojans, ransomware and rootkits | MIT |
+| `bartblaze-webshells` | [bartblaze/Yara-rules](https://github.com/bartblaze/Yara-rules) | 1: a webshell inside an image file | MIT |
+
+Each finding names its rule's author and licence. These rules use YARA
+features yargo lacks (the `math`, `hash` and `elf` modules, `uint32`, `at`,
+`for` loops, hex jumps), so they run with `engine: yr`: the
+[YARA-X](https://github.com/VirusTotal/yara-x) command-line tool,
+BSD-3-Clause, which warden does not ship. Without it these packs are loaded
+but not run: `warden scan` prints a warning for each, and the `scan` health
+line lists them.
+
+To run them, install `yr` from a YARA-X release, check it, and pin its
+sha256:
+
+```bash
+# Example: YARA-X v1.23.0 for arm64 (use x86_64-unknown-linux-gnu on amd64).
+curl -fLO https://github.com/VirusTotal/yara-x/releases/download/v1.23.0/yara-x-v1.23.0-aarch64-unknown-linux-gnu.tar.gz
+sha256sum yara-x-v1.23.0-*.tar.gz   # compare with the digest on the release page
+tar -xzf yara-x-v1.23.0-*.tar.gz yr
+sudo install -D -m 0755 -o root -g root yr /usr/local/lib/warden/yr
+sha256sum /usr/local/lib/warden/yr  # the value for scan.yr.sha256
+```
+
+```yaml
+scan:
+  roots: [/var/www, /tmp, /var/tmp, /dev/shm]
+  yr:
+    path: /usr/local/lib/warden/yr
+    sha256: 66402b61f6a26d676b6b46bd86c2775b23f9ac47d0f1e64118575cdfd6c2c01a   # v1.23.0, linux arm64
+```
+
+yr compiles rule conditions to machine code, so the scan unit needs
+executable memory:
+
+```bash
+sudo systemctl edit warden-scan.service    # [Service] MemoryDenyWriteExecute=no
+```
+
+Without that drop-in, yr fails ("unable to make memory executable") and
+the `scan` health item warns. The unit keeps its other limits: no network,
+its own user, CPU and IO quotas.
+
+Each run, the job reads `scan.yr.path`, checks its sha256, and runs the copy
+of the bytes it checked from `/var/lib/warden-scan/yr/`. A different sha256
+means yr is not run at all: the yr packs are listed as not run and the
+health item warns. The job compiles the yr packs with `yr compile` and
+keeps the result next to the copy until yr or the packs change. It scans
+in batches of 500 files with `yr scan --scan-list`; a batch also ends with
+`scan.budget` (plus a minute). After yr
+reads a file, the job checks that it is still the file it read and hashed;
+if not, yr's hits for it are dropped and it is read again next run.
+
+`warden rules check --yr /usr/local/lib/warden/yr FILE` compiles a pack's
+yr rules the same way. Your own packs can use `engine: yr` too (see
+[rules.md](rules.md#yara-rules)). Larger rule sets (YARA Forge, Elastic)
+are not vendored; they are planned as signed feeds fetched at runtime (R10).
 
 YARA rules can also come from drafts: the chat agent or the Rules page
 drafts one rule. The nightly scan runs pending drafts over `scan.roots` as a

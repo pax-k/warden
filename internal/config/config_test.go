@@ -157,6 +157,10 @@ func TestStoreRetention(t *testing.T) {
 		{"scan: {roots: [/var/www], clean_roots: [/srv/clean/wordpress]}\n", 0, 0, ""},
 		{"scan: {roots: [/var/www], clean_roots: [/var/www/clean]}\n", 0, 0, "overlaps scan.roots"},
 		{"scan: {roots: [/var/www/site], clean_roots: [/var/www]}\n", 0, 0, "overlaps scan.roots"},
+		{"scan: {yr: {path: /usr/local/lib/warden/yr, sha256: 66402b61f6a26d676b6b46bd86c2775b23f9ac47d0f1e64118575cdfd6c2c01a}}\n", 0, 0, ""},
+		{"scan: {yr: {path: /usr/local/lib/warden/yr}}\n", 0, 0, "set both path and sha256"},
+		{"scan: {yr: {path: yr, sha256: 66402b61f6a26d676b6b46bd86c2775b23f9ac47d0f1e64118575cdfd6c2c01a}}\n", 0, 0, "absolute, clean path"},
+		{"scan: {yr: {path: /usr/bin/yr, sha256: abc}}\n", 0, 0, "64 hex digits"},
 		{"scan: {clean_roots: [srv/clean]}\n", 0, 0, "scan.clean_roots[0]"},
 		{"scan: {max_file_size: 1000000000}\n", 0, 0, "scan.max_file_size"},
 	} {

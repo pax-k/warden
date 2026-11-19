@@ -13,8 +13,10 @@
 # FAKE, ANTHROPIC_API_KEY and TYPESAFE_API_KEY must be set; they go into host
 # 1's warden.env over stdin and are never printed.
 #
-# I7c (the yr engine and curated third-party rules) is not part of this
-# demo: step 2 uses warden's own yara-webshells pack with yargo (I7a).
+# WARDEN_DEMO_YR=PATH stages a YARA-X yr binary (for host 1's architecture,
+# from a release you checked) on host 1, pinned by its sha256: step 2 then
+# also needs a curated signature-base rule (engine yr, I7c) to flag the
+# webshell. Without it, step 2 uses warden's own pack with yargo (I7a).
 # Prints PASS, FAIL or NOTE per step and a table at the end; exits 1 on a FAIL.
 #
 # Setup resets both hosts' warden state (store, scan and hub state), so a
@@ -29,6 +31,7 @@ cd "$(dirname "$0")/../../.."
 VM1="${WARDEN_DEMO_VM1:-warden-mvp1}"
 VM2="${WARDEN_DEMO_VM2:-warden-mvp2}"
 FAKE="${FAKE:-0}"
+YR="${WARDEN_DEMO_YR:-}"
 MODE=live; [ "$FAKE" = 1 ] && MODE=fake
 STAGE=/opt/warden-mvp
 RESULTS=()
@@ -93,6 +96,10 @@ setup() {
       testdata/auth.log testdata/auth-repeat.log testdata/access.log |
       limactl shell --workdir / "$vm" sudo sh -c "rm -rf $STAGE && mkdir -p $STAGE && tar --no-same-owner --warning=no-unknown-keyword -xzf - -C $STAGE"
   done
+  if [ -n "$YR" ]; then
+    [ -f "$YR" ] || { echo "WARDEN_DEMO_YR=$YR: no such file" >&2; exit 2; }
+    limactl copy "$YR" "$VM1:/tmp/demo-yr" && h1 'install -D -m 0755 -o root -g root /tmp/demo-yr /usr/local/lib/warden/yr && rm -f /tmp/demo-yr' || exit 1
+  fi
   local g1="$STAGE/deploy/demo/mvp/guest-host1.sh" g2="$STAGE/deploy/demo/mvp/guest-host2.sh"
   H1=$(h1 hostname) H2=$(h2 hostname)
   h2 "bash $g2 hub && bash $g2 key $H1 /root/key-h1 && bash $g2 key $H2 /root/key-h2 && bash $g2 daemon /root/key-h2" || exit 1
@@ -138,11 +145,21 @@ step2() {
   # The file.yara event and the upload join come in once the daemon has the scan's hits;
   # the request for the flagged file comes after that.
   until_ok 30 "api1 '/v1/events?kind=file.yara' | jq -e '.events[] | select(.fields.file == \"/var/www/html/uploads/demo-shell.php\" and (.fields.rule | test(\"php-exec-request-input\")))'" && f=1
+  local yr=0 curated=""
+  if h1 'test -x /usr/local/lib/warden/yr' 2>/dev/null; then
+    yr=1
+    until_ok 30 "api1 '/v1/events?kind=file.yara' | jq -e '.events[] | select(.fields.file == \"/var/www/html/uploads/demo-shell.php\" and (.fields.rule | startswith(\"sigbase-webshells-\")))'" &&
+      curated=$(api1 '/v1/events?kind=file.yara' | jq -r '[.events[] | select(.fields.file == "/var/www/html/uploads/demo-shell.php" and (.fields.rule | startswith("sigbase-webshells-")))][0] | "\(.fields.rule) by \(.fields.author)"')
+  fi
   until_ok 30 '[[ "$(rules_of "src_ip:$A")" == *upload-then-flagged* ]]' && up=1
   web "$A" "'http://127.0.0.1/uploads/demo-shell.php'" >/dev/null
   until_ok 30 '[[ "$(rules_of "src_ip:$A")" == *file-request-flagged* ]]' && req=1
-  if [ $f = 1 ] && [ $up = 1 ] && [ $req = 1 ]; then
-    pass 2 "file.yara php_exec_request_input on demo-shell.php; src_ip:$A gained upload-then-flagged and file-request-flagged (yargo, warden's own pack; I7c's yr not used)"
+  if [ $f = 1 ] && [ $up = 1 ] && [ $req = 1 ] && [ $yr = 1 ] && [ -n "$curated" ]; then
+    pass 2 "file.yara php_exec_request_input (yargo) and $curated (yr, curated) on demo-shell.php; src_ip:$A gained upload-then-flagged and file-request-flagged"
+  elif [ $yr = 1 ]; then
+    fail 2 "yr is staged but no curated signature-base hit on demo-shell.php (file.yara: $f, upload: $up, request: $req)"
+  elif [ $f = 1 ] && [ $up = 1 ] && [ $req = 1 ]; then
+    pass 2 "file.yara php_exec_request_input on demo-shell.php; src_ip:$A gained upload-then-flagged and file-request-flagged (yargo, warden's own pack; set WARDEN_DEMO_YR for the yr engine)"
   else
     fail 2 "file.yara event: $f, upload-then-flagged: $up, file-request-flagged: $req; src_ip:$A rules: $(rules_of "src_ip:$A")"
   fi

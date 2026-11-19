@@ -393,6 +393,19 @@ How I7a landed (for I7b, I7c and I8):
   previous run, which that rule did not match. The daemon keeps one backtest
   per YARA pack version, from the first full scan that has a clean copy or a
   previous run to compare with, and puts it on the pack's info.
+- **As built, I7c (2026-11-19):** `engine: yr` on a yara section; the daemon
+  reads yr rules' names and meta with a small lexer (`internal/scan/yrmeta.go`)
+  and never runs yr. `scan.yr` (`path`, `sha256`, off by default) pins the
+  binary; the job runs the copy it hashed, compiles the yr packs (one
+  namespace each, kept until yr or the packs change) and scans in batches of 500 with `--scan-list` (one
+  exec per file cost ~160 ms under `CPUQuota=25%`), then drops yr's hits for
+  any file that changed after the job read it. yr needs a
+  `MemoryDenyWriteExecute=no` drop-in (operator's choice; the unit default
+  keeps it on). Packs that did not run are in `Report.NotRun`. Vendored by
+  `make yara-packs` (pins and archive sha256s in the Makefile): signature-base
+  @78d979ee (DRL 1.1, 68 rules; Kinsing and NK miner rules left out, their
+  licence not stated on the rule), ReversingLabs @e0a0be54 (MIT, 22 Linux
+  rules), bartblaze @5cc871d8 (MIT, 1 rule). Tested with YARA-X v1.23.0.
 - **No automatic quarantine or delete.** A hit is a finding and an event. The
   only automatic action stays `block_ip`, via I8.
 

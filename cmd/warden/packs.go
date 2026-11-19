@@ -2,13 +2,16 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 
 	"github.com/spf13/cobra"
 
 	"github.com/pax-k/warden/internal/packs"
 	"github.com/pax-k/warden/internal/packs/gen/nuclei"
 	"github.com/pax-k/warden/internal/packs/gen/sigma"
+	yaragen "github.com/pax-k/warden/internal/packs/gen/yara"
 )
 
 func packsCmd() *cobra.Command {
@@ -49,8 +52,45 @@ read, never run.
 	_ = gen.MarkFlagRequired("templates")
 	_ = gen.MarkFlagRequired("release")
 
+	var ydir, yref, ysrc, yout string
+	ygen := &cobra.Command{
+		Use:   "yara",
+		Short: "Vendor a curated third-party YARA rule set as a pack with engine yr (offline)",
+		Long: `Reads one curated rule set (signature-base, reversinglabs or bartblaze),
+unpacked at a pinned commit, keeps the rules warden lists for it whose meta
+licence is the set's (MIT or DRL 1.1), and writes a pack in monitor with
+engine: yr. make yara-packs downloads the pinned archives, checks their
+sha256 and runs this for each set. Rules are read, never run.`,
+		Example: `  warden packs gen yara --source bartblaze --dir Yara-rules-5cc871d8 --ref 5cc871d82361de8a80d387ec8bbd01fe4258b4a9 --out packs/yara-bartblaze.yaml`,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			b, st, err := yaragen.Generate(ysrc, ydir, yref)
+			if err != nil {
+				return err
+			}
+			if _, err := packs.Parse(b, yout, false); err != nil {
+				return fmt.Errorf("generated pack does not validate (a bug): %w", err)
+			}
+			if err := os.WriteFile(yout, b, 0o644); err != nil {
+				return err
+			}
+			w := cmd.OutOrStdout()
+			for _, r := range slices.Sorted(maps.Keys(st.Dropped)) {
+				fmt.Fprintf(w, "dropped  %s: %s\n", r, st.Dropped[r])
+			}
+			fmt.Fprintf(w, "kept %d rules, dropped %d; wrote %s\n", len(st.Kept), len(st.Dropped), yout)
+			return nil
+		},
+	}
+	ygen.Flags().StringVar(&ysrc, "source", "", "signature-base, reversinglabs or bartblaze (required)")
+	ygen.Flags().StringVar(&ydir, "dir", "", "the set, unpacked at --ref (required)")
+	ygen.Flags().StringVar(&yref, "ref", "", "the commit it was unpacked from (required)")
+	ygen.Flags().StringVar(&yout, "out", "", "pack file to write (required)")
+	for _, f := range []string{"source", "dir", "ref", "out"} {
+		_ = ygen.MarkFlagRequired(f)
+	}
+
 	g := &cobra.Command{Use: "gen", Short: "Generate rule packs from other sources"}
-	g.AddCommand(gen)
+	g.AddCommand(gen, ygen)
 	c := &cobra.Command{Use: "packs", Short: "Rule pack tools"}
 	c.AddCommand(g)
 	return c

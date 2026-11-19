@@ -85,6 +85,9 @@ func (e *Engine) backtestYara(ctx context.Context, rep scan.Report, now time.Tim
 		if old, ok := s.backtests[in.ID]; ok && old.Hash == in.Hash {
 			continue // this version has its backtest
 		}
+		if _, skipped := rep.NotRun[in.ID]; skipped {
+			continue // not matched this run (a yr pack without yr): no backtest yet
+		}
 		bt := BacktestSummary{Kind: "yara", At: now, Since: rep.Started, Until: rep.Finished, Hash: in.Hash,
 			CleanRoots: cleanRoots, CleanFiles: cleanFiles, Events: rep.Files}
 		if t := per[in.ID]; t != nil {

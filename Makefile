@@ -5,10 +5,17 @@ export CGO_ENABLED=0
 
 NUCLEI_TEMPLATES ?= v10.5.1
 
+# Curated YARA sets vendored by `make yara-packs` (I7c): source, GitHub
+# repo, pinned commit, sha256 of GitHub's archive of that commit, pack file.
+YARA_SETS := \
+	signature-base,Neo23x0/signature-base,78d979eef87786a613659ee82e55abdd45572a78,220deb5fa03b7b44698062817b85c98cb021a89004080ef4e3db14611f9e1f73,yara-signature-base \
+	reversinglabs,reversinglabs/reversinglabs-yara-rules,e0a0be54aa1e11ccfd6854e4f19e9476f328fd84,0fd2319ed56875772fe843e542520ca4c84e91c72857ed1ac3274a8685ebb4a3,yara-reversinglabs-linux \
+	bartblaze,bartblaze/Yara-rules,5cc871d82361de8a80d387ec8bbd01fe4258b4a9,3909a4851941b04580bd45df823eb0b5912cd430467603cc5f33284e2655c758,yara-bartblaze
+
 # Release architectures, from release-facts.env (the one list).
 ARCHES   := $(shell . ./release-facts.env && echo $$WARDEN_ARCHES)
 
-.PHONY: demo-v0.3 demo-mvp cve-pack build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke vm-lab vm-lab-matrix vm-lab-upgrade vm-lab-kit vm-lab-destroy replay clean corpus
+.PHONY: demo-v0.3 demo-mvp cve-pack yara-packs build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke vm-lab vm-lab-matrix vm-lab-upgrade vm-lab-kit vm-lab-destroy replay clean corpus
 
 build:
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/warden
@@ -128,6 +135,21 @@ corpus:
 
 # Regenerate packs/nuclei-cves.yaml from the pinned nuclei-templates release
 # (downloads it; the benign corpus drops paths real sites serve).
+# The vendored third-party YARA packs (packs/yara-*.yaml but yara-webshells).
+# Each archive is checked against its pinned sha256 before it is unpacked;
+# the rules are read, never run.
+yara-packs: build
+	@set -e; for s in $(YARA_SETS); do \
+		set -- $$(echo "$$s" | tr , ' '); name=$$1 repo=$$2 ref=$$3 sum=$$4 out=$$5; \
+		dir="tmp/yara/$$name"; rm -rf "$$dir"; mkdir -p "$$dir"; \
+		curl -fsSL -o "$$dir.tar.gz" "https://codeload.github.com/$$repo/tar.gz/$$ref"; \
+		got=$$( (command -v sha256sum >/dev/null && sha256sum "$$dir.tar.gz" || shasum -a 256 "$$dir.tar.gz") | cut -d' ' -f1); \
+		[ "$$got" = "$$sum" ] || { echo "$$name: archive sha256 $$got, pinned $$sum" >&2; exit 1; }; \
+		tar -xzf "$$dir.tar.gz" -C "$$dir" --strip-components 1; \
+		./$(BIN) packs gen yara --source "$$name" --dir "$$dir" --ref "$$ref" --out "packs/$$out.yaml"; \
+	done
+	rm -rf tmp/yara
+
 cve-pack: build
 	rm -rf tmp/nuclei-templates && mkdir -p tmp/nuclei-templates
 	curl -fsSL "https://github.com/projectdiscovery/nuclei-templates/archive/refs/tags/$(NUCLEI_TEMPLATES).tar.gz" | \

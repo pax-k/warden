@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -63,6 +64,9 @@ type scanQueue struct {
 	queued map[string]bool
 	oldest time.Time
 }
+
+// At most this many packs a report may say it did not run (I7c).
+const maxNotRun = 100
 
 const (
 	maxScanQueue  = 1000
@@ -145,10 +149,11 @@ func (e *Engine) setupScan(ctx context.Context) {
 	if v, ok, err := e.store.GetState(ctx, scanBacktestKey); err == nil && ok {
 		_ = json.Unmarshal([]byte(v), &e.scan.backtests)
 	}
-	e.RegisterHealth("scan", func() HealthItem { return e.scan.health(e.clock.Now()) })
+	yr := e.cfg.Scan.YR.Path != ""
+	e.RegisterHealth("scan", func() HealthItem { return e.scan.health(e.clock.Now(), yr) })
 }
 
-func (s *scanState) health(now time.Time) HealthItem {
+func (s *scanState) health(now time.Time, yr bool) HealthItem {
 	if n, oldest := s.queue.waiting(); n > 0 && now.Sub(oldest) > scanQueueWait {
 		at := oldest
 		return HealthItem{Status: HealthWarn, Since: &at, Reason: fmt.Sprintf("%d written files wait to be scanned since %s: is warden-scan-queue.timer enabled? (systemctl enable --now warden-scan-queue.timer)", n, at.Format(time.RFC3339))}
@@ -168,6 +173,14 @@ func (s *scanState) health(now time.Time) HealthItem {
 	}
 	r := last.Report
 	msg := fmt.Sprintf("%d files (%d read, %d unchanged), %d findings, at %s", r.Files, r.Scanned, r.Cached, len(last.Findings), last.Time.Format(time.RFC3339))
+	if len(r.NotRun) > 0 {
+		ids := slices.Sorted(maps.Keys(r.NotRun))
+		if yr {
+			return HealthItem{Status: HealthWarn, Reason: fmt.Sprintf("%d YARA packs did not run with yr (%s: %s); check scan.yr and journalctl -u warden-scan. %s",
+				len(ids), ids[0], r.NotRun[ids[0]], msg)}
+		}
+		msg += fmt.Sprintf("; %d packs need the yr engine (scan.yr): %s", len(ids), strings.Join(ids, ", "))
+	}
 	switch {
 	case r.Partial:
 		return HealthItem{Status: HealthWarn, Reason: "the last scan ran out of scan.budget before it finished; the next run continues from the cache. " + msg}
@@ -188,13 +201,33 @@ func (e *Engine) SubmitScan(ctx context.Context, rep scan.Report) (ScanResult, e
 		e.Metrics.Inc("warden_scan_submit_errors_total")
 		return res, fmt.Errorf("%w: scan.roots is empty in the daemon's config", ErrInvalid)
 	}
-	if len(rep.Hits) > scan.MaxHits || len(rep.Roots) > 100 || len(rep.Paths) > scan.MaxHits ||
+	if len(rep.Hits) > scan.MaxHits || len(rep.Roots) > 100 || len(rep.Paths) > scan.MaxHits || len(rep.NotRun) > maxNotRun ||
 		slices.ContainsFunc(rep.Paths, func(p string) bool { return !scan.UnderRoot(p, e.cfg.Scan.Roots) }) {
 		e.Metrics.Inc("warden_scan_submit_errors_total")
 		return res, fmt.Errorf("%w: at most %d hits and paths, all under scan.roots", ErrInvalid, scan.MaxHits)
 	}
 	now := e.clock.Now()
 	roots := e.cfg.Scan.Roots
+	// The job's reasons are its own text, and health reasons reach the
+	// agent's model as warden's: keep only the ids of yr packs the daemon
+	// loaded, with a reason of its own. The job prints its reason in
+	// journalctl -u warden-scan.
+	notRun := map[string]string{}
+	for id := range rep.NotRun {
+		if !scan.IsYRPack(id) {
+			continue
+		}
+		if e.cfg.Scan.YR.Path == "" {
+			notRun[id] = "scan.yr is not set"
+			continue
+		}
+		notRun[id] = "yr was refused or failed (journalctl -u warden-scan)"
+		e.Metrics.Inc("warden_scan_packs_not_run_total")
+	}
+	rep.NotRun = notRun
+	if len(notRun) == 0 {
+		rep.NotRun = nil
+	}
 	var fs []model.Finding
 	var evs []model.Event
 	for _, h := range rep.Hits {
@@ -274,7 +307,7 @@ func scanFinding(r scan.Rule, h scan.Hit, sev model.Severity) model.Finding {
 	detail := fmt.Sprintf("Rule %s (pack %s), by %s, licence %s. File sha256 %s, %d bytes, modified %s.",
 		r.ID, r.Pack, r.Author, r.License, h.SHA256, h.Size, h.MTime.UTC().Format(time.RFC3339))
 	if r.Description != "" {
-		detail = r.Description + ". " + detail
+		detail = strings.TrimRight(r.Description, ". ") + ". " + detail
 	}
 	if sev == model.SevInfo && r.Severity != model.SevInfo {
 		detail += fmt.Sprintf(" The pack is in monitor: this is %s once it is promoted.", r.Severity)

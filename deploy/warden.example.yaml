@@ -420,3 +420,7 @@ scan:
   # cache: /var/lib/warden-scan/cache.json
   # clean_roots: []            # known-clean copies outside roots (a pristine CMS release): a new
   #                            # YARA pack's backtest counts its hits there as false positives
+  # yr:                        # the YARA-X binary for packs with engine: yr (the curated
+  #   path: /usr/local/lib/warden/yr          # third-party packs, I7c). Off while empty; it runs only
+  #   sha256: <sha256 of the yr binary>       # when its sha256 matches, and needs a unit drop-in
+  #                                           # (docs/install.md "The yr engine")
