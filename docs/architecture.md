@@ -257,6 +257,12 @@ browser ──HTTP (loopback, session cookie)──▶ internal/web ──▶ co
   happened live) and reports what policy would decide for each proposal. An
   approved draft is attached to the running pipeline and written to
   `data_dir/rules.d/`.
+- **Planned: hardening fixes.** The [harden plan](harden-plan.md) (F1, F2)
+  gives sshd and sysctl findings a typed fix. `warden harden plan` shows the
+  diff; only `sudo warden harden apply`, run by the operator, writes, with a
+  backup, `sshd -t`, a read back and a self-rollback window. The daemon,
+  the enforcer and jobs never write those files
+  ([ADR 0012](adr/0012-operator-applied-hardening.md)).
 - **Planned: proactive agent and scorer.** The [agent plan](agent-plan.md)
   ([ADR 0010](adr/0010-proactive-agent.md), accepted 2026-11-19) moves the analyst and
   chat onto one `internal/agent` with code-triggered jobs that fill an

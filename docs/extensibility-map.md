@@ -213,6 +213,11 @@ These limits are the safety model; making them configurable would weaken it.
   most 1M receipts per reconcile ([rpc.go:40-48](../internal/enforcer/rpc.go)).
   Keep these closed even if actuators become more pluggable.
 - Integration scopes, which include no approve or unban scope.
+- What `warden harden apply` may write: two target files
+  (`/etc/ssh/sshd_config.d/10-warden.conf`, `/etc/sysctl.d/99-warden.conf`)
+  and the fixable settings listed in the sshd and sysctl auditors. Only the
+  operator's own command writes them ([ADR 0012](adr/0012-operator-applied-hardening.md),
+  [harden plan](harden-plan.md) F1, F2).
 - The analyst output sanitizer and its cap of 3 proposals; `pkg/llmsafe`;
   the safety paragraphs in the system prompts; at most 3 chat writes per
   message; propose TTL bounds of 1-168h; the read-only Toolbox.
