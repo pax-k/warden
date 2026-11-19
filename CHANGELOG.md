@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+- **Container logs (R7).** `source.journald` with `containers:` reads
+  what containers log through Docker's `journald` driver and picks a parser
+  per container by name or image glob. Only lines journald says the Docker
+  daemon wrote as root count. Events carry `container` and `image`,
+  incidents list their containers, and the dashboard and API filter on
+  them. `warden.service` now makes `/var/lib/docker`, the Docker socket
+  and containerd inaccessible to the daemon.
+
 ## v0.4.0 — 2026-11-19
 
 "Production on RareCloud": warden is ready to protect Debian 12 and Ubuntu

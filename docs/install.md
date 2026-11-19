@@ -250,6 +250,47 @@ program, and `service-crash-loop` alerts when a program crashes 5 times in
 of their own, without `units` or `identifiers`. `warden doctor` notes (info)
 when `parser.fault` has no source feeding it.
 
+### Container logs
+
+warden reads what containers log through Docker's `journald` log driver.
+It never reads `/var/lib/docker/containers` or the Docker socket: the
+socket is as good as root, and `warden.service` makes both, and
+containerd's, inaccessible to the daemon. Set the driver in
+`/etc/docker/daemon.json` (it applies to containers created after a
+`systemctl restart docker`):
+
+```json
+{ "log-driver": "journald" }
+```
+
+Then pick a parser for each container, by name or image glob. The first
+rule that matches wins:
+
+```yaml
+sources:
+  - name: containers
+    module: source.journald
+    config:
+      containers:
+        - { name: "shop-*", tag: nginx }   # CONTAINER_NAME
+        - { image: "caddy*", tag: caddy }  # IMAGE_NAME
+parsers:
+  - module: parser.nginx
+```
+
+- Only lines that journald says the Docker daemon wrote as root count.
+  Another process can put `CONTAINER_NAME` on its own lines; those are
+  skipped and counted (`reason="container_untrusted"`).
+- A container no rule covers is skipped and counted
+  (`reason="container_unmatched"`). Add `{ name: "*", tag: ... }` last to
+  catch the rest.
+- Events get `container` and `image` fields, which rules can match.
+  Incidents list the containers their signals came from. The dashboard's
+  Events and Incidents pages filter on the container, as do
+  `/v1/events?container=` and `/v1/incidents?container=`.
+- A source with `containers` reads nothing else. Keep `units`,
+  `identifiers`, `matches` and `kernel` in other sources.
+
 ## What leaves the host
 
 Every module declares what it sends off the host ([ADR 0011](adr/0011-outbound-data.md)):

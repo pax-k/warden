@@ -55,6 +55,7 @@ for unit in enforcer daemon; do
 done
 check   "daemon: /var/lib/warden is writable"   ns "$DPID" sh -c 'touch /var/lib/warden/.probe && rm /var/lib/warden/.probe'
 refuses "daemon: /home is read-only"            ns "$DPID" sh -c 'touch /home/.warden-lab-probe'
+refuses "daemon: no Docker socket or /var/lib/docker" ns "$DPID" sh -c 'ls /var/lib/docker/containers || test -r /run/docker.sock'
 check   "enforcer: /home is empty (ProtectHome)" ns "$EPID" sh -c '[ -z "$(ls -A /home)" ]'
 rm -f "$probe" /usr/local/.warden-lab-probe /etc/.warden-lab-probe /home/.warden-lab-probe
 

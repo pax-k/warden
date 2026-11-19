@@ -88,3 +88,49 @@ func TestContainersConfig(t *testing.T) {
 		}
 	}
 }
+
+// The daemon never reads container logs from the runtime (R7): its unit
+// makes the Docker and containerd paths inaccessible, and no daemon code
+// names them.
+func TestDaemonNeverReadsDocker(t *testing.T) {
+	unit, err := os.ReadFile("../../../deploy/systemd/warden.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inaccessible string
+	for _, l := range strings.Split(string(unit), "\n") {
+		if v, ok := strings.CutPrefix(l, "InaccessiblePaths="); ok {
+			inaccessible = v
+		}
+	}
+	for _, p := range []string{"-/var/lib/docker", "-/run/docker.sock", "-/run/containerd"} {
+		if !strings.Contains(" "+inaccessible+" ", " "+p+" ") {
+			t.Errorf("warden.service InaccessiblePaths lacks %s: %q", p, inaccessible)
+		}
+	}
+	root := "../../.."
+	err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == "node_modules" || d.Name() == ".git" || d.Name() == ".claude" || d.Name() == "web" || d.Name() == "testdata") {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, p := range []string{"docker.sock", "/var/lib/docker", "containerd.sock"} {
+			if strings.Contains(string(b), p) {
+				t.Errorf("%s names %s", path, p)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
