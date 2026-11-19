@@ -6,6 +6,10 @@ Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
 ### Added
+- **False-positive review.** After you reject a rule's proposal or unban an
+  address a rule banned, the agent drafts a narrower rule with its
+  simulation under Suggestions in the Inbox. It never suggests an allowlist
+  or a never_touch entry; an answer that does is refused.
 - **Compromise follow-up.** A login right after repeated failures (a T1078
   rule) makes the agent watch the account, run the sshd audit and leave an
   urgent item with the steps to take, even if the model fails. Agent jobs
