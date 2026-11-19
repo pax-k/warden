@@ -417,6 +417,51 @@ RareCloud hosts.
 
 Goal: see every service and the host state, and fix what the audit finds.
 
+- Quality, proposed ([plan](quality-plan.md)): fixes from the 2026-11-19 code
+  audit, in four waves.
+  - **Wave 1**
+    - **Q1** (#261) `make test` passes on Linux with `-race`, and removing the
+      package disables every warden timer.
+    - **Q2** (#262) attacker-controlled log text never reaches a model outside
+      the untrusted fence, and llmsafe caps and cleans it.
+    - **Q3** (#263) only rule, feed and SOAR proposals can be automatic. Queued
+      bans are checked again when the enforcer comes back. Enforcer refusals
+      are counted.
+    - **Q4** (#264) failure-modes.md, the extensibility map and the "Keep
+      hardcoded" list match the code.
+  - **Wave 2**
+    - **Q5** (#265) every model call is charged, including failed and cut-off
+      ones. Budgets survive restarts. The analyst uses prompt caching.
+    - **Q6** (#266) bad tokens can't lock out the operator, `web.hosts` always
+      applies, and integration and hub keys are throttled.
+    - **Q7** (#267) encoded SQLi and Log4Shell payloads, payloads in the
+      User-Agent, and WordPress login brute force are detected (new rules in
+      monitor).
+    - **Q8** (#268) OpenSSH 10 `sshd-auth`, pre-auth disconnects, new keys,
+      per-user and low-and-slow SSH attacks (new rules in monitor).
+    - **Q9** (#269) auditors say what they can't see. Alerts no longer repeat
+      when a count changes. Update checks work beyond Debian.
+    - **Q10** (#270) the dashboard shows API errors and cut-off lists instead
+      of empty states.
+  - **Wave 3**
+    - **Q11** (#271) IPv6 attackers rotating through a /64 are counted and can
+      be banned as one prefix (waits on
+      [ADR 0014](adr/0014-ipv6-prefix-bans.md)).
+    - **Q12** (#272) adding an address to never-touch lifts its ban at once.
+      `warden init` proposes the host's own subnets.
+    - **Q13** (#273) an operator unban no longer lengthens the next ban,
+      overlapping rules don't escalate one behaviour, and each rule shows its
+      approve, reject and unban record.
+    - **Q14** (#274) migrations, config ranges, schedules across restarts,
+      notifiers that can't block each other, and strict module config checks.
+    - **Q15** (#275) harden can't lock out key-based or LDAP logins, and
+      rollback is safe after a crashed apply.
+  - **Wave 4**
+    - **Q16** (#276) a slow disk no longer stalls the pipeline: SQLite writes
+      leave the hot-path lock.
+    - **Q17** (#277) the analyst gets host facts and scores up front. Local
+      model servers that return content in parts work. Plus the remaining
+      data fixes.
 - Host coverage, proposed ([plan](host-coverage-plan.md)): **H1** (#148) a
   service catalogue as data and an unprivileged inventory (units, packages,
   journal streams, `/var/log`, listeners); **H3** (#150) unparsed lines
