@@ -19,6 +19,7 @@ import (
 
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/core"
+	"github.com/pax-k/warden/internal/ledger"
 	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
@@ -145,33 +146,29 @@ func NewWith(e *core.Engine, p module.Chat, name string, cfg config.Chat, log *s
 	s := &Service{e: e, p: p, name: name, cfg: cfg, log: log, busy: map[string]context.CancelFunc{}, index: map[string]*tool{}}
 	s.tools = append(readTools(), proposeTools()...)
 	s.tools = append(s.tools, extraTools()...)
-	for i := range s.tools {
-		s.index[s.tools[i].Name] = &s.tools[i]
-	}
+	s.reindex()
 	return s
 }
 
+// chatTools lists the tools offered on this call: every registered tool
+// that is available now. The model is not offered tools that could only fail.
 func (s *Service) chatTools() []module.ChatTool {
 	out := make([]module.ChatTool, 0, len(s.tools))
-	for _, t := range s.tools {
-		if !s.wired(t.Name) {
-			continue
+	for i := range s.tools {
+		if s.tools[i].isAvailable(s) {
+			out = append(out, s.tools[i].ChatTool)
 		}
-		out = append(out, t.ChatTool)
 	}
 	return out
 }
 
-// wired reports whether a tool's backing service is set on this daemon. The
-// model is not offered tools that could only fail.
-func (s *Service) wired(name string) bool {
-	switch name {
-	case "draft_rule":
-		return s.drafts != nil
-	case "create_watch":
-		return s.watches != nil
+// Tools lists the names of the tools offered now.
+func (s *Service) Tools() []string {
+	var out []string
+	for _, t := range s.chatTools() {
+		out = append(out, t.Name)
 	}
-	return true
+	return out
 }
 
 // Budget reports tokens used today and the daily limit.
@@ -278,6 +275,10 @@ func (s *Service) Send(ctx context.Context, convID, text string, page *PageConte
 	} else if limit > 0 && used >= limit {
 		return ErrBudget
 	}
+	if err := s.e.Ledger().Allow(); err != nil {
+		s.e.Metrics.Inc(`warden_llm_budget_exhausted_total{consumer="chat"}`)
+		return fmt.Errorf("%w: %v", core.ErrUnavailable, err)
+	}
 	rows, err := st.ChatMessages(ctx, convID)
 	if err != nil {
 		return err
@@ -313,6 +314,7 @@ func (s *Service) Send(ctx context.Context, convID, text string, page *PageConte
 		}
 		s.e.Metrics.Inc(`warden_chat_calls_total{ok="true"}`)
 		s.e.Metrics.Add("warden_chat_tokens_total", uint64(resp.TokensIn+resp.TokensOut))
+		s.e.ChargeLLM(ledger.Chat, resp.TokensIn+resp.TokensOut)
 
 		av, _ := json.Marshal(assistantView{Text: resp.Text, Calls: resp.Calls, Stop: resp.Stop, Provider: s.name})
 		if _, err := st.AppendChat(wctx, convID, store.ChatRow{Role: module.ChatAssistant, Raw: resp.Raw, View: av, Created: time.Now().UTC(),
@@ -373,6 +375,9 @@ func (s *Service) runTool(ctx context.Context, c module.ChatToolCall, writes *in
 	t, ok := s.index[c.Name]
 	if !ok {
 		return toolResult{}, fmt.Errorf("unknown tool %q", c.Name)
+	}
+	if !t.isAvailable(s) {
+		return toolResult{}, fmt.Errorf("tool %q is not available on this daemon", c.Name)
 	}
 	if t.write && *writes >= maxWritesPerPrompt {
 		return toolResult{}, fmt.Errorf("limit of %d proposals per request reached; ask the operator before proposing more", maxWritesPerPrompt)

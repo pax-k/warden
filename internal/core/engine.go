@@ -16,6 +16,7 @@ import (
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/correlate"
 	"github.com/pax-k/warden/internal/enforcer"
+	"github.com/pax-k/warden/internal/ledger"
 	"github.com/pax-k/warden/internal/metrics"
 	"github.com/pax-k/warden/internal/policy"
 	"github.com/pax-k/warden/internal/report"
@@ -87,6 +88,9 @@ type Engine struct {
 	analyst  *analystRunner
 	// analystIdle says why an enabled analyst is not running ("no API key").
 	analystIdle string
+	// investigate, when set, receives new and escalated incidents instead
+	// of the analyst (the agent's Investigate job). It must not block.
+	investigate func(id, key string, sev model.Severity)
 	bus         *Bus
 	// extra holds detectors added at runtime (approved rule drafts). It is
 	// replaced wholesale, never mutated, so the hot path reads it lock-free.
@@ -96,6 +100,9 @@ type Engine struct {
 	packs     atomic.Pointer[[]namedDetector]
 	ruleModes atomic.Pointer[map[string]string]
 	packInfo  atomic.Pointer[[]PackInfo]
+	// configMonitor holds the rule ids of configured detectors that run in
+	// monitor mode (RuleInfo.Mode, e.g. detector.baseline); set once in New.
+	configMonitor map[string]bool
 	// draftModes: approved draft rule id -> monitor|enforce. Approved drafts
 	// start in monitor; only the operator promotes them.
 	draftModes sync.Map
@@ -114,6 +121,12 @@ type Engine struct {
 	// (detectorsHealth; guarded by healthMu).
 	shedSeen uint64
 	shedAt   time.Time
+	// stateErrSeen/stateErrAt: the same for detectors' state save and load errors.
+	stateErrSeen uint64
+	stateErrAt   time.Time
+
+	// ledger counts model tokens per consumer per day (G4).
+	ledger *ledger.Ledger
 	// stoppedSources: source name -> when its Run returned before shutdown.
 	stoppedSources sync.Map
 	inject         injector // integration findings into the raw queue
@@ -192,6 +205,15 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		e.clock = clock.Real{}
 	}
 	e.started = time.Now()
+	e.ledger = ledger.New(e.clock, cfg.LLM.DailyTokens)
+	if e.store != nil {
+		// The ledger is in memory; chat tokens are also in the store, so a
+		// restart does not hand chat a fresh day.
+		day := e.clock.Now().UTC().Truncate(24 * time.Hour)
+		if n, err := e.store.ChatTokensSince(ctx, day); err == nil {
+			e.ledger.Charge(ledger.Chat, n)
+		}
+	}
 	deps := module.Deps{Log: log, Clock: e.clock, Host: cfg.Host, State: opt.Store, Count: e.Metrics.Add}
 
 	var errs []error
@@ -211,6 +233,12 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		errs = append(errs, err)
 	} else {
 		e.pipe = pipe
+		e.configMonitor = map[string]bool{}
+		for _, r := range pipe.Rules() {
+			if r.Mode == "monitor" {
+				e.configMonitor[r.ID] = true
+			}
+		}
 		if st := pipe.edgeStats(); st != nil {
 			e.RegisterHealth("cdn", func() HealthItem { return edgeHealth(st, len(cfg.TrustedProxies) > 0) })
 		}
@@ -282,6 +310,24 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		return float64(free)
 	})
 	return e, nil
+}
+
+// SetInvestigator hands new and escalated incidents to fn instead of the
+// analyst (the agent's Investigate job). Call it before Run; fn must not
+// block.
+func (e *Engine) SetInvestigator(fn func(id, key string, sev model.Severity)) { e.investigate = fn }
+
+// Ledger is the daily token ledger shared by every model consumer.
+func (e *Engine) Ledger() *ledger.Ledger { return e.ledger }
+
+// ChargeLLM charges tokens to consumer in the ledger and counts them in
+// warden_llm_tokens_total.
+func (e *Engine) ChargeLLM(consumer string, tokens int) {
+	if tokens <= 0 {
+		return
+	}
+	e.ledger.Charge(consumer, tokens)
+	e.Metrics.Add(`warden_llm_tokens_total{consumer="`+consumer+`"}`, uint64(tokens))
 }
 
 // Now is the engine's clock (simulated in replay).
@@ -531,7 +577,13 @@ func (e *Engine) onSignal(ctx context.Context, s model.Signal) {
 		// (sightings) see it.
 		e.rep.SendFiltered(report.Incident(e.cfg.Host, &snapshot, acts))
 	}
-	if e.analyst != nil && !quiet && (res.New || res.Escalated) && inc.Severity >= e.cfg.Analyst.MinSeverity {
+	switch {
+	case quiet || !(res.New || res.Escalated):
+	case e.investigate != nil:
+		// The agent's Investigate job took over from the analyst (A1a). It
+		// queues without blocking and applies its own severity floor.
+		e.investigate(snapshot.ID, snapshot.Key, inc.Severity)
+	case e.analyst != nil && inc.Severity >= e.cfg.Analyst.MinSeverity:
 		e.analyst.enqueue(snapshot.ID, snapshot.Key)
 	}
 }

@@ -277,6 +277,10 @@ type Assessment struct {
 	// Answers are the typed questions the model answered, each with a
 	// probability. Today the only question is the verdict.
 	Answers []Answer `json:"answers,omitempty"`
+	// TokensIn and TokensOut are what the assessment cost, summed over every
+	// model call it took. They are charged to the daily token ledger.
+	TokensIn  int `json:"tokens_in,omitempty"`
+	TokensOut int `json:"tokens_out,omitempty"`
 }
 
 // Answer is a model's answer to one typed question about an incident.

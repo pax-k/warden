@@ -41,6 +41,7 @@ Settings are environment variables, so the same command works unattended:
 | `WARDEN_WEBHOOK_URL` | alerts to Slack, Discord or a JSON webhook (kept in `/etc/warden/warden.env`) |
 | `WARDEN_WEBHOOK_FORMAT` | `slack`, `discord` or `json` (default: from the URL) |
 | `WARDEN_TARGET` | deployment target for `warden init --target` (default: `auto`) |
+| `WARDEN_ANTHROPIC_API_KEY` | the analyst's key, stored as `ANTHROPIC_API_KEY` in `/etc/warden/warden.env` (mode 0600) |
 | `WARDEN_ANALYST` | `off` writes the analyst off; the default `anthropic` writes it on, idle until `ANTHROPIC_API_KEY` is set |
 | `WARDEN_WEB=1` | enable the dashboard on 127.0.0.1:9478 and print its login token once |
 | `WARDEN_NO_START=1` | install without starting (for images and snapshots) |
@@ -76,6 +77,10 @@ sudo dnf install ./warden_0.3.0_linux_amd64.rpm
 | `/etc/warden/warden.yaml` | your config, written once by `warden init --write`; upgrades never touch it |
 | `/etc/warden/conf.d/*.yaml` | optional fragments merged before `warden.yaml` (see [profiles and conf.d](#profiles-confd-and-warden-config-explain)) |
 | `/etc/warden/rules.d/` | your own rule packs |
+| `/etc/warden/warden.env` | secrets (API key, webhook URL, dashboard token), mode 0600 |
+| `/etc/warden/init.env` | settings the first-boot kit saved for clones (`WARDEN_NEVER_TOUCH`, ...) |
+| `/var/lib/warden/host-id` | this host's generated id, made on the daemon's first start |
+| `/usr/lib/systemd/system/warden-firstboot.service` | enabled by `warden reset --for-image`: writes a config with `init --write` on a clone's first boot, then disables itself |
 | `/usr/share/doc/warden/warden.example.yaml` | every option, commented |
 
 Upgrade by installing the newer package the same way. The config, the store
@@ -113,6 +118,19 @@ It waits for the network, downloads `install.sh` (pin `WARDEN_VERSION` and
 `WARDEN_INSTALLER_SHA256` for a fleet; set `WARDEN_REPO` to install from a
 fork), logs to
 `/var/log/warden-install.log`, and does nothing if warden is already there.
+It saves the non-secret settings to `/etc/warden/init.env`.
+
+`WARDEN_ANTHROPIC_API_KEY` in the script (or in the environment of
+`install.sh`) stores the analyst's key in `/etc/warden/warden.env`. Any
+process on a cloud VM can read user-data from the metadata service, so
+read [the key](rarecloud-pilot.md#the-anthropic-key) first.
+
+To make an image that each clone sets up for itself, stop the services, run
+`warden reset --for-image` and `cloud-init clean --logs`, then snapshot. On
+the clone's first boot `warden-firstboot.service` runs `warden init --write`
+with the settings in `init.env`, and the daemon makes a new host id. The
+[RareCloud pilot runbook](rarecloud-pilot.md) has the details, the Terraform
+example and the rollback.
 
 ## `warden init` and `warden doctor`
 
@@ -221,6 +239,7 @@ enabled in your config.
 | `analyst.anthropic` | attacker | the Anthropic API (incident evidence and the events the model asks for) |
 | `analyst.openaicompat` | attacker | the configured base_url (incident evidence and the events the model asks for) |
 | `chat.anthropic` | host | the Anthropic API (what the operator asks, and the warden state the agent reads) |
+| `chat.openaicompat` | host | the configured base_url (what the operator asks, and the warden state the agent reads) |
 | `enricher.cdncheck` | own | raw.githubusercontent.com (the cdncheck ranges, from warden intel update) |
 | `enricher.cve` | own | cisa.gov, empiricalsecurity.com, and security-tracker.debian.org or security-metadata.canonical.com (from warden intel update) |
 | `enricher.geoip` | own | download.db-ip.com (from warden geoip update) |
@@ -264,7 +283,7 @@ sudo install -m 0644 packs/*.yaml /usr/share/warden/packs/   # shipped packs (nu
 sudo install -d -m 0755 /usr/share/warden/catalogue /usr/share/warden/catalogue/profiles
 sudo install -m 0644 catalogue/*.yaml /usr/share/warden/catalogue/   # targets and services for warden init
 sudo install -m 0644 catalogue/profiles/*.yaml /usr/share/warden/catalogue/profiles/   # config profiles
-sudo install -m 0644 deploy/systemd/*.service /etc/systemd/system/
+sudo install -m 0644 deploy/systemd/*.service /etc/systemd/system/   # includes warden-firstboot
 sudo warden init --write                     # or copy and edit deploy/warden.example.yaml
 ```
 
@@ -406,6 +425,65 @@ chat:
 The agent can read what warden has stored and put proposals in front of you
 (blocks, rule drafts, watches). It cannot act without your approval. Log
 excerpts it looks at are sent to the model provider.
+
+To keep everything on the host, run it on a local model with any server that
+speaks the OpenAI `/chat/completions` API with tool calls (Ollama, llama.cpp,
+vLLM):
+
+```yaml
+chat:
+  enabled: true
+  module: chat.openaicompat
+  config: { base_url: "http://127.0.0.1:11434/v1", model: "qwen3:14b" }
+```
+
+Small local models call tools less reliably than Claude; pick one trained
+for tool use. `analyst.openaicompat` takes the same `base_url` and `model`,
+plus `max_tokens`, `temperature` and `max_turns` (default 8, at most 32).
+An answer cut off at `max_tokens`, or refused, ends the assessment without a
+result.
+
+### The proactive agent
+
+With `agent.level: proactive` and a provider, warden runs jobs on its own
+and leaves what it finds in an inbox. In this release the job is
+**Investigate**: it takes new and escalated incidents over from the analyst,
+with the same evidence and checks, and leaves a case item for each one. Its
+block proposals wait for your approval, like the analyst's. It is off by
+default.
+
+```yaml
+agent:
+  level: proactive
+  module: chat.anthropic          # the same key as the analyst; or chat.openaicompat
+  daily_token_budget: 1000000     # optional: the agent's own daily cap
+```
+
+```bash
+warden ctl agent status             # level, pause, tokens today
+warden ctl agent inbox              # open items
+warden ctl agent show <item>        # the item and the run behind it: tools, tokens
+warden ctl agent dismiss <item> "not relevant"
+warden ctl agent run investigate <incident-id>
+warden ctl agent runs
+warden ctl agent pause              # stops every job (kept across restarts); chat keeps working
+warden ctl agent resume
+```
+
+`warden ctl health` shows `agent: off (not configured: …)` when the level is
+proactive but the provider has no key, and warns when its token budget is used
+up or runs fail. `analyst:` still works, and runs as before at the other
+levels.
+
+Analyst, chat and agent tokens are counted together per UTC day. Each keeps
+its own limit (`analyst.daily_budget` calls, `chat.daily_token_budget` and
+`agent.daily_token_budget` tokens);
+`llm.daily_tokens` adds one cap for all of them (0, the default, adds none):
+
+```yaml
+llm:
+  daily_tokens: 3000000
+```
 
 ## GeoIP and network owner
 

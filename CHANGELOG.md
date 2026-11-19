@@ -6,6 +6,48 @@ Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
 ### Added
+- **Proactive agent, first job** (ADR 0010). With `agent.level: proactive`,
+  the Investigate job takes new incidents over from the analyst, on the
+  chat tool loop with read-only tools, and leaves a case item in an inbox.
+  Every run is stored with its trigger, tools and tokens. Its proposals are
+  forced to `ask` like the analyst's. `warden ctl agent
+  status|inbox|show|dismiss|run|runs|pause|resume`. Off by default;
+  `agent.daily_token_budget` caps it.
+- **RareCloud pilot kit.** `warden reset --for-image` clears a host's
+  state, host id and config before it is snapshotted; on a clone's first
+  boot `warden-firstboot.service` (enabled by the reset) runs `warden init --write` with the kit's
+  saved settings (`/etc/warden/init.env`). The daemon makes a host id in
+  `/var/lib/warden/host-id`, and doctor prints it. The bootstrap script and
+  `cloud-init.yaml` take `WARDEN_ANTHROPIC_API_KEY`, `WARDEN_ANALYST` and a
+  `WARDEN_BASE_URL` mirror. `deploy/rarecloud/terraform/` creates a Cloud VM
+  with the kit. See [docs/rarecloud-pilot.md](docs/rarecloud-pilot.md).
+- `WARDEN_ANTHROPIC_API_KEY` for `warden init` and `install.sh` stores the
+  analyst's key in `/etc/warden/warden.env` (mode 0600).
+- `scripts/lab-soak.sh` replays the traffic corpus and an SSH brute force on
+  the lab VM and samples memory, CPU, store size, drops and unparsed lines
+  into a CSV. `make vm-lab-kit` proves the first-boot kit on a fresh VM.
+- **`chat.openaicompat`**: the dashboard chat on any OpenAI-compatible
+  server with tool calls (Ollama, llama.cpp, vLLM), so it can run on a local
+  model.
+- `analyst.openaicompat` takes `max_tokens` and `temperature`, and stops
+  without a result when the answer is cut off or refused. Both analysts take
+  `max_turns` (default 8, at most 32).
+- **One token ledger.** Analyst and chat tokens are counted together per UTC
+  day (`warden_llm_tokens_total{consumer}`). `llm.daily_tokens` caps them
+  together; 0, the default, adds no cap. Assessments record their tokens.
+- Chat tools come from a registry: a tool whose backing service is missing
+  is not offered and not run.
+- `detector.baseline` (in monitor by default): per-minute host baselines that
+  catch distributed password spraying, where many addresses each stay under
+  the per-address rules. It also signals 4xx bursts when their share of
+  requests rises too, sources and accounts busier than their own recent
+  minutes, and logins from a source an account has not used. A pure-Go
+  forecaster (EWMA and a robust range) sits behind a `Forecaster` interface.
+  The state survives restarts. It never proposes a ban. See docs/rules.md
+  "Baselines".
+- A configured detector whose rules are in monitor mode is treated like a
+  monitor-mode pack: its signals are recorded but page nobody, and its
+  proposals dry-run.
 - **Retention for history.** `store.retention` sets a window per table:
   incidents, actions, findings, chat, drafts and decisions. Every window is
   off by default (keep everything), and `warden init` writes suggested

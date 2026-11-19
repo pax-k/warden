@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/policy"
 	"github.com/pax-k/warden/internal/replay"
@@ -19,6 +21,7 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 
 	_ "github.com/pax-k/warden/modules/actuator/dryrun"
+	_ "github.com/pax-k/warden/modules/detector/baseline"
 	_ "github.com/pax-k/warden/modules/detector/pathprobe"
 	_ "github.com/pax-k/warden/modules/detector/threshold"
 	_ "github.com/pax-k/warden/modules/enricher/cdncheck"
@@ -420,4 +423,119 @@ func ids(incs []model.Incident) []string {
 		out = append(out, i.ID)
 	}
 	return out
+}
+
+// TestBaselineDistributedSpray is P1's proof: after a warm-up, a distributed
+// spray (many addresses, each under ssh-bruteforce's per-address count)
+// gives a host-wide baseline signal, in monitor mode, in a second replay on
+// the same store (a restart: the warm baseline came from the state store).
+// A busy but benign hour of web traffic gives none.
+func TestBaselineDistributedSpray(t *testing.T) {
+	withBaseline := func(c *config.Config) {
+		var n yaml.Node
+		if err := yaml.Unmarshal([]byte("{warmup: 2h, history: 6h}"), &n); err != nil {
+			t.Fatal(err)
+		}
+		c.Detectors = append(c.Detectors, config.ModuleSpec{Module: "detector.baseline", Config: *n.Content[0]})
+	}
+	cfg := loadConfig(t, withBaseline)
+	dir := t.TempDir()
+	db := filepath.Join(dir, "w.db")
+	start := time.Date(2026, 11, 18, 6, 0, 0, 0, time.UTC)
+	sshd := func(at time.Time, ip, user string, pid int) string {
+		return fmt.Sprintf("%s web1 sshd[%d]: Failed password for %s from %s port %d ssh2\n", at.Format(time.Stamp), pid, user, ip, 40000+pid%20000)
+	}
+	nginx := func(at time.Time, ip string, status int) string {
+		return fmt.Sprintf("%s - - [%s] \"GET /p HTTP/1.1\" %d 512 \"-\" \"Mozilla/5.0\"\n", ip, at.Format("02/Jan/2006:15:04:05 -0700"), status)
+	}
+	// normal writes `minutes` of usual traffic: a few failed logins from the
+	// same handful of addresses, and `rate` requests a minute, 1 in 20 a 404.
+	normal := func(from time.Time, minutes, rate int) (auth, web string) {
+		var a, w strings.Builder
+		for m := range minutes {
+			at := from.Add(time.Duration(m) * time.Minute)
+			for i := range 1 + m%3 {
+				a.WriteString(sshd(at.Add(time.Duration(i)*7*time.Second), fmt.Sprintf("203.0.113.%d", 1+(m+i)%5), "root", 1000+m*3+i))
+			}
+			for i := range rate {
+				status := 200
+				if i%20 == 0 {
+					status = 404
+				}
+				w.WriteString(nginx(at.Add(time.Duration(i)*time.Second*50/time.Duration(rate)), fmt.Sprintf("198.51.100.%d", i%50+1), status))
+			}
+		}
+		return a.String(), w.String()
+	}
+	run := func(name, auth, web string, now time.Time) *replay.Result {
+		t.Helper()
+		var in []replay.Input
+		for tag, body := range map[string]string{"sshd": auth, "nginx": web} {
+			if body == "" {
+				continue
+			}
+			p := filepath.Join(dir, name+"-"+tag+".log")
+			if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			in = append(in, replay.Input{Path: p, Tag: tag})
+		}
+		res, err := replay.Run(context.Background(), cfg, in, replay.Options{Now: now, DB: db})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	baseline := func(res *replay.Result) map[string]model.Incident {
+		out := map[string]model.Incident{}
+		for _, inc := range res.Incidents {
+			for _, s := range inc.Signals {
+				if strings.HasPrefix(s.RuleID, "baseline-") {
+					out[s.RuleID] = inc
+				}
+			}
+		}
+		return out
+	}
+
+	// Three hours of warm-up, replayed and stopped: the state is stored.
+	a, w := normal(start, 180, 20)
+	if got := baseline(run("warm", a, w, start.Add(3*time.Hour))); len(got) != 0 {
+		t.Fatalf("warm-up signalled: %v", got)
+	}
+
+	// A busy benign hour: five times the requests, the same 404 share.
+	busy := start.Add(3 * time.Hour)
+	a, w = normal(busy, 60, 100)
+	if got := baseline(run("busy", a, w, busy.Add(time.Hour))); len(got) != 0 {
+		t.Fatalf("busy benign hour signalled: %v", got)
+	}
+
+	// The spray, after a restart: 60 addresses, 2 tries each, in 10 minutes.
+	spray := busy.Add(time.Hour)
+	var sb strings.Builder
+	for i := range 120 {
+		sb.WriteString(sshd(spray.Add(time.Duration(i*5)*time.Second), fmt.Sprintf("192.0.2.%d", i%60+1), fmt.Sprintf("user%d", i%40), 5000+i))
+	}
+	tail, w := normal(spray.Add(10*time.Minute), 3, 20)
+	res := run("spray", sb.String()+tail, w, spray.Add(15*time.Minute))
+	got := baseline(res)
+	inc, ok := got["baseline-host-auth-fail"]
+	if !ok || inc.Key != "host:auth_fail" {
+		t.Fatalf("no host-wide signal for the spray: %v", got)
+	}
+	for _, r := range res.Incidents {
+		if strings.HasPrefix(r.Key, "src_ip:192.0.2.") {
+			for _, s := range r.Signals {
+				if s.RuleID == "ssh-bruteforce" {
+					t.Fatalf("a spraying address reached ssh-bruteforce's per-address count: the test no longer shows the gap")
+				}
+			}
+		}
+	}
+	for _, act := range res.Actions {
+		if strings.HasPrefix(act.By, "rule:baseline-") {
+			t.Fatalf("baseline proposed an action: %+v", act)
+		}
+	}
 }

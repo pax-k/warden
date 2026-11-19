@@ -52,7 +52,7 @@ summaries. Safe to run unattended (starts in dry-run).
 |---|---|
 | Sources | `source.file` (tail with rotation), `source.journald` (linux, via `journalctl -o json`), `source.replay` |
 | Parsers | `parser.sshd`, `parser.nginx` (combined) |
-| Detectors | `detector.threshold` (generic YAML rules), `detector.pathprobe` (known-bad paths) |
+| Detectors | `detector.threshold` (generic YAML rules), `detector.pathprobe` (known-bad paths), `detector.baseline` (host baselines, distributed spraying; v0.5, monitor by default) |
 | Correlation | group signals by key (`ip:`, `user:`) within a window, severity escalation |
 | Policy | enforce/dryrun mode, never-touch CIDRs, first-match rules, rate limit, escalating TTLs |
 | Enforcement | separate enforcer process over a unix socket; `actuator.nftables` (linux) and `actuator.dryrun` |
@@ -362,11 +362,14 @@ Milestone brief (draft, not yet approved): [v0.5-mvp.md](milestones/v0.5-mvp.md)
 - **J3** (#107) Cascade: the LLM runs only when Jev is uncertain or
   disagrees with the rules; `urgency` can bring a notification forward.
   [Jev plan](jev-plan.md).
-- **A1** (#105) Agent core: `internal/agent` jobs on the
-  `internal/chat` tool loop, run log, inbox page and store, the analyst moved
-  over as the Investigate job, a daily Briefing job, the `proactive` level,
-  `warden ctl agent`. [Agent plan](agent-plan.md),
-  [ADR 0010](adr/0010-proactive-agent.md) (accepted 2026-11-19).
+- **A1a** (#105) Agent core: `internal/agent` jobs on the
+  `internal/chat` tool loop, run log and inbox store, the analyst moved over
+  as the Investigate job, the `proactive` level, pause, `warden ctl agent`.
+  [Agent plan](agent-plan.md), [ADR 0010](adr/0010-proactive-agent.md)
+  (accepted 2026-11-19).
+- **A1b** (#202) The daily Briefing job in place of the digest, the Inbox
+  and Agent activity pages in the dashboard, and `warden init` asking for a
+  provider. [Agent plan](agent-plan.md).
 - **A2** (#106) Agent tools computed in code (`timeline`,
   `related_keys`, `rule_stats`, `retro_hunt`, `simulate_rule`), bounded
   follow-ups, read-only audit runs, notes, `raise`, watches with TTL; the
@@ -378,9 +381,15 @@ Milestone brief (draft, not yet approved): [v0.5-mvp.md](milestones/v0.5-mvp.md)
 - **A3a** (#109) False-positive review: when the operator rejects or unbans,
   a narrower rule draft with its simulation, never an allowlist. The weekly
   detection-engineering job is A3b (#179, v0.8).
-- **Harden plan** (#60): the sshd and sysctl auditors emit fix diffs;
-  `warden harden plan|apply` with backup and rollback, never automatic. Needs
-  `/shape`. Other auditors and CIS profiles are #176 (v0.6).
+- **F1** (#199) The sshd and sysctl auditors attach a typed fix to their
+  findings, and `warden harden plan` shows the diff of the two files warden
+  would write, which fixes are risky, and which another file overrides.
+  [Harden plan](harden-plan.md).
+- **F2** (#200) `sudo warden harden apply` with a backup, `sshd -t`, a read
+  back and a rollback window that undoes sshd changes unless confirmed from a
+  new SSH session; `rollback` and `status`. Never automatic
+  ([ADR 0012](adr/0012-operator-applied-hardening.md)). Closes #60. Other
+  auditors and CIS profiles are #176 (v0.6). [Harden plan](harden-plan.md).
 - **Thin hub** (#61): hosts stream incidents and decisions to a
   `warden-hub`, a fleet view, shared bans arriving as `ask` proposals through
   each host's policy and never-touch. SQLite, no consensus. Needs `/shape` and

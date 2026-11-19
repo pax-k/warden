@@ -45,7 +45,8 @@ const ruleFormat = `A rule is YAML with these fields:
 func extraTools() []tool {
 	return []tool{
 		{
-			write: true,
+			write:     true,
+			available: func(s *Service) bool { return s.drafts != nil },
 			ChatTool: module.ChatTool{Name: "draft_rule", Description: "Draft one new detection rule for the operator to review. warden validates it, replays the stored events through it, and puts the draft with that simulation in the review queue on the Rules page. Nothing is loaded until the operator approves it. The result includes the simulation (how often it would have fired, for which keys, and how many addresses policy would have blocked, asked about or refused), so check it: a rule that would have fired for many distinct sources, or for never_touch addresses, is probably too broad and should be tightened in a new draft. Look at real events with query_events first so the match fields and thresholds fit what the logs actually contain. Once approved, a rule's proposals are treated like any other rule's and may block automatically under the policy, so prefer narrow matches and conservative thresholds.\n\n" + ruleFormat,
 				Schema: obj([]string{"yaml", "rationale"}, map[string]any{
 					"yaml":      str("The rule as YAML: a single rule mapping."),
@@ -65,7 +66,7 @@ func extraTools() []tool {
 				if in.Rationale == "" {
 					return toolResult{}, errors.New("rationale is required")
 				}
-				d, err := s.drafts.Create(ctx, in.YAML, in.Rationale, "chat:"+s.name)
+				d, err := s.drafts.Create(ctx, in.YAML, in.Rationale, s.actor(ctx))
 				if err != nil {
 					return toolResult{}, err
 				}

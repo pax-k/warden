@@ -62,6 +62,8 @@ nfpms:
         dst: /usr/lib/systemd/system/warden-intel.service
       - src: build/pkg/systemd/warden-intel.timer
         dst: /usr/lib/systemd/system/warden-intel.timer
+      - src: build/pkg/systemd/warden-firstboot.service
+        dst: /usr/lib/systemd/system/warden-firstboot.service
       - src: rules/*.yaml
         dst: /usr/share/warden/rules/
       - src: packs/*.yaml

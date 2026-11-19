@@ -15,7 +15,8 @@ import (
 
 func watchTool() tool {
 	return tool{
-		write: true,
+		write:     true,
+		available: func(s *Service) bool { return s.watches != nil },
 		ChatTool: module.ChatTool{Name: "create_watch", Description: "Create a watch: a saved condition (\"at least N matching events within a time window\") that the dashboard shows and flags when it is met. Use it when the operator asks to keep an eye on something, such as an address, a user name or a kind of request. A watch only observes: it never blocks anything, and it does not send notifications unless the operator switches that on for it in the dashboard. Give at least one filter.",
 			Schema: obj([]string{"name", "window_minutes", "threshold"}, map[string]any{
 				"name":           str("Short label shown on the dashboard, e.g. \"Logins as deploy\"."),
@@ -52,7 +53,7 @@ func watchTool() tool {
 				}
 				sev = v
 			}
-			w, err := s.watches.CreateWatch(ctx, store.Watch{Name: in.Name, By: "chat:" + s.name, Severity: sev,
+			w, err := s.watches.CreateWatch(ctx, store.Watch{Name: in.Name, By: s.actor(ctx), Severity: sev,
 				Query:  store.WatchQuery{Kind: in.Kind, SrcIP: in.SrcIP, User: in.User, Text: in.Text},
 				Window: time.Duration(in.WindowMinutes) * time.Minute, Threshold: in.Threshold})
 			if errors.Is(err, core.ErrInvalid) {

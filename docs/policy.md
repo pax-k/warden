@@ -40,6 +40,7 @@ Every proposal carries who made it. Policy rules match it with a glob.
 |---|---|---|
 | `rule:<id>` | a detection rule (`detector.threshold`, `detector.pathprobe`, rule packs) | |
 | `analyst:<name>` | the LLM analyst | never `auto` (ADR 0004) |
+| `agent:<job>` | the proactive agent's jobs (`agent:investigate`) | never `auto` (ADR 0010) |
 | `chat:<name>` | the dashboard chat agent | never `auto` (ADR 0005) |
 | `soar:<key>` | a SOAR or script with a `proposals:write` integration key | `ask` unless a rule names it (below) |
 | `feed:<list>` | a promoted feed set (`block_set`) | the promotion is the decision (below) |
@@ -62,7 +63,7 @@ For a `block_ip` proposal:
 3. **Rules.** The first rule whose `match` fits sets the verdict; if none
    fits, `default` (default `ask`).
 4. **Hard limits**, applied after the rules whatever they say:
-   - `analyst:` and `chat:` proposals are turned from `auto` into `ask`;
+   - `analyst:`, `chat:` and `agent:` proposals are turned from `auto` into `ask`;
    - `soar:` proposals are turned from `auto` into `ask` unless the matching
      rule's `by` itself starts with `soar:`; a catch-all rule or the default
      never makes them automatic;
