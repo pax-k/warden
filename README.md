@@ -11,8 +11,9 @@ optional, read-only and never bans anyone on its own.
 
 > **Status:** v0.3.0 is the latest release (threat intel, integrations and
 > one-command install). Tested end to end in containers and on the local VM
-> lab (Debian 12, Ubuntu 22.04 and 24.04, arm64 and emulated amd64, under
-> systemd), not yet on RareCloud hosts or busy internet-facing servers.
+> lab under systemd (Debian 12, Ubuntu 22.04 and 24.04 on arm64; install and
+> smoke tests on emulated amd64), not yet on RareCloud hosts or busy
+> internet-facing servers.
 > warden always starts in **dry-run**: it records
 > what it would do until you switch it to enforce. See the
 > [CHANGELOG](CHANGELOG.md).
