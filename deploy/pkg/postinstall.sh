@@ -64,5 +64,6 @@ warden is running in dry-run: it records what it would block and blocks nothing.
   intel:    enable enricher.iplist, then systemctl enable --now warden-intel.timer
   runtime:  enable auditor.runtime, then systemctl enable --now warden-runtime.timer
   scan:     set scan.roots, then systemctl enable --now warden-scan.timer   (nightly YARA scan)
+            with source.fswatch: systemctl enable --now warden-scan-queue.timer   (new files, every minute)
 MSG
 exit 0

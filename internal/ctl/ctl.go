@@ -196,7 +196,16 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 		}
 		write(w, map[string]bool{"recorded": true}, e.SubmitHarden(in.Result, in.Backup, in.Title))
 	})
-	mux.HandleFunc("GET /v1/findings", func(w http.ResponseWriter, r *http.Request) {
+	// warden-scan-queue.service takes the paths source.fswatch saw written
+	// (I8b). Taking removes them from the queue.
+	mux.HandleFunc("POST /v1/scan/queue", func(w http.ResponseWriter, r *http.Request) {
+		paths, err := e.TakeScanQueue()
+		if paths == nil {
+			paths = []string{}
+		}
+		write(w, map[string][]string{"paths": paths}, err)
+	})
+		mux.HandleFunc("GET /v1/findings", func(w http.ResponseWriter, r *http.Request) {
 		run, fs, err := st.LatestFindings(r.Context(), "")
 		if err != nil {
 			write(w, nil, err)

@@ -208,7 +208,8 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 			// nothing else; the web token never passes through here. The
 			// unit's own user is restricted too, should scan.user name
 			// another.
-			ctlAPI := ctl.Restrict(ctl.Restrict(api, "ctl:"+cfg.Scan.User, "POST /v1/scan"), "ctl:warden-scan", "POST /v1/scan")
+			scanRoutes := []string{"POST /v1/scan", "POST /v1/scan/queue"}
+			ctlAPI := ctl.Restrict(ctl.Restrict(api, "ctl:"+cfg.Scan.User, scanRoutes...), "ctl:warden-scan", scanRoutes...)
 			ctlSrv := &http.Server{Handler: ctlAPI, ReadHeaderTimeout: 10 * time.Second, ConnContext: ctl.ConnContext}
 			go func() { _ = ctlSrv.Serve(ln) }()
 			defer ctlSrv.Close()
