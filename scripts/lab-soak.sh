@@ -54,9 +54,12 @@ ssh_bf() {
 }
 web & ssh_bf & wait
 LOAD
-# [/] keeps pkill from matching the shell that runs it.
-vm sudo sh -c 'pkill -f "[/]opt/warden-soak/load.sh"; nohup bash /opt/warden-soak/load.sh >/dev/null 2>&1 &'
-trap 'vm sudo pkill -f "[/]opt/warden-soak/load.sh" || true' EXIT
+# [/] keeps pkill from matching its own command line; the start is a
+# separate call so pkill never sees it either.
+stop_load() { vm sudo pkill -f '[/]opt/warden-soak/load[.]sh' || true; }
+stop_load
+vm sudo sh -c 'setsid -f bash /opt/warden-soak/load.sh </dev/null >/dev/null 2>&1'
+trap stop_load EXIT
 
 echo "time,rss_kb,cpu_pct,store_kb,events,records_dropped,store_dropped,unparsed,incidents_open" > "$CSV"
 sample() {
