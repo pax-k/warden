@@ -153,7 +153,8 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 				return err
 			}
 			// Where bans would land: checked once at startup, without root.
-			platform := setup.PlatformHealth(setup.Host(), usesNFTables(cfg))
+			_, usesNFT := setup.NFTablesActuator(cfg)
+			platform := setup.PlatformHealth(setup.Host(), usesNFT)
 			if platform.Status != core.HealthOK {
 				log.Warn("platform check", "reason", platform.Reason)
 			}

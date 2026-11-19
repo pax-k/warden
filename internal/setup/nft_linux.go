@@ -3,7 +3,6 @@
 package setup
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -17,11 +16,11 @@ import (
 // No other table is touched.
 const probeTable = "warden_probe"
 
-// nftablesProbe checks that the kernel can hold warden's bans. If inet
-// warden exists it checks, read-only, that its chain and timeout sets are
-// there. Otherwise it creates inet warden_probe with a timeout set and
-// deletes it again. It needs CAP_NET_ADMIN.
-func nftablesProbe() (string, error) {
+// nftablesProbe checks that the kernel can hold warden's bans. If the inet
+// table actuator.nftables uses exists it checks, read-only, that its chain
+// and timeout sets are there. Otherwise it creates inet warden_probe with a
+// timeout set and deletes it again. It needs CAP_NET_ADMIN.
+func nftablesProbe(table string) (string, error) {
 	c, err := nft.New()
 	if err != nil {
 		return "", err
@@ -32,7 +31,7 @@ func nftablesProbe() (string, error) {
 		return "", err
 	}
 	for _, t := range tables {
-		if t.Name == "warden" {
+		if t.Name == table {
 			return checkWardenTable(c, t)
 		}
 	}
@@ -58,7 +57,7 @@ func checkWardenTable(c *nft.Conn, t *nft.Table) (string, error) {
 		return "", err
 	}
 	if !slices.ContainsFunc(chains, func(ch *nft.Chain) bool { return ch.Table.Name == t.Name && ch.Name == "prerouting" }) {
-		return "", errors.New("inet warden has no prerouting chain: restart warden-enforcer to rebuild it")
+		return "", fmt.Errorf("inet %s has no prerouting chain: restart warden-enforcer to rebuild it", t.Name)
 	}
 	sets, err := c.GetSets(t)
 	if err != nil {
@@ -67,13 +66,13 @@ func checkWardenTable(c *nft.Conn, t *nft.Table) (string, error) {
 	for _, name := range []string{"blocked4", "blocked6"} {
 		i := slices.IndexFunc(sets, func(s *nft.Set) bool { return s.Name == name })
 		if i < 0 {
-			return "", fmt.Errorf("inet warden has no set %s: restart warden-enforcer to rebuild it", name)
+			return "", fmt.Errorf("inet %s has no set %s: restart warden-enforcer to rebuild it", t.Name, name)
 		}
 		if !sets[i].HasTimeout {
-			return "", fmt.Errorf("set %s in inet warden has no timeouts: bans would never expire", name)
+			return "", fmt.Errorf("set %s in inet %s has no timeouts: bans would never expire", name, t.Name)
 		}
 	}
-	return "inet warden has its prerouting chain and timeout sets blocked4 and blocked6", nil
+	return "inet " + t.Name + " has its prerouting chain and timeout sets blocked4 and blocked6", nil
 }
 
 // datapathProbe dumps links and qdiscs over rtnetlink. It needs no

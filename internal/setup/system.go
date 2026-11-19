@@ -27,10 +27,10 @@ type System struct {
 	Getenv func(string) string                               // environment
 	Run    func(name string, args ...string) ([]byte, error) // command output
 	Addrs  func() ([]Addr, error)                            // interface addresses
-	// NFTProbe checks the kernel can hold warden's bans and says what it
-	// checked (nil: not available on this platform). It needs
+	// NFTProbe checks the kernel can hold warden's bans in the named inet
+	// table and says what it checked (nil: not available on this platform). It needs
 	// CAP_NET_ADMIN.
-	NFTProbe func() (string, error)
+	NFTProbe func(table string) (string, error)
 	// Datapath lists XDP and tc hooks on interfaces (nil: not available).
 	Datapath func() ([]Hook, error)
 	UID      int // effective uid of the caller

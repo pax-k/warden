@@ -152,7 +152,7 @@ func TestDoctorPlatform(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		setup    func(h *fakeHost)
-		nft      func() (string, error)
+		nft      func(string) (string, error)
 		platform string
 		enforce  string
 		verdict  string
@@ -160,22 +160,22 @@ func TestDoctorPlatform(t *testing.T) {
 		{"kvm vm", func(h *fakeHost) {
 			h.file("/sys/class/dmi/id/sys_vendor", 0o644, "QEMU\n")
 			h.file("/proc/cpuinfo", 0o644, "flags : hypervisor\n")
-		}, func() (string, error) { return "created and removed inet warden_probe", nil }, "vm (KVM/QEMU)", OK, "bans work here"},
+		}, func(string) (string, error) { return "created and removed inet warden_probe", nil }, "vm (KVM/QEMU)", OK, "bans work here"},
 		{"bridge docker container", func(h *fakeHost) {
 			h.file("/.dockerenv", 0o644, "")
 			h.iface("eth0", "40", "41")
-		}, func() (string, error) { return "ok", nil }, "container (docker)", Fail, "run warden on the host instead"},
+		}, func(string) (string, error) { return "ok", nil }, "container (docker)", Fail, "run warden on the host instead"},
 		{"host-network privileged container", func(h *fakeHost) {
 			h.file("/.dockerenv", 0o644, "")
 			h.iface("eth0", "2", "2")
-		}, func() (string, error) { return "ok", nil }, "container (docker)", OK, "bans work here"},
+		}, func(string) (string, error) { return "ok", nil }, "container (docker)", OK, "bans work here"},
 		{"lxc", func(h *fakeHost) {
 			h.file("/proc/1/environ", 0o644, "container=lxc\x00")
 			h.iface("eth0", "7", "8")
-		}, func() (string, error) { return "", errors.New("operation not supported") }, "lxc (lxc)", Warn, "dry-run only here: kernel nftables unusable"},
+		}, func(string) (string, error) { return "", errors.New("operation not supported") }, "lxc (lxc)", Warn, "dry-run only here: kernel nftables unusable"},
 		{"openvz", func(h *fakeHost) {
 			h.file("/proc/vz/veinfo", 0o644, "")
-		}, func() (string, error) { return "", errors.New("protocol not supported") }, "openvz", Warn, "dry-run only here"},
+		}, func(string) (string, error) { return "", errors.New("protocol not supported") }, "openvz", Warn, "dry-run only here"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHost(t, "Debian")
@@ -183,7 +183,7 @@ func TestDoctorPlatform(t *testing.T) {
 			s := h.sys()
 			s.NFTProbe = tc.nft
 			s.Datapath = func() ([]Hook, error) { return nil, nil }
-			rs := platformChecks(s, true) // the config has actuator.nftables
+			rs := platformChecks(s, true, "warden") // the config has actuator.nftables
 			if d := detail(rs, "platform"); !strings.HasPrefix(d, tc.platform) {
 				t.Errorf("platform %q, want prefix %q", d, tc.platform)
 			}
@@ -329,5 +329,36 @@ func TestPlatformHealth(t *testing.T) {
 	h3.file("/.dockerenv", 0o644, "") // no sysfs: unknown, still ok
 	if it := PlatformHealth(h3.sys(), true); it.Status != core.HealthOK || !strings.Contains(it.Reason, "unknown") {
 		t.Errorf("unknown namespace: %+v", it)
+	}
+}
+
+func TestLoadTargetsUnknownProvider(t *testing.T) {
+	h := newHost(t, "x")
+	h.file(catalogue.Dir+"/targets.yaml", 0o644, "targets: [{name: host, enforce: true, never_touch: [privat, host]}, {name: detect-only, reason: x}]\n")
+	ts, note := h.sys().loadTargets()
+	if _, ok := ts.Get("docker"); !ok || !strings.Contains(note, `"privat"`) {
+		t.Errorf("typo accepted: %v %q", ts.Names(), note)
+	}
+}
+
+func TestNFTablesProbeGetsTable(t *testing.T) {
+	s := newHost(t, "x").sys()
+	var got string
+	s.NFTProbe = func(table string) (string, error) { got = table; return "ok", nil }
+	rs := platformChecks(s, true, "warden_edge")
+	if got != "warden_edge" || !strings.Contains(detail(rs, "nftables"), "inet warden_edge") {
+		t.Errorf("probe table %q: %v", got, rs)
+	}
+}
+
+func TestCommentStripsControlChars(t *testing.T) {
+	f := Facts{Platform: inventory.Platform{Kind: inventory.Container, Detail: "x\rweb: {listen: 0.0.0.0:9478}"}}
+	f.Target, _ = catalogue.Embedded().Get("host")
+	out, err := Render(f, Options{}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "\r") {
+		t.Errorf("carriage return written into the config")
 	}
 }

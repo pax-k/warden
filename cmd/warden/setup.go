@@ -217,13 +217,3 @@ func printDoctor(cmd *cobra.Command, rs []setup.Result) {
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "\ndoctor: %d ok, %d warnings, %d failures: %s\n", n[setup.OK], n[setup.Warn], n[setup.Fail], verdict)
 }
-
-// usesNFTables reports whether the enforcer config bans with nftables.
-func usesNFTables(cfg *config.Config) bool {
-	for _, a := range cfg.Enforcer.Actuators {
-		if a.Module == "actuator.nftables" {
-			return true
-		}
-	}
-	return false
-}

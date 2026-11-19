@@ -254,16 +254,32 @@ func checkHealth(ctx context.Context, s System, cfg *config.Config, health Healt
 // probes, and the enforce verdict. Only a wrong network namespace fails;
 // probes that cannot run report unknown and never fail.
 func checkPlatform(s System, cfg *config.Config) []Result {
-	uses := false
+	table, uses := NFTablesActuator(cfg)
+	return platformChecks(s, uses, table)
+}
+
+// NFTablesActuator reports whether the enforcer bans with actuator.nftables,
+// and in which inet table ("warden" unless its config names another).
+func NFTablesActuator(cfg *config.Config) (table string, ok bool) {
 	for _, a := range cfg.Enforcer.Actuators {
-		uses = uses || a.Module == "actuator.nftables"
+		if a.Module != "actuator.nftables" {
+			continue
+		}
+		var c struct {
+			Table string `yaml:"table"`
+		}
+		_ = a.Config.Decode(&c) // config validation reports a bad block
+		if c.Table == "" {
+			c.Table = "warden"
+		}
+		return c.Table, true
 	}
-	return platformChecks(s, uses)
+	return "warden", false
 }
 
 // platformChecks are checkPlatform's lines; uses says whether the config
-// has actuator.nftables.
-func platformChecks(s System, uses bool) []Result {
+// has actuator.nftables, and table is the inet table it uses.
+func platformChecks(s System, uses bool, table string) []Result {
 	var rs []Result
 	add := func(status, check, detail string) { rs = append(rs, Result{status, check, detail}) }
 
@@ -277,12 +293,12 @@ func platformChecks(s System, uses bool) []Result {
 	netns := NetNS(s, p)
 	add(map[string]string{ProbeOK: OK, ProbeBad: Fail, ProbeUnknown: Info}[netns.State], "netns", netns.Detail)
 
-	nft := NFTables(s)
+	nft := NFTables(s, table)
 	switch {
 	case !uses:
 		add(Info, "nftables", "not used (no actuator.nftables)")
 	case nft.State == ProbeOK:
-		add(OK, "nftables", nft.Detail+"; warden keeps to its own table, inet warden")
+		add(OK, "nftables", nft.Detail+"; warden keeps to its own table, inet "+table)
 	case nft.State == ProbeBad:
 		add(Fail, "nftables", nft.Detail)
 	default:

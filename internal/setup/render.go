@@ -51,7 +51,16 @@ var tmpl = template.Must(template.New("warden.yaml").Funcs(template.FuncMap{
 		}
 		return "[" + strings.Join(s, ", ") + "]"
 	},
-	"comment": func(s string) string { return strings.ReplaceAll(s, "\n", " ") },
+	// comment keeps text on one comment line: every control character
+	// (\n, \r, ...) would end it in YAML.
+	"comment": func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if r < 0x20 || r == 0x7f || r == 0x85 || r == 0x2028 || r == 0x2029 {
+				return ' '
+			}
+			return r
+		}, s)
+	},
 }).Parse(`# warden configuration, written by "warden init" on {{.Now}}
 # for {{if .F.OS}}{{.F.OS}}{{else}}this host{{end}}. Edit freely: init never overwrites it without --force.
 {{- if .F.Target.Name}}

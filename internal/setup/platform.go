@@ -105,15 +105,16 @@ func NetNS(s System, p inventory.Platform) Probe {
 	return Probe{ProbeUnknown, "no addressed interfaces besides loopback"}
 }
 
-// NFTables probes the kernel's nftables (root only).
-func NFTables(s System) Probe {
+// NFTables probes the kernel's nftables (root only); table is the inet
+// table actuator.nftables uses.
+func NFTables(s System, table string) Probe {
 	switch {
 	case s.NFTProbe == nil:
 		return Probe{ProbeBad, "nftables needs Linux"}
 	case s.UID != 0:
 		return Probe{ProbeUnknown, "run doctor as root to probe nftables"}
 	}
-	detail, err := s.NFTProbe()
+	detail, err := s.NFTProbe(table)
 	if err != nil {
 		return Probe{ProbeBad, "kernel nftables unusable: " + err.Error()}
 	}
@@ -212,10 +213,27 @@ func (s System) loadTargets() (catalogue.Targets, string) {
 			return t, err.Error() + "; using the built-in targets"
 		}
 		if fromFile {
+			if err := checkProviders(t); err != nil {
+				return catalogue.Embedded(), filepath.Join(d, "targets.yaml") + ": " + err.Error() + "; using the built-in targets"
+			}
 			return t, ""
 		}
 	}
 	return catalogue.Embedded(), ""
+}
+
+// checkProviders refuses a never-touch provider name init doesn't know: a
+// typo would otherwise drop that provider's seeds without a word.
+func checkProviders(t catalogue.Targets) error {
+	known := SeedProviders()
+	for _, x := range t.Targets {
+		for _, p := range x.NeverTouch {
+			if !slices.Contains(known, p) {
+				return fmt.Errorf("target %s: never_touch provider %q is unknown (use %s)", x.Name, p, strings.Join(known, ", "))
+			}
+		}
+	}
+	return nil
 }
 
 // rtnetlink message types and header sizes (linux/rtnetlink.h).
