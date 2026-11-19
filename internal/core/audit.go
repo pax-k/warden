@@ -129,6 +129,9 @@ func (e *Engine) RunAudit(ctx context.Context) (*AuditResult, error) {
 		e.outboxFinding(ctx, f, true, now)
 	}
 	res := &AuditResult{RunID: runID, Findings: all, Added: added, Resolved: resolved}
+	if e.auditHook != nil && len(added) > 0 {
+		e.auditHook(res)
+	}
 
 	if e.analyst != nil && e.cfg.Audit.Summarize && len(all) > 0 {
 		sctx, cancel := context.WithTimeout(ctx, e.cfg.Analyst.Timeout)

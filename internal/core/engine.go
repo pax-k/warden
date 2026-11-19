@@ -97,6 +97,7 @@ type Engine struct {
 	// feedbackHook, when set, sees an operator's reject or unban (the
 	// agent's false-positive review). It must not block.
 	feedbackHook func(kind model.ReportKind, acts []model.Action)
+	auditHook    func(res *AuditResult)
 	scorer       *scorerRunner
 	scorerIdle   string
 	casc         *cascade // scorer.shadow: false
@@ -367,6 +368,10 @@ func (e *Engine) SetSignalHook(fn func(incidentID, key string, s model.Signal)) 
 func (e *Engine) SetFeedbackHook(fn func(kind model.ReportKind, acts []model.Action)) {
 	e.feedbackHook = fn
 }
+
+// SetAuditHook hands an audit run that added findings to fn (the agent's
+// posture job, A4). Call it before Run; fn must not block.
+func (e *Engine) SetAuditHook(fn func(res *AuditResult)) { e.auditHook = fn }
 
 // SendReport sends a report through the configured notifiers (the agent's
 // urgent items, A2b).

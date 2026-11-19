@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -24,7 +25,8 @@ import (
 	"github.com/pax-k/warden/pkg/model"
 )
 
-// Jobs in A1a. A1b adds the briefing; A2 and A4 add the rest.
+// Jobs in A1a. A1b adds the briefing, A2b the Compromise follow-up, A3a the
+// review; A4's (health, retrohunt, posture) are in a4.go.
 const (
 	JobInvestigate = "investigate"
 	JobBriefing    = "briefing"
@@ -46,6 +48,9 @@ var jobs = map[string]job{
 	// Compromise follow-up runs first and keeps a reserve of its own.
 	JobCompromise:  {name: JobCompromise, priority: 90, share: 0.3, run: compromise},
 	JobInvestigate: {name: JobInvestigate, priority: 50, share: 0.8, run: investigate},
+	JobRetroHunt:   {name: JobRetroHunt, priority: 70, share: 0.2, run: retroHunt},
+	JobHealth:      {name: JobHealth, priority: 40, share: 0.1, run: healthTriage},
+	JobPosture:     {name: JobPosture, priority: 35, share: 0.2, run: posture},
 	JobReview:      {name: JobReview, priority: 30, share: 0.2, run: review},
 	JobBriefing:    {name: JobBriefing, priority: 20, share: 0.2, run: brief},
 }
@@ -64,6 +69,8 @@ type task struct {
 	digest     *model.Report
 	since, now time.Time
 	out        *model.Report // the briefing to send, set by the job
+	// findings an audit run added (the Posture job only)
+	findings []model.Finding
 }
 
 // Agent runs jobs. Methods are safe for concurrent use.
@@ -85,6 +92,7 @@ type Agent struct {
 	skipped  map[string]time.Time // job → last time the budget stopped it
 	sig      chan struct{}
 	lim      limits
+	watch    watchState // the pollers' memory; only poll touches it
 	wg       sync.WaitGroup
 }
 
@@ -97,7 +105,7 @@ func New(ctx context.Context, e *core.Engine, cfg config.Agent, svc *chat.Servic
 		log = slog.Default()
 	}
 	a := &Agent{e: e, cfg: cfg, svc: svc, idle: idle, log: log, queued: map[string]bool{}, skipped: map[string]time.Time{}, sig: make(chan struct{}, 1),
-		lim: limits{audits: map[string]time.Time{}}}
+		lim: limits{audits: map[string]time.Time{}}, watch: watchState{health: map[string]string{}}}
 	if svc == nil && a.idle == "" {
 		a.idle = "no provider"
 	}
@@ -122,6 +130,9 @@ func New(ctx context.Context, e *core.Engine, cfg config.Agent, svc *chat.Servic
 			// the dashboard's).
 			svc.SetDrafts(drafts.New(e, "", log))
 		}
+		e.SetAuditHook(func(res *core.AuditResult) {
+			a.enqueue(task{job: JobPosture, ref: res.RunID, trigger: "audit", findings: slices.Clone(res.Added)})
+		})
 		e.SetSignalHook(func(id, _ string, sig model.Signal) {
 			if compromiseSignal(sig) {
 				a.enqueue(task{job: JobCompromise, ref: id, trigger: "signal:" + sig.RuleID})
@@ -182,6 +193,7 @@ func (a *Agent) followups(ctx context.Context) {
 		case <-tick.C:
 		}
 		a.dueFollowups(ctx)
+		a.poll(ctx)
 	}
 }
 
