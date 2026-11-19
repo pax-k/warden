@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { api } from "../api/client";
-import { useActions, useIncident, useIncidents } from "../api/queries";
+import { useActions, useDecisionLog, useIncident, useIncidents, useLabels } from "../api/queries";
 import { type Event, type Incident, SEVERITIES, type Severity } from "../api/types";
 import { ActionCard } from "../components/ActionCard";
 import { useAsk } from "../components/chat-context";
@@ -24,7 +24,9 @@ import {
   StatusBadge,
   TimeAgo,
 } from "../components/kit";
+import { LabelControls } from "../components/LabelControls";
 import { clockTime, dayClock, fullTime, ipFromKey, severityRank } from "../lib/format";
+import { latestLabel, rowFor } from "../lib/labels";
 
 export interface IncidentSearch {
   state?: string;
@@ -146,6 +148,8 @@ export function IncidentDetail({ id }: { id: string }) {
   const q = useIncident(id);
   const actions = useActions({ incident: id, limit: 50 });
   const ask = useAsk();
+  const labels = useLabels(id);
+  const decisions = useDecisionLog(id);
   const inc = q.data;
   const ids = (inc?.signals ?? []).flatMap((s) => s.event_ids ?? []);
   const ip = inc ? ipFromKey(inc.key) : undefined;
@@ -164,6 +168,8 @@ export function IncidentDetail({ id }: { id: string }) {
   if (q.error) return <ErrorNote error={q.error} />;
   if (!inc) return <Spinner />;
   const cited = new Set(ids);
+  // The decision-log row of the assessment the panel shows, if the log has it.
+  const decision = rowFor(decisions.data, inc.assessment);
 
   return (
     <div className="mx-auto flex max-w-[1300px] flex-col gap-3">
@@ -251,6 +257,19 @@ export function IncidentDetail({ id }: { id: string }) {
               </Field>
             </dl>
           </Panel>
+          <Panel title="Your call" bodyClassName="space-y-1.5 p-3">
+            <p className="text-[12px] text-muted-foreground">
+              What this incident really was. Labels go into the decision log, to measure rules and models.
+            </p>
+            <LabelControls
+              id={inc.id}
+              choices={[
+                { value: "malicious", text: "Malicious" },
+                { value: "benign", text: "Benign" },
+              ]}
+              current={latestLabel(labels.data, (l) => l.incident_id === inc.id)}
+            />
+          </Panel>
           <EvidencePanel id={inc.id} />
           <Panel title="Analyst">
             {inc.assessment ? (
@@ -266,6 +285,18 @@ export function IncidentDetail({ id }: { id: string }) {
                 <p className="break-words whitespace-pre-wrap text-muted-foreground">
                   {inc.assessment.summary}
                 </p>
+                {decision && (
+                  <div className="pt-1">
+                    <LabelControls
+                      id={decision.id}
+                      choices={[
+                        { value: "confirm", text: "Right" },
+                        { value: "reject", text: "Wrong" },
+                      ]}
+                      current={latestLabel(decision.labels, (l) => l.decision_id === decision.id)}
+                    />
+                  </div>
+                )}
               </div>
             ) : (
               <Empty title="Not assessed">

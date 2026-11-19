@@ -53,6 +53,12 @@ export const useIncident = (id: string) =>
 export const useEvidence = (id: string) =>
   useQuery({ queryKey: ["incident", id, "evidence"], queryFn: () => api.evidence(id) });
 
+export const useDecisionLog = (incident: string) =>
+  useQuery({ queryKey: ["decision-log", incident], queryFn: () => api.decisionLog({ incident }) });
+
+export const useLabels = (incident: string) =>
+  useQuery({ queryKey: ["labels", incident], queryFn: () => api.labels({ incident }) });
+
 export const useActions = (f: Parameters<typeof api.actions>[0]) =>
   useQuery({ queryKey: ["actions", f], queryFn: () => api.actions(f), placeholderData: keepPreviousData });
 
@@ -109,6 +115,7 @@ const ACTION_KEYS = ["actions", "action", "bans", "status", "ip"];
 export const useApprove = () => useInvalidating(api.approve, ACTION_KEYS);
 export const useReject = () => useInvalidating(api.reject, ACTION_KEYS);
 export const useUnban = () => useInvalidating(api.unban, ACTION_KEYS);
+export const useLabel = () => useInvalidating(api.label, ["labels", "decision-log"]);
 export const useRunAudit = () => useInvalidating(api.runAudit, ["findings"]);
 
 export const useDrafts = (status?: string) =>

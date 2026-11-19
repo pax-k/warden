@@ -40,9 +40,16 @@ any address banned without compromising anything.
 - **Decision log.** Every analyst assessment is recorded with the model it
   asked for and the one that answered, the hash of the evidence it saw, its
   verdict and confidence, and the actions it proposed. See it with
-  `warden ctl decision-log [--incident ID]` or `GET /v1/decision-log`. A
-  table for operator labels is ready for confirm and reject (P0d). Nothing
+  `warden ctl decision-log [--incident ID]` or `GET /v1/decision-log`. Nothing
   is written while the analyst is off.
+- **Operator labels.** Mark an incident malicious or benign, and an
+  assessment or action right or wrong, from the incident page or with
+  `warden ctl mark ID benign|malicious|confirm|reject [--note]`. Labels show
+  in the decision log and in `warden ctl labels`, with who gave them
+  (`ctl:<user>` from the socket, `web` from the dashboard). They change
+  nothing on their own; P2a uses them to measure rules and models.
+- Approve, reject and unban record who did it in the action's decision
+  ("rejected by ctl:alice") instead of "by operator".
 - `install.sh`, `warden-bootstrap.sh` and `cloud-init.yaml` take
   `WARDEN_REPO=owner/name` to install from a fork. With cosign installed,
   install.sh then expects that repository's release workflow as the signer.

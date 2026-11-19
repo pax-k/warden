@@ -302,6 +302,8 @@ warden ctl health                        # each component: ok, warn, fail or off
 warden ctl incidents
 warden ctl incident <id>
 warden ctl decision-log --incident <id>  # analyst assessments: model, evidence hash, answers, labels
+warden ctl mark <incident-id> malicious   # or benign; confirm|reject for an assessment or action
+warden ctl labels --incident <id>        # your labels, newest first, with who gave them
 warden ctl actions --status pending      # or dryrun, applied, denied, queued, failed
 warden ctl approve <action-id>
 warden ctl reject <action-id>
@@ -314,6 +316,12 @@ warden ctl feeds                         # feed sets: monitor counts or the set 
 warden ctl keys                          # integration keys
 sudo nft list table inet warden          # the actual kernel state
 ```
+
+Labels are feedback, not commands: they change no ban and no rule. They go
+into the decision log with the actor (`ctl:<user>` from the socket, or `web`
+for the dashboard, which has one shared token), so rules and models can be
+measured later. The newest label on a target counts; older ones are kept.
+Approve, reject and unban also record the actor in the action's decision.
 
 How policy turns proposals into bans, asks and dry runs, and every matcher a
 policy rule can use: [policy.md](policy.md). What happens when a part fails:

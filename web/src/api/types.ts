@@ -51,6 +51,8 @@ export type {
   APIKey,
   Bucket,
   Conversation,
+  DecisionLabel,
+  DecisionRecord,
   RuleDraft,
   RuleReload,
   SourceStat,
