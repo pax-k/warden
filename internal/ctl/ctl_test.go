@@ -4,8 +4,14 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/user"
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -279,4 +285,104 @@ func TestDecisionLogAPI(t *testing.T) {
 			t.Fatalf("bad since: %d", code)
 		}
 	})
+}
+
+func TestLabelsAPI(t *testing.T) {
+	withReplayed(t, func(e *core.Engine, _ *httptest.Server) {
+		ctx := context.Background()
+		incs, err := e.Store().FindIncidents(ctx, store.IncidentFilter{})
+		if err != nil || len(incs) == 0 {
+			t.Fatalf("replay made no incidents: %v", err)
+		}
+		inc := incs[0].ID
+		dec := model.NewID(e.Now())
+		if err := e.Store().SaveDecision(ctx, store.DecisionRecord{ID: dec, IncidentID: inc, Time: e.Now(), By: "analyst:test", Verdict: "malicious"}); err != nil {
+			t.Fatal(err)
+		}
+		// The dashboard's API: the actor is "web" whatever the body says.
+		srv := httptest.NewServer(ctl.WithActor(ctl.Handler(e), "web"))
+		defer srv.Close()
+		post := func(body string) (int, store.DecisionLabel) {
+			t.Helper()
+			resp, err := http.Post(srv.URL+"/v1/labels", "application/json", strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			var l store.DecisionLabel
+			_ = json.NewDecoder(resp.Body).Decode(&l)
+			return resp.StatusCode, l
+		}
+		for _, tt := range []struct {
+			body string
+			code int
+		}{
+			{`{"id":"` + inc + `","label":"malicious","note":"brute force","actor":"root"}`, 200},
+			{`{"id":"` + dec + `","label":"confirm"}`, 200},
+			{`{"id":"` + inc + `","label":"confirm"}`, 400},
+			{`{"id":"` + dec + `","label":"benign"}`, 400},
+			{`{"id":"nope","label":"benign"}`, 404},
+			{`{"label":"benign"}`, 400},
+			{`not json`, 400},
+		} {
+			code, l := post(tt.body)
+			if code != tt.code {
+				t.Fatalf("POST %s: %d, want %d", tt.body, code, tt.code)
+			}
+			if code == 200 && l.Actor != "web" {
+				t.Fatalf("POST %s: actor %q, want web", tt.body, l.Actor)
+			}
+		}
+		var ls []store.DecisionLabel
+		if code := get(t, srv, "/v1/labels?incident="+inc, &ls); code != 200 || len(ls) != 1 || ls[0].Label != "malicious" || ls[0].Note != "brute force" {
+			t.Fatalf("labels for the incident: %d %+v", code, ls)
+		}
+		var ds []store.DecisionRecord
+		if code := get(t, srv, "/v1/decision-log?incident="+inc, &ds); code != 200 || len(ds) != 1 || len(ds[0].Labels) != 2 {
+			t.Fatalf("decision log: %d %+v", code, ds)
+		}
+		for _, l := range ds[0].Labels {
+			if l.Actor != "web" {
+				t.Fatalf("decision log label actor: %+v", l)
+			}
+		}
+	})
+}
+
+// The control socket names the connecting user, from the kernel.
+func TestConnContextActor(t *testing.T) {
+	dir, err := os.MkdirTemp("", "wctl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	sock := filepath.Join(dir, "s")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan string, 1)
+	srv := &http.Server{ConnContext: ctl.ConnContext, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- core.Actor(r.Context())
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	defer srv.Close()
+	c := http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+	}}}
+	resp, err := c.Get("http://ctl/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	want := "ctl"
+	if runtime.GOOS == "linux" {
+		want = "ctl:uid:" + strconv.Itoa(os.Getuid())
+		if u, err := user.Current(); err == nil && u.Username != "" {
+			want = "ctl:" + u.Username
+		}
+	}
+	if a := <-got; a != want {
+		t.Fatalf("actor = %q, want %q", a, want)
+	}
 }

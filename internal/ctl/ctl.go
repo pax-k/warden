@@ -92,6 +92,27 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 		v, err := st.FindDecisions(r.Context(), f)
 		write(w, emptyIfNil(v), err)
 	})
+	// Operator labels (P0d): benign|malicious on an incident, confirm|reject
+	// on an assessment or an action. The actor is the server's, not the body's.
+	mux.HandleFunc("POST /v1/labels", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			ID    string `json:"id"`
+			Label string `json:"label"`
+			Note  string `json:"note"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in); err != nil {
+			badRequest(w, err)
+			return
+		}
+		v, err := e.Label(r.Context(), in.ID, in.Label, in.Note)
+		write(w, v, err)
+	})
+	mux.HandleFunc("GET /v1/labels", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		v, err := st.FindLabels(r.Context(), store.LabelFilter{IncidentID: q.Get("incident"), DecisionID: q.Get("decision"),
+			ActionID: q.Get("action"), Limit: limit(r)})
+		write(w, emptyIfNil(v), err)
+	})
 	mux.HandleFunc("GET /v1/actions", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		v, err := st.FindActions(r.Context(), store.ActionFilter{Status: model.ActionStatus(q.Get("status")),
