@@ -6,6 +6,14 @@ Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
 ### Added
+- Agent jobs for health triage, intel retro-hunt and posture × traffic
+  (A4). A health item that turns bad gets an FYI with the likely cause
+  and the fix. A CVE your stored incidents name that is newly in CISA KEV
+  triggers a search of the requests behind them; if a probe was answered
+  2xx, the item is urgent. New audit findings (listening ports, YARA
+  hits) are ranked by the probing of the last day. Code computes the
+  facts and stores the item even when the model fails. The jobs run only
+  with `agent.level: proactive`.
 - **warden-hub (W1).** `warden hub serve` collects a customer's hosts'
   incidents and actions from their `exporter.http` (one key per host; the
   key decides the host; deduplicated, capped and rate limited) and serves
