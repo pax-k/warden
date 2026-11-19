@@ -90,7 +90,7 @@ type Set struct {
 	// it must match nothing). They run whenever the pack loads.
 	Tests []Sample `yaml:"tests"`
 
-	rules    []Rule // ID and Pack unset: they need the pack id
+	rules    []Rule         // ID and Pack unset: they need the pack id
 	compiled *scanner.Rules // yargo only
 }
 
@@ -300,8 +300,8 @@ func (s *Set) Units(string) ([]section.Unit, error) { return nil, nil }
 // Pack is one active pack's YARA rules, ready to scan with.
 type Pack struct {
 	ID     string
-	Source string // for the cache key: a changed rule rescans every file
-	Engine string // EngineYargo or EngineYR
+	Source string         // for the cache key: a changed rule rescans every file
+	Engine string         // EngineYargo or EngineYR
 	rules  *scanner.Rules // yargo's; nil for yr
 }
 

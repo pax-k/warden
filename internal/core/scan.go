@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -63,6 +64,12 @@ type scanQueue struct {
 	queued map[string]bool
 	oldest time.Time
 }
+
+// Bounds on what a report says about packs it did not run (I7c).
+const (
+	maxNotRun       = 100
+	maxNotRunReason = 500
+)
 
 const (
 	maxScanQueue  = 1000
@@ -145,10 +152,11 @@ func (e *Engine) setupScan(ctx context.Context) {
 	if v, ok, err := e.store.GetState(ctx, scanBacktestKey); err == nil && ok {
 		_ = json.Unmarshal([]byte(v), &e.scan.backtests)
 	}
-	e.RegisterHealth("scan", func() HealthItem { return e.scan.health(e.clock.Now()) })
+	yr := e.cfg.Scan.YR.Path != ""
+	e.RegisterHealth("scan", func() HealthItem { return e.scan.health(e.clock.Now(), yr) })
 }
 
-func (s *scanState) health(now time.Time) HealthItem {
+func (s *scanState) health(now time.Time, yr bool) HealthItem {
 	if n, oldest := s.queue.waiting(); n > 0 && now.Sub(oldest) > scanQueueWait {
 		at := oldest
 		return HealthItem{Status: HealthWarn, Since: &at, Reason: fmt.Sprintf("%d written files wait to be scanned since %s: is warden-scan-queue.timer enabled? (systemctl enable --now warden-scan-queue.timer)", n, at.Format(time.RFC3339))}
@@ -168,6 +176,14 @@ func (s *scanState) health(now time.Time) HealthItem {
 	}
 	r := last.Report
 	msg := fmt.Sprintf("%d files (%d read, %d unchanged), %d findings, at %s", r.Files, r.Scanned, r.Cached, len(last.Findings), last.Time.Format(time.RFC3339))
+	if len(r.NotRun) > 0 {
+		ids := slices.Sorted(maps.Keys(r.NotRun))
+		if yr {
+			return HealthItem{Status: HealthWarn, Reason: fmt.Sprintf("%d YARA packs did not run with yr (%s: %s); check scan.yr and journalctl -u warden-scan. %s",
+				len(ids), ids[0], r.NotRun[ids[0]], msg)}
+		}
+		msg += fmt.Sprintf("; %d packs need the yr engine (scan.yr): %s", len(ids), strings.Join(ids, ", "))
+	}
 	switch {
 	case r.Partial:
 		return HealthItem{Status: HealthWarn, Reason: "the last scan ran out of scan.budget before it finished; the next run continues from the cache. " + msg}
@@ -188,13 +204,22 @@ func (e *Engine) SubmitScan(ctx context.Context, rep scan.Report) (ScanResult, e
 		e.Metrics.Inc("warden_scan_submit_errors_total")
 		return res, fmt.Errorf("%w: scan.roots is empty in the daemon's config", ErrInvalid)
 	}
-	if len(rep.Hits) > scan.MaxHits || len(rep.Roots) > 100 || len(rep.Paths) > scan.MaxHits ||
+	if len(rep.Hits) > scan.MaxHits || len(rep.Roots) > 100 || len(rep.Paths) > scan.MaxHits || len(rep.NotRun) > maxNotRun ||
 		slices.ContainsFunc(rep.Paths, func(p string) bool { return !scan.UnderRoot(p, e.cfg.Scan.Roots) }) {
 		e.Metrics.Inc("warden_scan_submit_errors_total")
 		return res, fmt.Errorf("%w: at most %d hits and paths, all under scan.roots", ErrInvalid, scan.MaxHits)
 	}
 	now := e.clock.Now()
 	roots := e.cfg.Scan.Roots
+	for id, why := range rep.NotRun {
+		if len(why) > maxNotRunReason {
+			rep.NotRun[id] = why[:maxNotRunReason]
+		}
+		if e.cfg.Scan.YR.Path != "" {
+			// Expected without scan.yr; with it, yr was refused or failed.
+			e.Metrics.Inc("warden_scan_packs_not_run_total")
+		}
+	}
 	var fs []model.Finding
 	var evs []model.Event
 	for _, h := range rep.Hits {

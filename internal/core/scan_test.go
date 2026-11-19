@@ -128,15 +128,25 @@ func TestScanSubmissions(t *testing.T) {
 
 func TestScanHealth(t *testing.T) {
 	s := &scanState{since: time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC)}
-	if it := s.health(s.since.Add(27 * time.Hour)); it.Status != HealthWarn || !strings.Contains(it.Reason, "warden-scan.timer") {
+	if it := s.health(s.since.Add(27*time.Hour), false); it.Status != HealthWarn || !strings.Contains(it.Reason, "warden-scan.timer") {
 		t.Fatalf("no first run: %+v", it)
 	}
 	s.last.Store(&scanSubmission{Time: s.since, Report: scan.Report{Files: 3, Partial: true}})
-	if it := s.health(s.since.Add(time.Hour)); it.Status != HealthWarn || !strings.Contains(it.Reason, "scan.budget") {
+	if it := s.health(s.since.Add(time.Hour), false); it.Status != HealthWarn || !strings.Contains(it.Reason, "scan.budget") {
 		t.Fatalf("partial: %+v", it)
 	}
-	if it := s.health(s.since.Add(51 * time.Hour)); it.Status != HealthWarn || it.Since == nil {
+	if it := s.health(s.since.Add(51*time.Hour), false); it.Status != HealthWarn || it.Since == nil {
 		t.Fatalf("stale: %+v", it)
+	}
+	// I7c: yr packs that did not run. Without scan.yr that is expected;
+	// with it, yr was refused or failed.
+	s.last.Store(&scanSubmission{Time: s.since, Report: scan.Report{Files: 3, NotRun: map[string]string{"sigbase": "engine yr: scan.yr is not set"}}})
+	if it := s.health(s.since.Add(time.Hour), false); it.Status != HealthOK || !strings.Contains(it.Reason, "1 packs need the yr engine (scan.yr): sigbase") {
+		t.Fatalf("no yr: %+v", it)
+	}
+	s.last.Store(&scanSubmission{Time: s.since, Report: scan.Report{Files: 3, NotRun: map[string]string{"sigbase": "sha256 mismatch: refused"}}})
+	if it := s.health(s.since.Add(time.Hour), true); it.Status != HealthWarn || !strings.Contains(it.Reason, "sigbase: sha256 mismatch") {
+		t.Fatalf("yr refused: %+v", it)
 	}
 }
 
@@ -214,7 +224,7 @@ func TestScanQueueHealth(t *testing.T) {
 	s := &scanState{since: time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC)}
 	m := metrics.New()
 	s.queue.add("/var/www/x.php", []string{"/var/www"}, s.since, m)
-	if it := s.health(s.since.Add(11 * time.Minute)); it.Status != HealthWarn || !strings.Contains(it.Reason, "warden-scan-queue.timer") {
+	if it := s.health(s.since.Add(11*time.Minute), false); it.Status != HealthWarn || !strings.Contains(it.Reason, "warden-scan-queue.timer") {
 		t.Fatalf("an undrained queue: %+v", it)
 	}
 	for range maxScanQueue + 3 {
