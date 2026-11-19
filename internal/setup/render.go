@@ -140,7 +140,14 @@ sources:
     tag: {{.Tag}}
     config: { path: {{q .Path}} }
 {{- end}}
-{{- if and (not .F.Journald) (not .F.AuthLog) (not .F.Logs)}} []
+{{- if .F.Faults}}
+  # Service faults (segfaults, core dumps, OOM kills, unit crashes) from the
+  # kernel, systemd-coredump and PID 1; parser.fault reads them.
+  - name: journal-faults
+    module: source.journald
+    config: { kernel: true, matches: [[SYSLOG_IDENTIFIER=systemd-coredump], [_PID=1]] }
+{{- end}}
+{{- if and (not .F.Journald) (not .F.AuthLog) (not .F.Logs) (not .F.Faults)}} []
 {{- end}}
 
 detectors:
