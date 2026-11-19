@@ -4,7 +4,9 @@
 # script warden-bootstrap.sh also works as user-data.
 #
 # RareCloud: user-data is plain text (not base64), at most 32 KiB, runs once
-# at first boot and is not stored; send it again on reinstall.
+# at first boot and is not stored by the API; send it again on reinstall.
+# Any process on the VM can read it from the metadata service, and Terraform
+# keeps it in its state file: an API key here is visible to both.
 # Installs warden in dry-run; nothing is blocked until you enforce.
 # Log: /var/log/warden-install.log
 
@@ -16,8 +18,14 @@ runcmd:
       export WARDEN_WEBHOOK_URL=""   # optional alerts webhook
       export WARDEN_VERSION=""       # empty = latest
       export WARDEN_REPO="pax-k/warden"  # GitHub owner/name to install from
+      export WARDEN_ANALYST=""       # off = no LLM analyst; empty = on, idle until a key is set
+      export WARDEN_ANTHROPIC_API_KEY=""  # optional; readable by any process via the metadata service
+      export WARDEN_BASE_URL=""      # optional mirror (needs WARDEN_VERSION)
+      mkdir -p /etc/warden            # for clones: warden-firstboot.service reads it
+      printf 'WARDEN_NEVER_TOUCH=%s\nWARDEN_ANALYST=%s\n' "$WARDEN_NEVER_TOUCH" "$WARDEN_ANALYST" > /etc/warden/init.env
       url=https://github.com/${WARDEN_REPO}/releases/latest/download/install.sh
       [ -n "$WARDEN_VERSION" ] && url=https://github.com/${WARDEN_REPO}/releases/download/v${WARDEN_VERSION#v}/install.sh
+      [ -n "$WARDEN_BASE_URL" ] && url=${WARDEN_BASE_URL%/}/install.sh
       curl -fsSL --retry 5 -o /run/warden-install.sh "$url" &&
         sh /run/warden-install.sh >>/var/log/warden-install.log 2>&1
       rm -f /run/warden-install.sh
