@@ -14,7 +14,14 @@ Replanned 2026-11-19: see [MVP plan](mvp-plan.md).
   and `warden ctl decision-log`. Labels on an assessment apply to it only;
   labels on an incident or an action apply to every assessment of it. P0d
   writes them.
-- 0d and Phases 1–5 are open (#4–#9); the eBPF and Fleet items are #10–#12.
+- 0d landed in v0.4 (#4): operator labels from the incident page (Malicious /
+  Benign; Right / Wrong on the newest assessment) and `warden ctl mark ID
+  benign|malicious|confirm|reject`, through `POST /v1/labels`. benign and
+  malicious go on incidents; confirm and reject on assessments and actions.
+  The actor comes from the server (`ctl:<user>` by SO_PEERCRED, `web`), never
+  the request. Approve, reject and unban name the actor too. Labels are
+  history; the newest on a target counts. P2a reads them.
+- Phases 1–5 are open (#5–#9); the eBPF and Fleet items are #10–#12.
 - Split on 2026-11-19: Phase 1 into P1 (Go forecaster, v0.5) and P1b (the
   TSFM sidecar, #177, v0.8); Phase 2 into P2a (`warden eval` on the labelled
   corpus, = J2, v0.5) and P2b (the bake-off, #178, v0.8).

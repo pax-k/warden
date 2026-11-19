@@ -183,7 +183,7 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 				return fmt.Errorf("ctl socket: %w", err)
 			}
 			api := apiHandler(ctx, cfg, e, log, filepath.Join(cfg.DataDir, "rules.d"), reloader.Register(st))
-			ctlSrv := &http.Server{Handler: api, ReadHeaderTimeout: 10 * time.Second}
+			ctlSrv := &http.Server{Handler: api, ReadHeaderTimeout: 10 * time.Second, ConnContext: ctl.ConnContext}
 			go func() { _ = ctlSrv.Serve(ln) }()
 			defer ctlSrv.Close()
 
@@ -702,11 +702,48 @@ func ctlCmd(load func() (*config.Config, error)) *cobra.Command {
 	decisionLog.Flags().StringVar(&dlLimit, "limit", "", "at most this many rows, newest first (default 100, max 1000)")
 	decisionLog.Flags().StringVar(&dlSince, "since", "", "only assessments after this (RFC3339 or a duration like 24h)")
 
+	var markNote string
+	mark := &cobra.Command{
+		Use:   "mark ID benign|malicious|confirm|reject",
+		Short: "Label an incident (benign, malicious) or an assessment or action (confirm, reject)",
+		Long: `Stores operator feedback in the decision log, with you as the actor
+(ctl:<user>, from the socket). Mark an incident benign or malicious to say what
+it really was. Mark an assessment (a decision-log id) or an action confirm or
+reject to say whether the analyst or the action was right. Labels are kept as
+a history; the newest one counts.`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := client()
+			if err != nil {
+				return err
+			}
+			var v any
+			body, _ := json.Marshal(map[string]string{"id": args[0], "label": args[1], "note": markNote})
+			if err := c.DoBody(cmd.Context(), "POST", "/v1/labels", nil, bytes.NewReader(body), &v); err != nil {
+				return err
+			}
+			return printJSON(cmd, v)
+		},
+	}
+	mark.Flags().StringVar(&markNote, "note", "", "why (one line, up to 500 characters)")
+
+	var lbIncident, lbDecision, lbAction, lbLimit string
+	labels := simple("labels", "List operator labels, newest first", "GET", "/v1/labels",
+		func([]string) url.Values {
+			return url.Values{"incident": {lbIncident}, "decision": {lbDecision}, "action": {lbAction}, "limit": {lbLimit}}
+		}, anyOut)
+	labels.Flags().StringVar(&lbIncident, "incident", "", "only labels on this incident (not on its assessments)")
+	labels.Flags().StringVar(&lbDecision, "decision", "", "only labels on this assessment (a decision-log id)")
+	labels.Flags().StringVar(&lbAction, "action", "", "only labels on this action")
+	labels.Flags().StringVar(&lbLimit, "limit", "", "at most this many (default 100, max 1000)")
+
 	cmd.AddCommand(
 		simple("status", "Show daemon status", "GET", "/v1/status", nil, anyOut),
 		simple("incidents", "List recent incidents", "GET", "/v1/incidents", nil, anyOut),
 		simple("incident ID", "Show one incident", "GET", "/v1/incidents/{}", nil, anyOut),
 		decisionLog,
+		mark,
+		labels,
 		actions,
 		simple("approve ID", "Approve a pending action", "POST", "/v1/actions/{}/approve", nil, anyOut),
 		simple("reject ID", "Reject a pending action", "POST", "/v1/actions/{}/reject", nil, anyOut),

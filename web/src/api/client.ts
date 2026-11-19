@@ -5,6 +5,8 @@ import type {
   AuditResult,
   BacktestSummary,
   ConfigView,
+  DecisionLabel,
+  DecisionRecord,
   EventsPage,
   EvidenceView,
   FeedStatus,
@@ -95,6 +97,9 @@ export interface EventFilter {
   cursor?: string;
 }
 
+/** benign | malicious describe an incident; confirm | reject an assessment or an action. */
+export type LabelValue = "benign" | "malicious" | "confirm" | "reject";
+
 /** What the operator can do with a rule draft. promote/demote switch an approved draft between enforce and monitor. */
 export type DraftVerb = "approve" | "reject" | "retire" | "promote" | "demote";
 
@@ -117,6 +122,18 @@ export const api = {
   action: (id: string) => get<ActionRow>(`/v1/actions/${encodeURIComponent(id)}`),
   approve: (id: string) => request<Action>("POST", `/v1/actions/${encodeURIComponent(id)}/approve`),
   reject: (id: string) => request<Action>("POST", `/v1/actions/${encodeURIComponent(id)}/reject`),
+  decisionLog: (f: { incident?: string; limit?: number }) =>
+    get<DecisionRecord[]>("/v1/decision-log", { incident: f.incident, limit: f.limit }),
+  labels: (f: { incident?: string; decision?: string; action?: string; limit?: number }) =>
+    get<DecisionLabel[]>("/v1/labels", {
+      incident: f.incident,
+      decision: f.decision,
+      action: f.action,
+      limit: f.limit,
+    }),
+  /** Operator feedback; the daemon records who (the dashboard is "web"). */
+  label: (body: { id: string; label: LabelValue; note?: string }) =>
+    request<DecisionLabel>("POST", "/v1/labels", undefined, body),
   bans: () => get<Receipt[]>("/v1/bans"),
   unban: (target: string) =>
     request<{ reverted: number }>("DELETE", `/v1/bans/${encodeURIComponent(target)}`),
