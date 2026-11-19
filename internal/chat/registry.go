@@ -59,3 +59,15 @@ func (s *Service) reindex() {
 }
 
 func (t *tool) isAvailable(s *Service) bool { return t.available == nil || t.available(s) }
+
+// WriteTools lists the offered tools that create records (proposals, drafts,
+// watches); the registry safety test checks it.
+func (s *Service) WriteTools() []string {
+	var out []string
+	for i := range s.tools {
+		if s.tools[i].write && s.tools[i].isAvailable(s) {
+			out = append(out, s.tools[i].Name)
+		}
+	}
+	return out
+}
