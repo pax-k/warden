@@ -41,6 +41,7 @@ Settings are environment variables, so the same command works unattended:
 | `WARDEN_WEBHOOK_URL` | alerts to Slack, Discord or a JSON webhook (kept in `/etc/warden/warden.env`) |
 | `WARDEN_WEBHOOK_FORMAT` | `slack`, `discord` or `json` (default: from the URL) |
 | `WARDEN_TARGET` | deployment target for `warden init --target` (default: `auto`) |
+| `WARDEN_ANTHROPIC_API_KEY` | the analyst's key, stored as `ANTHROPIC_API_KEY` in `/etc/warden/warden.env` (mode 0600) |
 | `WARDEN_ANALYST` | `off` writes the analyst off; the default `anthropic` writes it on, idle until `ANTHROPIC_API_KEY` is set |
 | `WARDEN_WEB=1` | enable the dashboard on 127.0.0.1:9478 and print its login token once |
 | `WARDEN_NO_START=1` | install without starting (for images and snapshots) |
@@ -76,6 +77,10 @@ sudo dnf install ./warden_0.3.0_linux_amd64.rpm
 | `/etc/warden/warden.yaml` | your config, written once by `warden init --write`; upgrades never touch it |
 | `/etc/warden/conf.d/*.yaml` | optional fragments merged before `warden.yaml` (see [profiles and conf.d](#profiles-confd-and-warden-config-explain)) |
 | `/etc/warden/rules.d/` | your own rule packs |
+| `/etc/warden/warden.env` | secrets (API key, webhook URL, dashboard token), mode 0600 |
+| `/etc/warden/init.env` | settings the first-boot kit saved for clones (`WARDEN_NEVER_TOUCH`, ...) |
+| `/var/lib/warden/host-id` | this host's generated id, made on the daemon's first start |
+| `/usr/lib/systemd/system/warden-firstboot.service` | enabled by `warden reset --for-image`: writes a config with `init --write` on a clone's first boot, then disables itself |
 | `/usr/share/doc/warden/warden.example.yaml` | every option, commented |
 
 Upgrade by installing the newer package the same way. The config, the store
@@ -113,6 +118,19 @@ It waits for the network, downloads `install.sh` (pin `WARDEN_VERSION` and
 `WARDEN_INSTALLER_SHA256` for a fleet; set `WARDEN_REPO` to install from a
 fork), logs to
 `/var/log/warden-install.log`, and does nothing if warden is already there.
+It saves the non-secret settings to `/etc/warden/init.env`.
+
+`WARDEN_ANTHROPIC_API_KEY` in the script (or in the environment of
+`install.sh`) stores the analyst's key in `/etc/warden/warden.env`. Any
+process on a cloud VM can read user-data from the metadata service, so
+read [the key](rarecloud-pilot.md#the-anthropic-key) first.
+
+To make an image that each clone sets up for itself, stop the services, run
+`warden reset --for-image` and `cloud-init clean --logs`, then snapshot. On
+the clone's first boot `warden-firstboot.service` runs `warden init --write`
+with the settings in `init.env`, and the daemon makes a new host id. The
+[RareCloud pilot runbook](rarecloud-pilot.md) has the details, the Terraform
+example and the rollback.
 
 ## `warden init` and `warden doctor`
 
@@ -265,7 +283,7 @@ sudo install -m 0644 packs/*.yaml /usr/share/warden/packs/   # shipped packs (nu
 sudo install -d -m 0755 /usr/share/warden/catalogue /usr/share/warden/catalogue/profiles
 sudo install -m 0644 catalogue/*.yaml /usr/share/warden/catalogue/   # targets and services for warden init
 sudo install -m 0644 catalogue/profiles/*.yaml /usr/share/warden/catalogue/profiles/   # config profiles
-sudo install -m 0644 deploy/systemd/*.service /etc/systemd/system/
+sudo install -m 0644 deploy/systemd/*.service /etc/systemd/system/   # includes warden-firstboot
 sudo warden init --write                     # or copy and edit deploy/warden.example.yaml
 ```
 

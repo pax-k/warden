@@ -11,6 +11,9 @@ command -v nft >/dev/null || { echo "nftables missing: did provisioning finish?"
 install -m 0755 warden /usr/local/bin/warden
 id warden >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin warden
 install -d -m 0755 /etc/warden /etc/warden/rules /etc/warden/rules.d
+# conf.d fragments merge into the config: one left from an earlier test
+# (a never-touch range, say) would change what the smoke test sees.
+rm -rf /etc/warden/conf.d
 install -m 0644 rules/*.yaml /etc/warden/rules/
 install -m 0644 deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/
 

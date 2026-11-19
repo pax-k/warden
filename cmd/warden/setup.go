@@ -63,7 +63,9 @@ Every flag has an environment variable, for unattended installs:
   WARDEN_WEBHOOK_URL      alerts to a webhook (stored in warden.env)
   WARDEN_WEBHOOK_FORMAT   slack, discord or json (default: from the URL)
   WARDEN_TARGET           deployment target (default: auto)
-  WARDEN_ANALYST          anthropic (default) or off`,
+  WARDEN_ANALYST          anthropic (default) or off
+  WARDEN_ANTHROPIC_API_KEY  the analyst's key, stored as ANTHROPIC_API_KEY in
+                          warden.env (mode 0600) with --write`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			sys := setup.Host()
@@ -113,6 +115,18 @@ Every flag has an environment variable, for unattended installs:
 				if _, err := setup.SetEnv(sys, envFile, "WARDEN_WEBHOOK_URL", webhookURL); err != nil {
 					return err
 				}
+			}
+			// The key comes only from the environment, never a flag, so it
+			// is not in the process list (ADR 0011).
+			// A new key replaces the old one (a rotated key).
+			if key := os.Getenv("WARDEN_ANTHROPIC_API_KEY"); key != "" {
+				if _, err := setup.UnsetEnv(sys, envFile, "ANTHROPIC_API_KEY"); err != nil {
+					return err
+				}
+				if _, err := setup.SetEnv(sys, envFile, "ANTHROPIC_API_KEY", key); err != nil {
+					return err
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "stored the analyst key as ANTHROPIC_API_KEY in %s (mode 0600)\n", envFile)
 			}
 			printInitSummary(cmd, *cfgPath, backup, envFile, facts, token)
 			return nil

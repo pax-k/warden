@@ -1,0 +1,147 @@
+# RareCloud pilot runbook
+
+How to install warden on RareCloud servers for the pilot, what to measure,
+and how to back out. The kit is in `deploy/rarecloud/`. It is built from
+RareCloud's public documentation and tested on the local VM lab
+(`make vm-lab-kit`); nothing in it has run on RareCloud yet.
+
+warden is installed in **dry-run** everywhere. It records what it would
+block and blocks nothing until an operator switches `policy.mode` to
+`enforce` on a host.
+
+## Install paths
+
+| Product | Path | File |
+|---|---|---|
+| Cloud VM | `userData` at create, run once by cloud-init | `warden-bootstrap.sh` (a `#!` script) or `cloud-init.yaml` (to combine with other cloud-config) |
+| Cloud VM with Terraform | `rarecloud_server.user_data` | `terraform/` |
+| Linux VPS (Virtualizor) | a recipe: Recipes > Add Recipe, shell `sh`, paste the script | `warden-bootstrap.sh` |
+| Linux VPS from an image | the snapshot recipe below | `warden reset --for-image` |
+| Any server over SSH | `curl -fsSL .../install.sh \| sudo WARDEN_NEVER_TOUCH=... sh` | `scripts/install.sh` |
+
+Fill in the settings block at the top of `warden-bootstrap.sh` (or the
+`export` lines in `cloud-init.yaml`), nothing else:
+
+| Setting | What it does |
+|---|---|
+| `WARDEN_NEVER_TOUCH` | **Required in practice.** Ranges warden must never ban: RareCloud's management and monitoring ranges, your bastions and office. Nobody is logged in at first boot, so init cannot find your session the way it does over SSH. |
+| `WARDEN_VERSION`, `WARDEN_INSTALLER_SHA256` | Pin the release and its `install.sh` for a fleet. Empty installs the latest. |
+| `WARDEN_ANTHROPIC_API_KEY` | Optional. The LLM analyst's key, written to `/etc/warden/warden.env` (mode 0600). See [the key](#the-anthropic-key). |
+| `WARDEN_ANALYST` | `off` writes the analyst off. Empty leaves it on and idle until a key is set ([ADR 0011](adr/0011-outbound-data.md)). |
+| `WARDEN_WEBHOOK_URL` | Optional alerts webhook. Not set by default (operator, 2026-11-19). |
+| `WARDEN_BASE_URL` | Optional mirror that holds `install.sh`, the packages and `checksums.txt` (needs `WARDEN_VERSION`). |
+| `WARDEN_REPO` | GitHub `owner/name` to install from. |
+
+The script logs to `/var/log/warden-install.log`, waits up to 5 minutes for
+the network, and does nothing if warden is already installed. It saves the
+non-secret settings to `/etc/warden/init.env` for clones.
+
+### RareCloud's management ranges
+
+Not known yet: they are asked for when there is RareCloud access (D11).
+Until then the kit leaves `WARDEN_NEVER_TOUCH` empty, and you must fill it
+in. warden also never bans private ranges, the metadata address, the
+server's own addresses and its gateways, which init seeds on every host.
+
+### The Anthropic key
+
+RareCloud's API does not store user-data, but the provider documents two
+places where it is still visible:
+
+- any process on the VM can read it from the metadata service;
+- Terraform keeps `user_data` in its state file as plain text.
+
+So a key in user-data is readable by everything on that server and by
+whoever holds the state. On a pilot host you own that may be acceptable.
+Otherwise leave `WARDEN_ANTHROPIC_API_KEY` empty and copy the key in
+afterwards:
+
+```bash
+ssh root@HOST 'umask 077; echo ANTHROPIC_API_KEY=sk-ant-... >> /etc/warden/warden.env; systemctl restart warden'
+```
+
+Without a key the analyst sends nothing, and `warden doctor` says so.
+
+## Terraform
+
+`deploy/rarecloud/terraform/` creates one Cloud VM with the bootstrap as
+user-data and a firewall that keeps the default 22/80/443 rules. It is
+written for provider `RareCloudio/rarecloud` 0.6.0 (checked 2026-11-19).
+
+```bash
+cd deploy/rarecloud/terraform
+export RARECLOUD_TOKEN=...
+terraform init
+terraform apply -var 'ssh_public_key=ssh-ed25519 AAAA...' -var 'never_touch=203.0.113.0/24'
+```
+
+`terraform validate` passes; `apply` has not run yet. The firewall and
+warden do not conflict: the firewall is a static allow list at the
+provider's edge, and warden adds expiring bans on the host.
+
+## Snapshot recipe (VPS images)
+
+To make an image that each clone sets up for itself:
+
+```bash
+# on a server installed with the kit
+systemctl stop warden warden-enforcer
+warden reset --for-image
+cloud-init clean --logs        # if the image uses cloud-init
+poweroff                       # then take the snapshot in the panel
+```
+
+`warden reset --for-image` removes what belongs to this server: the store,
+the host id, `warden.yaml` and its backups (the never-touch list seeded
+with this server's addresses is in it) and the dashboard token. It keeps
+`conf.d/`, `rules.d/`, approved drafts, `init.env`, the rest of
+`warden.env` and downloaded intel and GeoIP data. It enables
+`warden-firstboot.service`.
+
+On a clone's first boot `warden-firstboot.service` sees there is no config
+and runs `warden init --write` with the settings in `/etc/warden/init.env`,
+before the two services start, then disables itself. The daemon then makes
+a new host id. `warden doctor` and `warden ctl health` show it.
+
+## Pilot timeline
+
+Targets to agree with RareCloud, not promises. On hold until there is
+RareCloud access.
+
+1. **Week 0:** the lab is green on Debian 12, Ubuntu 22.04 and 24.04
+   (`make vm-lab-matrix`, `make vm-lab-kit`), and the 12-hour lab soak
+   (`scripts/lab-soak.sh 12h`) shows flat memory and no drops.
+2. **Week 1:** install on a few Cloud VMs and VPSs in dry-run.
+3. **Week 2:** review the dry-run decisions with RareCloud
+   (`warden ctl actions --status dryrun`), then switch the SSH rules to
+   enforce on agreed hosts. Watch for false positives and lockouts. The
+   target is zero.
+4. **Weeks 2 to 3:** Helm on a test Managed Kubernetes cluster in dry-run.
+
+## What to measure
+
+| What | How | Target |
+|---|---|---|
+| Create to doctor green | the time the VM is created until `warden doctor` exits 0 | under 2 minutes, no manual edits (the lab: see the PR for D5) |
+| Memory and CPU | `ps -C warden -o rss,%cpu`, or the soak CSV | flat over 12 hours |
+| Store size | `du -k /var/lib/warden/warden.db*`, the `store` health item | bounded by retention |
+| Drops | `warden_records_dropped_total`, `warden_store_events_dropped_total` | 0 |
+| Unparsed lines | `warden_records_unparsed_total` | low and explained |
+| What would be banned | `warden ctl actions --status dryrun` | reviewed with RareCloud |
+| False positives, lockouts | rejected proposals, support tickets | 0 |
+
+`scripts/lab-soak.sh [DURATION] [CSV]` samples the same numbers on the lab
+VM every 5 minutes while it replays the traffic corpus and runs an SSH brute
+force.
+
+## Rollback
+
+```bash
+apt remove warden      # stops and removes the services and the binary;
+                       # keeps /etc/warden and /var/lib/warden
+apt purge warden       # also deletes them and the inet warden nftables table
+```
+
+Bans already in the kernel expire on their own. The provider firewall is
+never touched. On RPM hosts `dnf remove warden`, then
+`rm -rf /etc/warden /var/lib/warden` by hand.

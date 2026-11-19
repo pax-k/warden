@@ -13,6 +13,19 @@ any address banned without compromising anything.
   forced to `ask` like the analyst's. `warden ctl agent
   status|inbox|show|dismiss|run|runs|pause|resume`. Off by default;
   `agent.daily_token_budget` caps it.
+- **RareCloud pilot kit.** `warden reset --for-image` clears a host's
+  state, host id and config before it is snapshotted; on a clone's first
+  boot `warden-firstboot.service` (enabled by the reset) runs `warden init --write` with the kit's
+  saved settings (`/etc/warden/init.env`). The daemon makes a host id in
+  `/var/lib/warden/host-id`, and doctor prints it. The bootstrap script and
+  `cloud-init.yaml` take `WARDEN_ANTHROPIC_API_KEY`, `WARDEN_ANALYST` and a
+  `WARDEN_BASE_URL` mirror. `deploy/rarecloud/terraform/` creates a Cloud VM
+  with the kit. See [docs/rarecloud-pilot.md](docs/rarecloud-pilot.md).
+- `WARDEN_ANTHROPIC_API_KEY` for `warden init` and `install.sh` stores the
+  analyst's key in `/etc/warden/warden.env` (mode 0600).
+- `scripts/lab-soak.sh` replays the traffic corpus and an SSH brute force on
+  the lab VM and samples memory, CPU, store size, drops and unparsed lines
+  into a CSV. `make vm-lab-kit` proves the first-boot kit on a fresh VM.
 - **`chat.openaicompat`**: the dashboard chat on any OpenAI-compatible
   server with tool calls (Ollama, llama.cpp, vLLM), so it can run on a local
   model.

@@ -8,7 +8,7 @@ NUCLEI_TEMPLATES ?= v10.5.1
 # Release architectures, from release-facts.env (the one list).
 ARCHES   := $(shell . ./release-facts.env && echo $$WARDEN_ARCHES)
 
-.PHONY: demo-v0.3 cve-pack build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke vm-lab vm-lab-matrix vm-lab-upgrade vm-lab-destroy replay clean corpus
+.PHONY: demo-v0.3 cve-pack build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke vm-lab vm-lab-matrix vm-lab-upgrade vm-lab-kit vm-lab-destroy replay clean corpus
 
 build:
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/warden
@@ -98,6 +98,11 @@ vm-lab-matrix:
 
 vm-lab-upgrade:
 	scripts/vm-lab.sh upgrade
+
+# The RareCloud first-boot kit on a fresh VM: recipe, apt remove, cloud-init,
+# snapshot clone (needs goreleaser). See docs/rarecloud-pilot.md.
+vm-lab-kit:
+	scripts/vm-lab.sh kit
 
 vm-lab-destroy:
 	scripts/vm-lab.sh destroy

@@ -16,6 +16,10 @@
 #   WARDEN_WEBHOOK_URL     send alerts to Slack, Discord or any JSON webhook
 #   WARDEN_WEBHOOK_FORMAT  slack | discord | json (default: from the URL)
 #   WARDEN_WEB=1           enable the dashboard on 127.0.0.1:9478
+#   WARDEN_ANTHROPIC_API_KEY  the LLM analyst's key, stored in
+#                          /etc/warden/warden.env (mode 0600); without it the
+#                          analyst is on but sends nothing
+#   WARDEN_ANALYST=off     write the analyst off
 #   WARDEN_NO_START=1      install without starting (images, snapshots)
 #   WARDEN_FORMAT          deb | rpm | tar (default: detected)
 #   WARDEN_BASE_URL        download from a mirror instead of GitHub
@@ -74,7 +78,8 @@ uninstall() {
       sh /usr/local/share/warden/pkg/preremove.sh remove || true
       rm -f /usr/local/bin/warden /etc/systemd/system/warden.service /etc/systemd/system/warden-enforcer.service \
         /etc/systemd/system/warden-geoip.service /etc/systemd/system/warden-geoip.timer \
-        /etc/systemd/system/warden-intel.service /etc/systemd/system/warden-intel.timer
+        /etc/systemd/system/warden-intel.service /etc/systemd/system/warden-intel.timer \
+        /etc/systemd/system/warden-firstboot.service
       rm -rf /usr/local/share/warden /usr/local/share/doc/warden
       [ -d /run/systemd/system ] && systemctl daemon-reload || true
       ;;
