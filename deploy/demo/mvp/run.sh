@@ -334,12 +334,19 @@ step12() {
   fi
 }
 
+# briefed: a briefing with warden's counts from this daemon (its own
+# journal, not an earlier run's) and in the inbox.
+briefed() {
+  h1 'journalctl -u warden _SYSTEMD_INVOCATION_ID=$(systemctl show -p InvocationID --value warden) -o cat --no-pager | grep -q "Counted by warden"' &&
+    [ "$(ctl1 'agent inbox --state all' | jq '[.[] | select(.job == "briefing")] | length')" -gt 0 ]
+}
+
 step13() {
   echo "== 13. The morning briefing (reporting.digest_every: 2m in the demo)"
   local b
-  until_ok 180 "h1 \"journalctl -u warden --since -4min -o cat | grep -q 'Counted by warden'\""
+  until_ok 180 briefed
   b=$(ctl1 'agent inbox --state all' | jq -r '[.[] | select(.job == "briefing")] | length')
-  if h1 "journalctl -u warden --since -4min -o cat | grep -q 'Counted by warden'" && [ "${b:-0}" -gt 0 ]; then
+  if briefed; then
     if [ "$MODE" = fake ]; then
       note 13 "briefing in the inbox and on notifier.stdout with warden's counts; ranking needs a model (chat.offline)"
     else
