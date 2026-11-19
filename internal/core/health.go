@@ -23,6 +23,9 @@ type HealthItem struct {
 	Status    string     `json:"status"`
 	Reason    string     `json:"reason,omitempty"`
 	Since     *time.Time `json:"since,omitempty"`
+	// volatile marks a reason that changes all the time while ok (sizes):
+	// only status changes republish health.
+	volatile bool
 }
 
 // Health is the daemon's overall state: the worst component wins.
@@ -37,8 +40,8 @@ func (h Health) signature() string {
 	b.WriteString(h.Status)
 	for _, it := range h.Items {
 		reason := it.Reason
-		if it.Component == "store" && it.Status == HealthOK {
-			reason = "" // sizes change all the time; publish only status changes
+		if it.volatile && it.Status == HealthOK {
+			reason = ""
 		}
 		fmt.Fprintf(&b, "|%s=%s:%s", it.Component, it.Status, reason)
 	}
@@ -171,7 +174,7 @@ func (e *Engine) storeHealth() HealthItem {
 }
 
 func storeItem(size int64, free func() (uint64, bool)) HealthItem {
-	it := HealthItem{Component: "store", Status: HealthOK}
+	it := HealthItem{Component: "store", Status: HealthOK, volatile: true}
 	avail, ok := free()
 	if !ok {
 		it.Reason = fmt.Sprintf("%s on disk; free space unknown", bytesText(uint64(max(size, 0))))

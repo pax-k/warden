@@ -101,6 +101,22 @@ policy:
 		t.Fatalf("replace: applied %d, old %s", len(applied), old.Status)
 	}
 
+	// A list file that goes away is reported, not served from the cache.
+	lp, _ := intel.Paths(intelDir, "test-feed")
+	saved, err := os.ReadFile(lp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(lp)
+	e.syncFeeds(ctx)
+	if f := e.Feeds(); len(f) != 1 || f[0].Problem == "" {
+		t.Fatalf("missing list file: %+v", f)
+	}
+	if err := os.WriteFile(lp, saved, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.syncFeeds(ctx)
+
 	// Reconcile sends the prefixes of the active set again.
 	rs, _ := st.ActiveReceipts(ctx, time.Now())
 	rs = e.fillFeedReceipts(ctx, rs)

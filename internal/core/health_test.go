@@ -52,9 +52,13 @@ func TestStoreHealth(t *testing.T) {
 			t.Errorf("free %d: %+v", tc.free, it)
 		}
 	}
-	a := Health{Items: []HealthItem{{Component: "store", Status: HealthOK, Reason: "1 MiB"}}}
-	b := Health{Items: []HealthItem{{Component: "store", Status: HealthOK, Reason: "2 MiB"}}}
+	a := Health{Items: []HealthItem{storeItem(1<<20, func() (uint64, bool) { return 50 << 30, true })}}
+	b := Health{Items: []HealthItem{storeItem(2<<20, func() (uint64, bool) { return 49 << 30, true })}}
 	if a.signature() != b.signature() {
 		t.Error("a growing store must not republish health")
+	}
+	c := Health{Items: []HealthItem{storeItem(2<<20, func() (uint64, bool) { return 10 << 20, true })}}
+	if a.signature() == c.signature() {
+		t.Error("a status change must republish health")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -277,6 +278,11 @@ func (e *Engine) syncFeeds(ctx context.Context) {
 		}
 		out[l.Name] = st
 	}
+	for name := range e.feedCache { // lists removed from config
+		if _, ok := out[name]; !ok {
+			delete(e.feedCache, name)
+		}
+	}
 	e.feedsMu.Lock()
 	e.feeds = out
 	e.feedsMu.Unlock()
@@ -311,7 +317,10 @@ func (r *feedSplitResult) ipSet() *netipx.IPSet {
 // the cut are unchanged. Caller holds feedSyncMu.
 func (e *Engine) feedSplit(dir, name string, cut []netip.Prefix, cutKey string) (*feedSplitResult, intel.Meta, error) {
 	if meta, ok := intel.ReadMeta(dir, name); ok && meta.SHA256 != "" {
-		if r := e.feedCache[name]; r != nil && r.meta == meta.SHA256 && r.cut == cutKey {
+		lp, _ := intel.Paths(dir, name)
+		if _, err := os.Stat(lp); err != nil {
+			delete(e.feedCache, name) // the list went: report the read error below
+		} else if r := e.feedCache[name]; r != nil && r.meta == meta.SHA256 && r.cut == cutKey {
 			e.Metrics.Inc("warden_feed_split_cache_hits_total")
 			return r, meta, nil
 		}
