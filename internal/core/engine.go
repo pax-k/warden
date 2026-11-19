@@ -91,6 +91,8 @@ type Engine struct {
 	// investigate, when set, receives new and escalated incidents instead
 	// of the analyst (the agent's Investigate job). It must not block.
 	investigate func(id, key string, sev model.Severity)
+	scorer      *scorerRunner
+	scorerIdle  string
 	// briefer, when set, turns each digest period into a briefing report
 	// (the agent's Briefing job). digest is nil when nothing happened.
 	briefer func(ctx context.Context, digest *model.Report, since, now time.Time) (*model.Report, error)
@@ -301,6 +303,17 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 			e.analyst = newAnalystRunner(e, cfg.Analyst.DisplayName(), a)
 		}
 	}
+	if cfg.Scorer.Enabled {
+		s, err := Provision[module.Scorer](ctx, cfg.Scorer.ModuleSpec, deps)
+		if err != nil {
+			errs = append(errs, err)
+		} else if i, ok := s.(module.Idler); ok && i.Idle() != "" {
+			e.scorerIdle = i.Idle()
+			e.log.Info("scorer idle", "module", cfg.Scorer.Module, "reason", e.scorerIdle)
+		} else {
+			e.scorer = newScorerRunner(e, cfg.Scorer.DisplayName(), s)
+		}
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -418,6 +431,9 @@ func (e *Engine) Run(ctx context.Context) error {
 	if e.analyst != nil {
 		e.analyst.start(gctx)
 	}
+	if e.scorer != nil {
+		e.scorer.start(gctx)
+	}
 
 	g.Go(func() error {
 		for r := range raw {
@@ -427,6 +443,9 @@ func (e *Engine) Run(ctx context.Context) error {
 			e.store.Flush()
 			if e.analyst != nil {
 				e.analyst.drain()
+			}
+			if e.scorer != nil {
+				e.scorer.drain()
 			}
 			cancel()
 		}
@@ -459,6 +478,9 @@ func (e *Engine) Run(ctx context.Context) error {
 	err := g.Wait()
 	if e.analyst != nil {
 		e.analyst.stop()
+	}
+	if e.scorer != nil {
+		e.scorer.stop()
 	}
 	repCancel()
 	<-repDone
@@ -595,6 +617,9 @@ func (e *Engine) onSignal(ctx context.Context, s model.Signal) {
 		// Below the alert threshold: only notifiers with their own threshold
 		// (sightings) see it.
 		e.rep.SendFiltered(report.Incident(e.cfg.Host, &snapshot, acts))
+	}
+	if e.scorer != nil && !quiet && (res.New || res.Escalated) && inc.Severity >= e.cfg.Scorer.MinSeverity {
+		e.scorer.enqueue(snapshot.ID)
 	}
 	switch {
 	case quiet || !(res.New || res.Escalated):

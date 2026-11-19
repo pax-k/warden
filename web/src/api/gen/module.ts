@@ -277,6 +277,21 @@ export type RuleLister = any;
 export type Analyst = 
     Module;
 /**
+ * Scorer answers a fixed, versioned set of typed questions about an
+ * incident's evidence (J1, scorer.jev). It sees only the scorer state the
+ * engine builds (no addresses, user names, paths or raw lines) and never
+ * proposes actions.
+ */
+export type Scorer = 
+    Module;
+/**
+ * ScorerState is what a scorer may send: the JSON object and its hash.
+ */
+export interface ScorerState {
+  State: unknown;
+  Hash: string;
+}
+/**
  * Auditor inspects the host. It must be read-only.
  */
 export type Auditor = 

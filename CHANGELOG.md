@@ -29,6 +29,16 @@ any address banned without compromising anything.
   forced to `ask` like the analyst's. `warden ctl agent
   status|inbox|show|dismiss|run|runs|pause|resume`. Off by default;
   `agent.daily_token_budget` caps it.
+- **Jev scorer, shadow mode (J1).** `scorer.jev` asks TypeSafe's Jev five
+  typed questions about an incident (intent, credential misuse, exploit
+  progress, collateral, urgency) and records every answer with its full
+  probabilities, the model id Jev returned and the hash of the state sent, in
+  the decision log and on the incident page. Off by default. It sends the
+  incident's behaviour without the address, user names, paths, User-Agent
+  strings, log lines or timestamps. In this release nothing acts on the
+  answers. See install.md, "The Jev scorer".
+- The decision log records scorer rows: state hash, questions version,
+  latency, tokens and the error of a failed call (new store migration).
 - **RareCloud pilot kit.** `warden reset --for-image` clears a host's
   state, host id and config before it is snapshotted; on a clone's first
   boot `warden-firstboot.service` (enabled by the reset) runs `warden init --write` with the kit's

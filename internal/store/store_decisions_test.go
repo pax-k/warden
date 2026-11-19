@@ -133,3 +133,39 @@ func TestDecisionLog(t *testing.T) {
 		})
 	}
 }
+
+// Scorer rows keep the state hash, questions version, error, latency,
+// tokens and full probabilities (J1).
+func TestDecisionLogScorerRow(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(filepath.Join(t.TempDir(), "w.db"), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	conf := 0.8
+	in := DecisionRecord{ID: "s1", IncidentID: "inc1", Time: time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC), By: "scorer:jev",
+		Model: "jev-1.13.0", ModelVersion: "jev-1.13.0", EvidenceHash: "e", StateHash: "st", QuestionsVersion: 1,
+		Verdict: "malicious", Confidence: 0.8, LatencyMS: 120, TokensIn: 900, TokensOut: 10,
+		Answers: []model.Answer{{Question: "intent", Kind: "choice", Answer: "credential_attack", Probability: 0.8,
+			Probabilities: map[string]float64{"credential_attack": 0.8, "recon_scan": 0.2}, Confidence: &conf}}}
+	if err := s.SaveDecision(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	bad := DecisionRecord{ID: "s2", IncidentID: "inc1", Time: in.Time.Add(time.Second), By: "scorer:jev", Verdict: "unknown", Error: "answer intent: choice \"x\" is not an option"}
+	if err := s.SaveDecision(ctx, bad); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.FindDecisions(ctx, DecisionFilter{IncidentID: "inc1"})
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%v %v", got, err)
+	}
+	g := got[1]
+	if g.StateHash != "st" || g.QuestionsVersion != 1 || g.LatencyMS != 120 || g.TokensIn != 900 || g.TokensOut != 10 ||
+		g.Answers[0].Probabilities["recon_scan"] != 0.2 || g.Answers[0].Confidence == nil || *g.Answers[0].Confidence != 0.8 {
+		t.Errorf("scorer row: %+v", g)
+	}
+	if got[0].Error != bad.Error || got[0].Verdict != "unknown" {
+		t.Errorf("error row: %+v", got[0])
+	}
+}
