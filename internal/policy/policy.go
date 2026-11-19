@@ -309,7 +309,8 @@ func (c *Config) Decide(p model.Proposal, st State) model.Decision {
 
 	// 4. Hard limit (ADR 0004, 0005): proposals written by a language model
 	// (the analyst, the chat agent or the proactive agent, ADR 0010) never run automatically, whatever the
-	// configured rules say.
+	// configured rules say. Nor do bans shared from another host through the
+	// hub (ADR 0013): that host's operator approved them, not this one's.
 	if d.Verdict == model.VerdictAuto {
 		switch {
 		case strings.HasPrefix(p.By, "analyst:"):
@@ -318,6 +319,8 @@ func (c *Config) Decide(p model.Proposal, st State) model.Decision {
 			d.Verdict, d.Reason = model.VerdictAsk, d.Reason+"; chat proposals require approval"
 		case strings.HasPrefix(p.By, "agent:"):
 			d.Verdict, d.Reason = model.VerdictAsk, d.Reason+"; agent proposals require approval"
+		case strings.HasPrefix(p.By, "hub:"):
+			d.Verdict, d.Reason = model.VerdictAsk, d.Reason+"; bans shared through the hub require approval"
 		}
 	}
 
