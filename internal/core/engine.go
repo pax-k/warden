@@ -91,7 +91,10 @@ type Engine struct {
 	// investigate, when set, receives new and escalated incidents instead
 	// of the analyst (the agent's Investigate job). It must not block.
 	investigate func(id, key string, sev model.Severity)
-	bus         *Bus
+	// briefer, when set, turns each digest period into a briefing report
+	// (the agent's Briefing job). digest is nil when nothing happened.
+	briefer func(ctx context.Context, digest *model.Report, since, now time.Time) (*model.Report, error)
+	bus     *Bus
 	// extra holds detectors added at runtime (approved rule drafts). It is
 	// replaced wholesale, never mutated, so the hot path reads it lock-free.
 	extra atomic.Pointer[[]namedDetector]
@@ -316,6 +319,12 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 // analyst (the agent's Investigate job). Call it before Run; fn must not
 // block.
 func (e *Engine) SetInvestigator(fn func(id, key string, sev model.Severity)) { e.investigate = fn }
+
+// SetBriefer replaces each digest with fn's briefing; a failed briefing
+// falls back to the digest. Call it before Run.
+func (e *Engine) SetBriefer(fn func(ctx context.Context, digest *model.Report, since, now time.Time) (*model.Report, error)) {
+	e.briefer = fn
+}
 
 // Ledger is the daily token ledger shared by every model consumer.
 func (e *Engine) Ledger() *ledger.Ledger { return e.ledger }

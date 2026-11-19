@@ -5,7 +5,8 @@ async function login(page: Page) {
   await page.goto("/");
   await page.getByLabel("Login token").fill(TOKEN);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Live" })).toBeVisible();
+  // The agent runs in testdata/dev.yaml, so the home page is its inbox.
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
 }
 
 test("rejects a wrong token", async ({ page }) => {
@@ -17,6 +18,7 @@ test("rejects a wrong token", async ({ page }) => {
 
 test("live page shows replayed activity", async ({ page }) => {
   await login(page);
+  await page.getByRole("link", { name: "Live", exact: true }).click();
   await expect(page.getByRole("img", { name: /Events over time: 67 events/ })).toBeVisible();
   await expect(page.getByRole("region", { name: "Top sources" })).toBeVisible();
   await expect(page.getByRole("link", { name: "198.51.100.99" }).first()).toBeVisible();
@@ -148,6 +150,7 @@ test("simulate a hand-written rule without saving it", async ({ page }) => {
 
 test("a watch created from chat shows on the live page with notifications off", async ({ page }) => {
   await login(page);
+  await page.getByRole("link", { name: "Live", exact: true }).click();
   await page.getByRole("button", { name: /Ask warden/ }).click();
   const panel = page.getByRole("complementary", { name: "Ask warden" });
   await panel.getByRole("button", { name: "New conversation" }).click();
@@ -162,6 +165,7 @@ test("a watch created from chat shows on the live page with notifications off", 
 
 test("the map places sources and marks blocked ones", async ({ page }) => {
   await login(page);
+  await page.getByRole("link", { name: "Live", exact: true }).click();
   const map = page.getByRole("region", { name: /Map of \d+ source addresses/ });
   await expect(map).toBeVisible();
   // The replayed SSH brute-forcer is blocked; the demo GeoIP database puts it in São Paulo.
@@ -192,4 +196,28 @@ test("stop cancels a chat answer on the server", async ({ page, request }) => {
   expect(resp.status()).toBe(200);
   expect(await resp.json()).toEqual({ cancelled: false });
   expect((await request.post(`/api/v1/chat/conversations/${conv.id}/cancel`)).status()).toBe(401);
+});
+
+test("the agent investigates; dismissing its case as wrong labels the assessment", async ({ page }) => {
+  await login(page);
+  const incs = (await (await page.request.get("/api/v1/incidents?limit=50")).json()) as { id: string; key: string }[];
+  const inc = incs.find((i) => i.key === "src_ip:198.51.100.23");
+  expect(inc).toBeTruthy();
+  const run = await page.request.post("/api/v1/agent/run", { data: { job: "investigate", ref: inc?.id } });
+  expect(((await run.json()) as { status: string }).status).toBe("done");
+  await page.reload();
+  const item = page.getByTestId("inbox-item").filter({ hasText: `incident ${inc?.id}` });
+  await expect(item).toBeVisible();
+  await item.getByRole("button", { name: "wrong" }).click();
+  await expect(item).toHaveCount(0);
+  const ds = (await (await page.request.get(`/api/v1/decision-log?incident=${inc?.id}`)).json()) as {
+    by: string;
+    labels: { label: string; actor: string }[];
+  }[];
+  expect(ds[0]?.by).toBe("agent:investigate");
+  // Labels on the incident itself (another test marks it) come along too.
+  expect(ds[0]?.labels.map((l) => `${l.label}/${l.actor}`)).toContain("reject/web");
+  await page.getByRole("link", { name: "Agent activity" }).first().click();
+  await expect(page.getByRole("heading", { name: "Agent activity" })).toBeVisible();
+  await expect(page.getByText("submit_assessment").first()).toBeVisible();
 });
