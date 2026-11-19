@@ -52,7 +52,7 @@ func TestMonitorRulesDoNotAlert(t *testing.T) {
 	signal := func(ip string) {
 		ev := model.Event{ID: model.NewID(time.Now()), Time: time.Now(), Kind: model.KindHTTPRequest, SrcIP: mustAddr(ip), Fields: map[string]string{"path": "/x"}}
 		for _, s := range det.Observe(&ev) {
-			e.onSignal(ctx, s)
+			e.onSignal(ctx, s, nil)
 		}
 	}
 	alerts := func() int {

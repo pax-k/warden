@@ -6,7 +6,7 @@ in-container runtime firewall: what fits a host daemon that reads logs, and
 what does not.
 
 **Progress:** R0–R5 shipped in v0.2.0 (#25, #28–#31, #33); see the
-[roadmap](roadmap.md) for what each delivered. R6 shipped in v0.4.0 (#19, PR #191). R7–R10 are open (#20–#23). Pack tests,
+[roadmap](roadmap.md) for what each delivered. R6 shipped in v0.4.0 (#19, PR #191). R7 is on `main` for v0.5 (#20, PR #241). R8–R10 are open (#21–#23). Pack tests,
 which complement the backtest, shipped as I2 in the [integrations plan](integrations-plan.md) (#39).
 
 ## Principle
@@ -161,6 +161,16 @@ Shipped in v0.4.0 (#19, PR #191). What shipped, where it differs from the first 
 - Events and incidents carry the container name; the dashboard filters on it.
 - Do not read `/var/lib/docker/containers/*` (root-only) or the Docker socket
   (root-equivalent) from the daemon.
+
+As built (2026-11-19): a `source.journald` with `containers:` (rules of
+`name` and/or `image` globs and a `tag`) reads `_COMM=dockerd` entries and
+keeps only those journald marks `_UID=0`. A container no rule covers, or a
+line another process forged with `CONTAINER_NAME`, is skipped and counted.
+The core copies `container` and `image` onto events, and incidents list up
+to 8 containers. `warden.service` adds `InaccessiblePaths` for
+`/var/lib/docker`, `/run/docker.sock`, `/run/containerd` and
+`/var/lib/containerd`; a test checks the unit and that no daemon code names
+those paths, and the lab smoke checks it on a host with Docker.
 
 ## R8: container posture audit
 

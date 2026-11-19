@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"path"
 	"regexp"
 	"strconv"
 	"time"
@@ -37,7 +38,36 @@ type config struct {
 	// don't mix with units and identifiers.
 	Matches [][]string `yaml:"matches"`
 	Kernel  bool       `yaml:"kernel"`
+	// Containers reads what containers log through the Docker journald
+	// driver (R7) and picks a parser tag per container, by name or image
+	// glob; the first rule that matches wins. A source with containers
+	// reads nothing else. Empty: off.
+	Containers []containerRule `yaml:"containers"`
 }
+
+type containerRule struct {
+	Name  string `yaml:"name"`  // glob on CONTAINER_NAME, e.g. shop-*
+	Image string `yaml:"image"` // glob on IMAGE_NAME, e.g. nginx*
+	Tag   string `yaml:"tag"`   // the parser tag for its lines, e.g. nginx
+}
+
+// match reports whether the rule covers a container. Both globs must
+// match when both are set.
+func (c containerRule) match(name, image string) bool {
+	if c.Name != "" {
+		if ok, _ := path.Match(c.Name, name); !ok {
+			return false
+		}
+	}
+	if c.Image != "" {
+		if ok, _ := path.Match(c.Image, image); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+var tagRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,63}$`)
 
 // maxFields bounds the fields list; fieldRE keeps names to journal field
 // syntax, so they never collide with the lower-case meta keys.
@@ -78,6 +108,25 @@ func (s *Source) Provision(_ context.Context, d module.Deps, c module.Config) er
 	if (len(cfg.Matches) > 0 || cfg.Kernel) && (len(cfg.Units) > 0 || len(cfg.Identifiers) > 0) {
 		return fmt.Errorf("source.journald: matches and kernel go in a source of their own, without units or identifiers")
 	}
+	if len(cfg.Containers) > 0 && (len(cfg.Matches) > 0 || cfg.Kernel || len(cfg.Units) > 0 || len(cfg.Identifiers) > 0) {
+		return fmt.Errorf("source.journald: containers go in a source of their own, without units, identifiers, matches or kernel")
+	}
+	if len(cfg.Containers) > maxFields {
+		return fmt.Errorf("source.journald: containers: at most %d rules", maxFields)
+	}
+	for i, c := range cfg.Containers {
+		if c.Name == "" && c.Image == "" {
+			return fmt.Errorf("source.journald: containers[%d]: set name or image", i)
+		}
+		if !tagRE.MatchString(c.Tag) {
+			return fmt.Errorf("source.journald: containers[%d]: tag %q: the parser tag, e.g. nginx", i, c.Tag)
+		}
+		for _, g := range []string{c.Name, c.Image} {
+			if _, err := path.Match(g, ""); err != nil {
+				return fmt.Errorf("source.journald: containers[%d]: bad glob %q", i, g)
+			}
+		}
+	}
 	if len(cfg.Matches) > maxFields {
 		return fmt.Errorf("source.journald: matches: at most %d groups", maxFields)
 	}
@@ -107,6 +156,11 @@ func (s *Source) args(cursor string) []string {
 	}
 	for _, id := range s.cfg.Identifiers {
 		a = append(a, "-t", id)
+	}
+	if len(s.cfg.Containers) > 0 {
+		// The Docker daemon writes the journald driver's entries; the
+		// record is checked again with the trusted fields (container).
+		a = append(a, "_COMM=dockerd")
 	}
 	groups := s.cfg.Matches
 	if s.cfg.Kernel {
@@ -164,6 +218,29 @@ type entry struct {
 	CDUID     field `json:"COREDUMP_UID"`
 	CDSignal  field `json:"COREDUMP_SIGNAL_NAME"`
 	CDExe     field `json:"COREDUMP_EXE"`
+	// The Docker journald driver's fields (R7).
+	ContainerName field `json:"CONTAINER_NAME"`
+	ContainerID   field `json:"CONTAINER_ID"`
+	ImageName     field `json:"IMAGE_NAME"`
+}
+
+// container picks the tag for a Docker journald-driver entry. Only an
+// entry journald says dockerd wrote as root counts: any other process can
+// set CONTAINER_NAME on its own lines. skip names why an entry is left out
+// ("" for the Docker daemon's own lines, which are not counted).
+func (s *Source) container(e *entry) (tag, skip string) {
+	switch {
+	case e.ContainerName.s == "":
+		return "", ""
+	case e.Comm.s != "dockerd" || e.UID.s != "0":
+		return "", "container_untrusted"
+	}
+	for _, c := range s.cfg.Containers {
+		if c.match(e.ContainerName.s, e.ImageName.s) {
+			return c.Tag, ""
+		}
+	}
+	return "", "container_unmatched"
 }
 
 // record builds the raw record for one entry, copying the configured fields.
@@ -258,7 +335,18 @@ func (s *Source) follow(ctx context.Context, cursor string, emit func(model.RawR
 		if us, err := strconv.ParseInt(e.Realtime.s, 10, 64); err == nil {
 			t = time.UnixMicro(us).UTC()
 		}
-		emit(s.record(line, &e, t))
+		if len(s.cfg.Containers) == 0 {
+			emit(s.record(line, &e, t))
+		} else if tag, skip := s.container(&e); tag != "" {
+			r := s.record(line, &e, t)
+			r.Tag = tag
+			r.Meta[model.FieldContainer] = clip(e.ContainerName.s)
+			r.Meta["container_id"] = clip(e.ContainerID.s)
+			r.Meta[model.FieldImage] = clip(e.ImageName.s)
+			emit(r)
+		} else if skip != "" {
+			s.deps.Add(`warden_source_lines_skipped_total{source="`+s.deps.Name+`",reason="`+skip+`"}`, 1)
+		}
 		last = e.Cursor.s
 		if s.deps.State != nil && last != "" && time.Since(lastSave) > 2*time.Second {
 			_ = s.deps.State.SetState(ctx, s.key, last)
@@ -278,6 +366,14 @@ func (s *Source) follow(ctx context.Context, cursor string, emit func(model.RawR
 		return readErr
 	}
 	return waitErr
+}
+
+// clip bounds a container name, id or image (Docker caps names at 255).
+func clip(s string) string {
+	if len(s) > 256 {
+		return s[:256]
+	}
+	return s
 }
 
 // readEntries calls line for each newline-terminated entry in r, and
