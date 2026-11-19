@@ -42,6 +42,9 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 ReadWritePaths=/var/lib/warden /run/wardend
+# Never the container runtime (R7): container logs reach warden through the
+# journal, and the Docker socket is as good as root.
+InaccessiblePaths=-/var/lib/docker -/run/docker.sock -/run/containerd -/var/lib/containerd
 RestrictSUIDSGID=yes
 ProtectKernelLogs=yes
 ProtectHostname=yes

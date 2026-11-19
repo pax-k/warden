@@ -50,6 +50,15 @@ sources:
   #   module: source.file
   #   tag: fault
   #   config: { path: /var/log/php8.2-fpm.log }
+  # Container logs (R7) through Docker's journald log driver
+  # ({"log-driver": "journald"} in /etc/docker/daemon.json). A parser tag per
+  # container, by name or image glob; the first match wins. Off unless set.
+  # - name: containers
+  #   module: source.journald
+  #   config:
+  #     containers:
+  #       - { name: "shop-*", tag: nginx }
+  #       - { image: "caddy*", tag: caddy }
 
 parsers:
   - module: parser.sshd
@@ -176,6 +185,17 @@ detectors:
   #     min_value: 5           # points below this never signal
   #     max_keys: 10000        # per-source and per-account series and profiles, each
   #     cooldown: 10m
+  # YARA hits (scan:) tied to web traffic: a request for a flagged file, and a
+  # POST to an upload endpoint followed by a flagged file in an upload dir.
+  # Both are critical and propose a ban; they start in monitor (dry runs).
+  # - module: detector.filetraffic
+  #   config:
+  #     mode: monitor          # enforce lets policy apply the bans
+  #     ttl: 24h               # of the proposed ban
+  #     window: 10m            # POST, then the file's mtime within this
+  #     upload_paths: [upload]                     # lower-case substrings of upload endpoints
+  #     upload_dirs: [/upload, /tmp/, /var/tmp/, /dev/shm/]
+  #     webroots: [/var/www/html, /var/www, /srv/www, /srv/http, /usr/share/nginx/html]
 
 correlation:
   window: 1h                   # signals for the same key within this window form one incident

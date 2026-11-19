@@ -94,6 +94,7 @@ export interface EventFilter {
   user?: string;
   kind?: string;
   source?: string;
+  container?: string;
   q?: string;
   since?: string;
   until?: string;
@@ -117,8 +118,14 @@ export const api = {
   events: (f: EventFilter) => get<EventsPage>("/v1/events", { ...f }),
   histogram: (f: EventFilter & { bucket?: string }) => get<Histogram>("/v1/stats/histogram", { ...f }),
   top: (f: EventFilter) => get<TopStats>("/v1/stats/top", { ...f }),
-  incidents: (f: { key?: string; state?: string; min_severity?: string; since?: string; limit?: number }) =>
-    get<Incident[]>("/v1/incidents", f),
+  incidents: (f: {
+    key?: string;
+    state?: string;
+    min_severity?: string;
+    container?: string;
+    since?: string;
+    limit?: number;
+  }) => get<Incident[]>("/v1/incidents", f),
   incident: (id: string) => get<Incident>(`/v1/incidents/${encodeURIComponent(id)}`),
   evidence: (id: string) => get<EvidenceView>(`/v1/incidents/${encodeURIComponent(id)}/evidence`),
   actions: (f: { status?: string; target?: string; incident?: string; limit?: number }) =>

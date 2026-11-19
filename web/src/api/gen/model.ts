@@ -81,6 +81,7 @@ export const FieldPack = "pack"; // the rule's pack
 export const FieldSHA256 = "sha256"; // the file's content hash
 export const FieldAuthor = "author"; // the rule's author
 export const FieldLicense = "license"; // the rule's licence
+export const FieldMTime = "mtime"; // a file's modification time, RFC 3339
 export const FieldSeverity = "severity";
 /**
  * host.harden (F2)
@@ -88,10 +89,15 @@ export const FieldSeverity = "severity";
 export const FieldResult = "result"; // applied, failed, rolled_back
 export const FieldBackup = "backup"; // the backup's name under /var/lib/warden/harden
 /**
+ * Any event from a container's log (R7, the Docker journald driver).
+ */
+export const FieldContainer = "container"; // the container's name
+export const FieldImage = "image"; // its image
+/**
  * Well-known event field names. Parsers that fill one of these use the
  * name here, so rules and detectors work the same on every log format.
  */
-export type Field = typeof FieldService | typeof FieldMethod | typeof FieldPort | typeof FieldPath | typeof FieldURI | typeof FieldStatus | typeof FieldBytes | typeof FieldReferer | typeof FieldUA | typeof FieldUAClass | typeof FieldProto | typeof FieldReason | typeof FieldInvalidUser | typeof FieldTitle | typeof FieldRef | typeof FieldFault | typeof FieldUnit | typeof FieldComm | typeof FieldPID | typeof FieldUID | typeof FieldSignal | typeof FieldOrigin | typeof FieldPlanned | typeof FieldPool | typeof FieldFile | typeof FieldRule | typeof FieldPack | typeof FieldSHA256 | typeof FieldAuthor | typeof FieldLicense | typeof FieldSeverity | typeof FieldResult | typeof FieldBackup;
+export type Field = typeof FieldService | typeof FieldMethod | typeof FieldPort | typeof FieldPath | typeof FieldURI | typeof FieldStatus | typeof FieldBytes | typeof FieldReferer | typeof FieldUA | typeof FieldUAClass | typeof FieldProto | typeof FieldReason | typeof FieldInvalidUser | typeof FieldTitle | typeof FieldRef | typeof FieldFault | typeof FieldUnit | typeof FieldComm | typeof FieldPID | typeof FieldUID | typeof FieldSignal | typeof FieldOrigin | typeof FieldPlanned | typeof FieldPool | typeof FieldFile | typeof FieldRule | typeof FieldPack | typeof FieldSHA256 | typeof FieldAuthor | typeof FieldLicense | typeof FieldMTime | typeof FieldSeverity | typeof FieldResult | typeof FieldBackup | typeof FieldContainer | typeof FieldImage;
 /**
  * KindInfo describes one event kind.
  */
@@ -222,7 +228,16 @@ export interface Incident {
    * Labels merged from the incident's signals.
    */
   labels?: Labels;
+  /**
+   * Containers whose logs the incident's signals came from (R7), at most
+   * MaxIncidentContainers.
+   */
+  containers?: string[];
 }
+/**
+ * MaxIncidentContainers bounds Incident.Containers.
+ */
+export const MaxIncidentContainers = 8;
 /**
  * ActionKind names something an actuator can do.
  */

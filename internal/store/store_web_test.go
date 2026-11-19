@@ -176,3 +176,33 @@ func TestRuleHitsAndFilters(t *testing.T) {
 		t.Fatalf("want ErrNotFound, got %v", err)
 	}
 }
+
+// Events and incidents filter on the container they came from (R7).
+func TestContainerFilters(t *testing.T) {
+	ctx := context.Background()
+	st, base := seeded(t)
+	for i, c := range []string{"shop-web", "blog", "shop-web"} {
+		ts := base.Add(time.Hour + time.Duration(i)*time.Second)
+		st.AppendEvent(model.Event{ID: model.NewID(ts), Time: ts, Source: "containers", Kind: model.KindHTTPRequest,
+			SrcIP: netip.MustParseAddr("198.51.100.3"), Fields: map[string]string{model.FieldContainer: c}, Raw: "GET /"})
+	}
+	st.Flush()
+	if got, err := st.QueryEvents(ctx, module.EventQuery{Container: "shop-web"}); err != nil || len(got) != 2 {
+		t.Fatalf("events: %d %v", len(got), err)
+	}
+	if n, err := st.CountEvents(ctx, module.EventQuery{Container: "nope"}); err != nil || n != 0 {
+		t.Fatalf("count: %d %v", n, err)
+	}
+	for i, cs := range [][]string{{"shop-web", "blog"}, nil, {"blog"}} {
+		inc := model.Incident{ID: fmt.Sprintf("inc-%d", i), Key: fmt.Sprintf("src_ip:198.51.100.%d", i+10), Opened: base, Updated: base, State: model.IncidentOpen, Containers: cs}
+		if err := st.SaveIncident(ctx, &inc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for c, want := range map[string]int{"shop-web": 1, "blog": 2, "": 3, "x": 0} {
+		got, err := st.FindIncidents(ctx, IncidentFilter{Container: c})
+		if err != nil || len(got) != want {
+			t.Errorf("incidents in %q: %d %v, want %d", c, len(got), err, want)
+		}
+	}
+}

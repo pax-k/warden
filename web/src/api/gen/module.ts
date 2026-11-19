@@ -229,6 +229,10 @@ export interface EventQuery {
    */
   Text: string;
   /**
+   * Container filters by the container field (R7).
+   */
+  Container: string;
+  /**
    * Cursor continues a previous query: pass the Cursor of its last row to
    * get the next (older) page.
    */

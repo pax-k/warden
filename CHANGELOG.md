@@ -7,6 +7,13 @@
   `<section>: [entry]`; a bare rule is still a threshold draft. Threshold
   rules take `lang:` for their `when:` condition (`expr`, the default); an
   unknown `lang:` fails the rule at load.
+- **Container logs (R7).** `source.journald` with `containers:` reads
+  what containers log through Docker's `journald` driver and picks a parser
+  per container by name or image glob. Only lines journald says the Docker
+  daemon wrote as root count. Events carry `container` and `image`,
+  incidents list their containers, and the dashboard and API filter on
+  them. `warden.service` now makes `/var/lib/docker`, the Docker socket
+  and containerd inaccessible to the daemon.
 - **`sudo warden harden apply`, `confirm`, `rollback`, `status`.** apply
   backs up warden's two files and the live sysctl values, checks sshd with
   `sshd -t` before reloading, reads the result back with `sshd -T`, and puts
@@ -16,6 +23,12 @@
   is refused when you have no SSH key. A running daemon records each result
   as a `host.harden` event (`warden_harden_total{result}`), and the audits
   report warden's files edited by hand or overridden.
+- `detector.filetraffic` (I8a) ties YARA hits from `warden scan` to web
+  traffic. A request for a flagged file, and a POST to an upload endpoint
+  followed by a flagged file in an upload dir within 10 minutes (by the
+  file's mtime, however late the scan), become critical incidents keyed
+  on the requester, proposing a ban. It starts in monitor (dry runs).
+  `file.yara` events now carry the file's `mtime`.
 
 ## v0.4.0 — 2026-11-19
 
