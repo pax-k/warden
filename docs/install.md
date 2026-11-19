@@ -1178,7 +1178,9 @@ What it gets and does:
 - A pending hub proposal does not hold the address: if it attacks this host
   too, this host's own rules decide at once.
 - An unban or expiry at the origin withdraws the proposal while it is still
-  pending. One you approved stays until its own TTL; unban it here.
+  pending, as does a ban this host makes itself on the same address. One
+  you approved stays until its own TTL; unban it here. The TTL is not
+  escalated for repeat offenders: it is the time left at the origin.
 - At most 100 hub proposals wait at once; the rest are dropped and counted.
 - The pull sends this host's key and nothing else. `warden doctor` prints a
   `sends hub` line with the URL, and `warden ctl health` shows `hub`: `ok`,

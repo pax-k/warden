@@ -23,8 +23,8 @@ type Shared struct {
 
 // StreamAnswer is one pull, in the decisions-stream shape: what is new
 // since this host's last pull and what is gone (unbanned or run out at its
-// origin). Snapshot marks a fresh start: everything still shared, with no
-// deleted list, because the hub has no record of what the host was sent.
+// origin). Snapshot marks a fresh start: everything still shared, plus
+// what was sent before and is gone since.
 type StreamAnswer struct {
 	New      []Shared `json:"new"`
 	Deleted  []Shared `json:"deleted"`
@@ -53,9 +53,6 @@ func (s *Store) Stream(ctx context.Context, host string, startup bool, now time.
 	}
 	ans := StreamAnswer{New: []Shared{}, Deleted: []Shared{}, Snapshot: startup}
 	if startup {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM delivered WHERE host=?`, host); err != nil {
-			return StreamAnswer{}, err
-		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO positions(host,since) VALUES (?,?) ON CONFLICT(host) DO UPDATE SET since=excluded.since`, host, now.UnixNano()); err != nil {
 			return StreamAnswer{}, err
 		}
@@ -109,6 +106,16 @@ func (s *Store) Stream(ctx context.Context, host string, startup bool, now time.
 		return StreamAnswer{}, err
 	}
 
+	// A snapshot sends again everything still shared, but what was sent
+	// and is gone since is still reported as deleted: the host may have
+	// been down when its origin unbanned it.
+	if startup {
+		for k := range delivered {
+			if _, ok := shared[k]; ok {
+				delete(delivered, k)
+			}
+		}
+	}
 	for _, k := range order {
 		if _, ok := delivered[k]; ok {
 			continue
@@ -119,7 +126,8 @@ func (s *Store) Stream(ctx context.Context, host string, startup bool, now time.
 		}
 		sh := shared[k]
 		ans.New = append(ans.New, sh)
-		if _, err := tx.ExecContext(ctx, `INSERT INTO delivered(host,origin,target,expires) VALUES (?,?,?,?)`, host, k.origin, k.target, sh.Expires.UnixMilli()); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO delivered(host,origin,target,expires) VALUES (?,?,?,?)
+			ON CONFLICT(host,origin,target) DO UPDATE SET expires=excluded.expires`, host, k.origin, k.target, sh.Expires.UnixMilli()); err != nil {
 			return StreamAnswer{}, err
 		}
 	}

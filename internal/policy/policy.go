@@ -283,9 +283,11 @@ func (c *Config) Decide(p model.Proposal, st State) model.Decision {
 		return deny("unknown action kind")
 	}
 
-	// 2. TTL: escalate by repeat offenses, then cap.
+	// 2. TTL: escalate by repeat offenses, then cap. A ban shared through
+	// the hub keeps what is left of it at its origin: that host's operator
+	// chose its length.
 	d.TTL = p.TTL
-	if steps := c.Escalation[p.Kind]; len(steps) > 0 {
+	if steps := c.Escalation[p.Kind]; len(steps) > 0 && !strings.HasPrefix(p.By, "hub:") {
 		i := min(st.Offenses, len(steps)-1)
 		d.TTL = max(d.TTL, steps[i])
 	}

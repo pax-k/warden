@@ -45,8 +45,9 @@ const (
 	maxAnswer = 4 << 20
 )
 
-// withdrawnAt starts the decision reason of a withdrawn hub proposal.
-const withdrawnAt = "withdrawn at "
+// withdrawn starts the decision reason of a withdrawn hub proposal; such
+// an offer may be made again (a new ban at the origin).
+const withdrawn = "withdrawn"
 
 // Engine is what the client needs from the daemon.
 type Engine interface {
@@ -114,7 +115,7 @@ func (c *Client) Run(ctx context.Context) {
 // Pull asks the hub once (and again at once while it has more). The first
 // good pull after start asks for a snapshot.
 func (c *Client) Pull(ctx context.Context) error {
-	for range maxRounds {
+	for round := range maxRounds {
 		c.mu.Lock()
 		startup := !c.started
 		c.mu.Unlock()
@@ -137,9 +138,20 @@ func (c *Client) Pull(ctx context.Context) error {
 		}
 		c.apply(ctx, ans)
 		if !ans.More {
+			var shared map[string]bool
+			if ans.Snapshot && round == 0 {
+				shared = map[string]bool{}
+				for _, sh := range ans.New {
+					if a, err := netip.ParseAddr(sh.Target); err == nil {
+						shared[sh.Origin+"/"+a.String()] = true
+					}
+				}
+			}
+			c.sweep(ctx, shared)
 			return nil
 		}
 	}
+	c.sweep(ctx, nil)
 	return nil
 }
 
@@ -183,6 +195,10 @@ func (c *Client) refuse(reason string, sh hub.Shared, detail string) {
 }
 
 func (c *Client) apply(ctx context.Context, ans hub.StreamAnswer) {
+	// Withdrawals first, so they free their places under MaxPending.
+	for _, sh := range ans.Deleted {
+		c.withdraw(ctx, sh)
+	}
 	pending, err := c.pendingHub(ctx)
 	if err != nil {
 		c.log.Error("hub: list pending actions", "err", err)
@@ -208,8 +224,14 @@ func (c *Client) apply(ctx context.Context, ans hub.StreamAnswer) {
 			c.refuse("never_touch", sh, "")
 			continue
 		}
-		if dup, err := c.handled(ctx, addr.String(), sh.Origin, now); err != nil || dup {
-			c.refuse("duplicate", sh, fmt.Sprint(err))
+		dup, err := c.handled(ctx, addr.String(), sh.Origin, now)
+		if err != nil {
+			c.m.Inc(`warden_hub_bans_refused_total{reason="error"}`)
+			c.log.Error("hub ban not proposed: store error", "origin", sh.Origin, "target", sh.Target, "err", err)
+			continue
+		}
+		if dup {
+			c.refuse("duplicate", sh, "")
 			continue
 		}
 		if pending >= MaxPending {
@@ -231,29 +253,74 @@ func (c *Client) apply(ctx context.Context, ans hub.StreamAnswer) {
 			c.log.Info("hub ban decided", "origin", sh.Origin, "target", sh.Target, "status", row.Status)
 		}
 	}
-	for _, sh := range ans.Deleted {
-		c.withdraw(ctx, sh)
-	}
 }
 
 // withdraw rejects this origin's pending proposal for the target, if any.
 // One already approved here stays until its own TTL.
 func (c *Client) withdraw(ctx context.Context, sh hub.Shared) {
-	rows, err := c.acts.ActionsFor(ctx, model.ActBlockIP, sh.Target, model.ActionPending)
+	addr, err := netip.ParseAddr(sh.Target)
+	if err != nil {
+		return // never proposed
+	}
+	rows, err := c.acts.ActionsFor(ctx, model.ActBlockIP, addr.String(), model.ActionPending)
 	if err != nil {
 		c.log.Error("hub: withdraw", "target", sh.Target, "err", err)
 		return
 	}
 	for _, r := range rows {
-		if r.By != "hub:"+sh.Origin {
+		if r.By == "hub:"+sh.Origin {
+			c.withdrawOne(ctx, r.Action, withdrawn+" at "+sh.Origin)
+		}
+	}
+}
+
+func (c *Client) withdrawOne(ctx context.Context, a model.Action, why string) {
+	if _, err := c.eng.Withdraw(ctx, a.ID, why); err != nil {
+		if !errors.Is(err, core.ErrNotPending) {
+			c.log.Error("hub: withdraw", "action", a.ID, "err", err)
+		}
+		return
+	}
+	c.m.Inc("warden_hub_bans_withdrawn_total")
+	c.log.Info("hub ban withdrawn", "by", a.By, "target", a.Target, "action", a.ID, "why", why)
+}
+
+// sweep withdraws the pending hub proposals that no longer stand, so a lost
+// delete can't leave one waiting for ever (pending actions don't expire):
+// one whose time at the origin has run out, one whose target this host has
+// banned itself since, and, after a complete snapshot, one the hub no
+// longer shares. shared is nil unless that snapshot came in one answer.
+func (c *Client) sweep(ctx context.Context, shared map[string]bool) {
+	rows, err := c.acts.ListActions(ctx, model.ActionPending, 10000)
+	if err != nil {
+		c.log.Error("hub: list pending actions", "err", err)
+		return
+	}
+	now := c.clock.Now()
+	for _, r := range rows {
+		origin, ok := strings.CutPrefix(r.By, "hub:")
+		if !ok {
 			continue
 		}
-		if _, err := c.eng.Withdraw(ctx, r.ID, withdrawnAt+sh.Origin); err != nil && !errors.Is(err, core.ErrNotPending) {
-			c.log.Error("hub: withdraw", "action", r.ID, "err", err)
-			continue
+		why := ""
+		switch {
+		case !r.Created.Add(r.TTL).After(now):
+			why = withdrawn + ": ran out at " + origin
+		case shared != nil && !shared[origin+"/"+r.Target]:
+			why = withdrawn + ": no longer shared by " + origin
+		default:
+			applied, err := c.acts.ActionsFor(ctx, model.ActBlockIP, r.Target, model.ActionApplied)
+			if err != nil {
+				c.log.Error("hub: sweep", "target", r.Target, "err", err)
+				continue
+			}
+			if len(applied) > 0 {
+				why = withdrawn + ": already banned here"
+			}
 		}
-		c.m.Inc("warden_hub_bans_withdrawn_total")
-		c.log.Info("hub ban withdrawn", "origin", sh.Origin, "target", sh.Target, "action", r.ID)
+		if why != "" {
+			c.withdrawOne(ctx, r.Action, why)
+		}
 	}
 }
 
@@ -275,7 +342,7 @@ func (c *Client) handled(ctx context.Context, target, origin string, now time.Ti
 			return true, err
 		}
 		for _, r := range rows {
-			if r.By == "hub:"+origin && r.Created.Add(r.TTL).After(now) && !strings.HasPrefix(r.Decision, withdrawnAt) {
+			if r.By == "hub:"+origin && r.Created.Add(r.TTL).After(now) && !strings.HasPrefix(r.Decision, withdrawn) {
 				return true, nil
 			}
 		}

@@ -105,6 +105,16 @@ func TestBansStream(t *testing.T) {
 	if ans := f.pull(t, web2, false); !same(targets(ans.Deleted), "web1/198.51.100.7") {
 		t.Fatalf("after expiry %+v", ans)
 	}
+	// web2 restarts while web1 unbans: the startup snapshot re-sends what is
+	// still shared and still reports the unban.
+	later := t0.Add(2 * time.Hour)
+	f.send(t, "web1", approved("a8", "198.51.100.8", "rule:x", model.ActionApplied), later)
+	f.send(t, "web1", approved("a9", "198.51.100.9", "rule:x", model.ActionApplied), later)
+	f.pull(t, web2, false)
+	f.send(t, "web1", approved("a8", "198.51.100.8", "rule:x", model.ActionReverted), later.Add(time.Minute))
+	if ans := f.pull(t, web2, true); !ans.Snapshot || !same(targets(ans.New), "web1/198.51.100.9") || !same(targets(ans.Deleted), "web1/198.51.100.8") {
+		t.Fatalf("startup after an unban %+v", ans)
+	}
 	// An ingest-only key may not pull.
 	if code := get(t, f.srv.URL+"/hub/v1/bans/stream", f.key(t, "web4"), nil); code != 401 {
 		t.Fatalf("ingest-only key: %d", code)

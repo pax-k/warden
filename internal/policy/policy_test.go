@@ -94,6 +94,12 @@ func TestChatProposalsNeverAuto(t *testing.T) {
 			t.Errorf("by=%s: verdict %s, want %s (%s)", by, d.Verdict, want, d.Reason)
 		}
 	}
+	// A hub ban keeps its time left: no escalation, only the max_ttl cap.
+	p.By, p.TTL = "hub:web1", 10*time.Minute
+	if d := c.Decide(p, State{Offenses: 2}); d.TTL != 10*time.Minute {
+		t.Errorf("hub ttl %s, want 10m", d.TTL)
+	}
+	p.TTL = time.Hour
 	// A rule that names hub: proposals still asks (W2, ADR 0013).
 	h := Config{Mode: ModeEnforce, Rules: []Rule{{Match: Match{By: "hub:web1"}, Decide: model.VerdictAuto}}}
 	h.ApplyDefaults()

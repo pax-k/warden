@@ -96,8 +96,9 @@ Shared bans (W2), on the host that pulls them:
 |---|---|---|---|---|
 | **The hub is down or unreachable** | The pull fails and is retried next `pull_every`; detection and local bans are unaffected. The first good pull asks for a snapshot. | `hub.url`, `hub.pull_every` | `warden_hub_pulls_total{ok="false"}` | `hub: warn` after 10 minutes of failed pulls |
 | **No key for the hub** | Pulls stay off. | `hub.token_env` | (none) | `hub: warn`; `warden doctor` warns on `sends hub` |
-| **A shared ban is invalid, in never_touch, already run out, or already handled here** | Refused, not proposed. | `policy.never_touch` | `warden_hub_bans_refused_total{reason="invalid"\|"never_touch"\|"expired"\|"duplicate"}` | the daemon's log |
+| **A shared ban is invalid, in never_touch, already run out, or already handled here** | Refused, not proposed. | `policy.never_touch` | `warden_hub_bans_refused_total{reason="invalid"\|"never_touch"\|"expired"\|"duplicate"}`; a store error while checking: `{reason="error"}` | the daemon's log |
 | **Too many hub proposals pending** (100) | New ones are dropped. | (hardcoded) | `warden_hub_asks_dropped_total` | the daemon's log |
-| **The hub lost this host's position** (a restored hub.db) | It sends a snapshot; what the host already has is refused as a duplicate. | (none) | `{reason="duplicate"}` | the daemon's log |
+| **The hub lost this host's position** (a restored hub.db) | It sends a snapshot; what the host already has is refused as a duplicate, and a pending hub proposal missing from it is withdrawn. | (none) | `{reason="duplicate"}`, `warden_hub_bans_withdrawn_total` | the daemon's log |
+| **A delete never arrives** (the host was down when its origin unbanned) | The startup snapshot still reports it. Each pull also withdraws a pending hub proposal whose time has run out, or whose address this host has banned itself since. | (none) | `warden_hub_bans_withdrawn_total` | the daemon's log |
 
 Alerts go to the configured notifiers at most once per 15 minutes per kind.

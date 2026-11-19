@@ -59,7 +59,8 @@ For a `block_ip` proposal:
 2. **TTL.** The proposal's TTL is raised to the escalation step for this
    target's previous offenses (1h, then 24h, then 7 days by default; dry-run
    decisions made before you switched to enforce do not count), then capped
-   at `max_ttl`. `max_ttl` itself is
+   at `max_ttl`. A `hub:` proposal is not escalated: it keeps the time left
+   at its origin, capped at `max_ttl`. `max_ttl` itself is
    capped at 30 days. A ban always has a TTL.
 3. **Rules.** The first rule whose `match` fits sets the verdict; if none
    fits, `default` (default `ask`).
