@@ -30,3 +30,6 @@ func (a *Agent) SideEffects(ref string, depth int) ([]chat.Tool, func() (notes [
 func (a *Agent) Finish(ctx context.Context, item *store.AgentItem, urgent bool, inc *model.Incident) {
 	a.finish(ctx, item, &runState{urgent: urgent}, inc)
 }
+
+// ReviewTools lists the registry tools the review may call.
+func ReviewTools() []string { return reviewTools }

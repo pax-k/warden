@@ -33,7 +33,8 @@ export function Inbox() {
   if (items.isLoading || pending.isLoading) return <Spinner />;
   const all = items.data ?? [];
   const cases = all.filter((i) => i.kind === "case");
-  const fyi = all.filter((i) => i.kind !== "case");
+  const suggestions = all.filter((i) => i.kind === "suggestion");
+  const fyi = all.filter((i) => i.kind !== "case" && i.kind !== "suggestion");
   const caseFor = new Map(cases.filter((c) => c.ref).map((c) => [c.ref as string, c]));
 
   return (
@@ -85,10 +86,18 @@ export function Inbox() {
         )}
       </Panel>
 
-      <Panel title="Suggestions">
-        <Empty title="No suggestions yet">
-          Rule drafts and promotions from the agent arrive with later jobs.
-        </Empty>
+      <Panel title={`Suggestions (${suggestions.length})`}>
+        {suggestions.length ? (
+          <ul className="divide-y divide-border">
+            {suggestions.map((it) => (
+              <ItemRow key={it.id} item={it} onDismiss={(reason) => dismiss.mutate({ id: it.id, reason })} />
+            ))}
+          </ul>
+        ) : (
+          <Empty title="No suggestions">
+            After you reject a rule's proposal or unban an address, the agent drafts a narrower rule here.
+          </Empty>
+        )}
       </Panel>
 
       <Panel title={`Briefings and FYI (${fyi.length})`}>
@@ -159,6 +168,11 @@ function ItemRow({ item, onDismiss }: { item: AgentItem; onDismiss: (reason: Dis
         {item.priority === "urgent" && <Badge className="bg-sev-critical/20 text-[#ff8a8a]">urgent</Badge>}
         <span className="font-medium">{item.title}</span>
         <TimeAgo time={item.updated} className="text-[12px] text-muted-foreground" />
+        {item.kind === "suggestion" && (
+          <Link to="/rules" className="text-[12px] text-muted-foreground underline-offset-2 hover:underline">
+            review the draft
+          </Link>
+        )}
         {item.kind === "case" && item.ref && (
           <Link
             to="/incidents/$id"
