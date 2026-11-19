@@ -73,7 +73,7 @@ func init() { module.Register("parser.sshd", func() module.Module { return new(P
 `cmd/warden/modules.go` blank-imports the built-in modules. Linux-only modules
 use `//go:build linux`. Each module implements `module.Module`
 (`ID`, `Provision`) plus one kind interface: `Source`, `Parser`, `Enricher`,
-`Detector`, `Analyst`, `Actuator`, `Auditor`, `Notifier`. A module with background
+`Detector`, `Analyst`, `Scorer`, `Actuator`, `Auditor`, `Notifier`. A module with background
 work also implements `Runner`. See `pkg/module`.
 
 Out-of-process plugins (hashicorp/go-plugin or exec+JSON) can be added later
@@ -101,6 +101,13 @@ source ─► raw ch (bounded; drop+count) ─► parser ─► Event ─► sto
 OK → analyst queue (dedup by key, bounded concurrency, daily budget) →
 `Analyst.Assess` with a read-only toolbox → structured verdict + proposals →
 policy (analyst and chat proposals are always `ask`; [policy.md](policy.md)) → report.
+
+**Scorer path** (J1, shadow): severity ≥ `scorer.min_severity` → evidence →
+the scorer state (`evidence.Scorer`: the key's type only, durations not
+times, classes not strings) → cache by state hash, else `Scorer.Score`
+(`scorer.jev`: typed questions with probabilities) → decision log and
+`Incident.Scores`. Nothing reads them yet: no decision, proposal,
+notification or analyst call depends on a score until the cascade (J3).
 
 **Audit path**: scheduler → auditors → findings → diff vs previous run →
 optional LLM summary → report.

@@ -148,8 +148,11 @@ type ScorerState struct {
 
 `model.Scores` holds the questions version, the provider's model ID and one
 `Answer` per question id (`Kind`, `Choice` or `Value`, `Probabilities`,
-`Confidence`). `model.Assessment` gains an optional `Scores *Scores` so the
-web UI and policy (J5) can read them.
+`Confidence`). As built (J1, 2026-11-19): `model.Answer` gained `Kind`,
+`Value`, `Probabilities` and `Confidence`, and the scores live on the
+incident (`Incident.Scores`), not on `Assessment`, because the scorer runs
+whether the analyst is on or not. The web UI reads them there, and policy
+(J5) will.
 
 ### `modules/scorer/jev`
 
@@ -166,13 +169,19 @@ web UI and policy (J5) can read them.
   scorer:
     enabled: false
     module: scorer.jev
-    model: jev-1.13.0        # pinned; never an alias
-    api_key_env: TYPESAFE_API_KEY
     min_severity: low        # cheaper than the analyst, so it sees more
     daily_budget: 5000       # calls
-    timeout: 5s
-    shadow: true             # J1: record only
+    timeout: 5s              # per call, a 429/529 wait included
+    shadow: true             # J1: record only; false is refused until J3
+    config:
+      model: jev-1.13.0      # pinned; aliases are refused
+      api_key_env: TYPESAFE_API_KEY
   ```
+
+  As built, `model` and `api_key_env` are the module's own config, as for
+  the analyst. Jev 1.14.0 shipped on 2026-10-14; the pin stays on 1.13.0
+  until J2 measures 1.14. The API sends `Retry-After` or `retry-after-ms` with
+  `429` and `529`; the client waits when that fits the timeout, at most twice.
 
 ### State
 
