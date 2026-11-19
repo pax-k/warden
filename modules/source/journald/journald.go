@@ -155,22 +155,33 @@ type entry struct {
 	Comm field `json:"_COMM"`
 	UID  field `json:"_UID"`
 	Exe  field `json:"_EXE"`
+	// Fault fields (faultFields), read in the same pass.
+	Transport field `json:"_TRANSPORT"`
+	UnitField field `json:"UNIT"`
+	CDUnit    field `json:"COREDUMP_UNIT"`
+	CDPID     field `json:"COREDUMP_PID"`
+	CDComm    field `json:"COREDUMP_COMM"`
+	CDUID     field `json:"COREDUMP_UID"`
+	CDSignal  field `json:"COREDUMP_SIGNAL_NAME"`
+	CDExe     field `json:"COREDUMP_EXE"`
 }
 
 // record builds the raw record for one entry, copying the configured fields.
 func (s *Source) record(line []byte, e *entry, t time.Time) model.RawRecord {
 	meta := map[string]string{"ident": e.Ident.s, "unit": e.Unit.s, "pid": e.PID.s,
 		"comm": e.Comm.s, "uid": e.UID.s, "exe": e.Exe.s}
-	var all map[string]field
-	if json.Unmarshal(line, &all) == nil {
-		for _, f := range faultFields {
-			if v, ok := all[f]; ok && v.s != "" {
-				meta[f] = v.s
-			}
+	for i, v := range []string{e.UnitField.s, e.Transport.s, e.CDUnit.s, e.CDPID.s, e.CDComm.s, e.CDUID.s, e.CDSignal.s, e.CDExe.s} {
+		if v != "" {
+			meta[faultFields[i]] = v
 		}
-		for _, f := range s.cfg.Fields {
-			if v, ok := all[f]; ok {
-				meta[f] = v.s
+	}
+	if len(s.cfg.Fields) > 0 {
+		var all map[string]field
+		if json.Unmarshal(line, &all) == nil {
+			for _, f := range s.cfg.Fields {
+				if v, ok := all[f]; ok {
+					meta[f] = v.s
+				}
 			}
 		}
 	}

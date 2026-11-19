@@ -148,3 +148,30 @@ func TestHostile(t *testing.T) {
 		}
 	}
 }
+
+// A journald source configured with tag: fault tags everything it reads; the
+// parser still makes kernel, coredump and PID 1 faults only from records
+// journald says come from there.
+func TestJournalOriginChecked(t *testing.T) {
+	p := newParser(t)
+	for name, tt := range map[string]struct {
+		meta map[string]string
+		line string
+		want string
+	}{
+		"logger -t kernel": {map[string]string{"ident": "kernel", "comm": "logger", "uid": "1000", "_TRANSPORT": "syslog"}, "x[1]: segfault at 0 ip 0 sp 0 error 4", ""},
+		"real kernel":      {map[string]string{"ident": "kernel", "comm": "", "uid": "", "_TRANSPORT": "kernel"}, "x[1]: segfault at 0 ip 0 sp 0 error 4", "segv x"},
+		"fake coredump": {map[string]string{"ident": "systemd-coredump", "comm": "bash", "uid": "1000", "COREDUMP_PID": "5", "COREDUMP_COMM": "nginx"},
+			"Process 5 (nginx) of user 33 dumped core.", ""},
+		"fake pid 1":     {map[string]string{"ident": "systemd", "comm": "bash", "uid": "1000", "pid": "4242"}, "nginx.service: Main process exited, code=dumped, status=11/SEGV", ""},
+		"real pid 1":     {map[string]string{"ident": "systemd", "comm": "systemd", "uid": "0", "pid": "1"}, "nginx.service: Main process exited, code=dumped, status=11/SEGV", "core nginx"},
+		"stop with TERM": {map[string]string{"ident": "systemd", "comm": "systemd", "uid": "0", "pid": "1"}, "jira.service: Main process exited, code=killed, status=15/TERM", ""},
+		"killed by KILL": {map[string]string{"ident": "systemd", "comm": "systemd", "uid": "0", "pid": "1"}, "jira.service: Main process exited, code=killed, status=9/KILL", "signal jira"},
+	} {
+		evs, err := p.Parse(&model.RawRecord{Tag: "fault", Line: tt.line, Meta: tt.meta})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, name, evs, tt.want)
+	}
+}

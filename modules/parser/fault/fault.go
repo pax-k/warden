@@ -115,13 +115,48 @@ func faultOf(sig string) string {
 	return "signal"
 }
 
+// journalOrigin says which trusted fault origin a journal record comes
+// from, by the fields journald sets itself: "kernel", "systemd-coredump",
+// "systemd" (PID 1) or "". Records without those fields (older sources,
+// replays) are judged by their identifier.
+func journalOrigin(meta map[string]string) string {
+	if _, ok := meta["comm"]; !ok {
+		switch meta["ident"] {
+		case "kernel", "systemd-coredump", "systemd":
+			return meta["ident"]
+		}
+		return ""
+	}
+	switch {
+	case meta["_TRANSPORT"] == "kernel":
+		return "kernel"
+	case meta["comm"] == "systemd-coredump" && meta["uid"] == "0":
+		return "systemd-coredump"
+	case meta["pid"] == "1" && meta["uid"] == "0":
+		return "systemd"
+	}
+	return ""
+}
+
+// stopSignal is a signal a service dies of on an ordinary stop.
+func stopSignal(sig string) bool {
+	switch sig {
+	case "TERM", "INT", "HUP", "PIPE", "QUIT":
+		return true
+	}
+	return false
+}
+
 func (p *Parser) Parse(r *model.RawRecord) ([]model.Event, error) {
 	msg, t, ident := r.Line, r.Time, r.Meta["ident"]
 	journal := r.Meta["ident"] != "" || r.Meta["_TRANSPORT"] != "" || r.Meta["comm"] != ""
-	if !journal {
-		if h, m, ok := syslog.Parse(r.Line, p.clock.Now()); ok {
-			msg, t, ident = m, h.Time, h.Ident
-		}
+	if journal {
+		// A journal record speaks for the kernel, systemd-coredump or PID 1
+		// only when journald says it comes from there (a source configured
+		// with tag: fault tags everything it reads).
+		ident = journalOrigin(r.Meta)
+	} else if h, m, ok := syslog.Parse(r.Line, p.clock.Now()); ok {
+		msg, t, ident = m, h.Time, h.Ident
 	}
 	msg = reKTime.ReplaceAllString(msg, "")
 	f := map[string]string{}
@@ -133,31 +168,34 @@ func (p *Parser) Parse(r *model.RawRecord) ([]model.Event, error) {
 		}
 	}
 	switch {
-	case r.Meta["COREDUMP_PID"] != "" || r.Meta["COREDUMP_COMM"] != "":
+	case (r.Meta["COREDUMP_PID"] != "" || r.Meta["COREDUMP_COMM"] != "") && ident == "systemd-coredump":
 		// systemd-coredump's structured fields, from a trusted record.
 		sig := strings.TrimPrefix(r.Meta["COREDUMP_SIGNAL_NAME"], "SIG")
 		set(model.FieldFault, "core", model.FieldOrigin, "systemd-coredump", model.FieldPID, r.Meta["COREDUMP_PID"],
 			model.FieldComm, r.Meta["COREDUMP_COMM"], model.FieldUID, r.Meta["COREDUMP_UID"], model.FieldUnit, r.Meta["COREDUMP_UNIT"], model.FieldSignal, sig)
 	default:
-		if m := reSegv.FindStringSubmatch(msg); m != nil && (journal || ident == "kernel") {
+		if m := reSegv.FindStringSubmatch(msg); m != nil && ident == "kernel" {
 			set(model.FieldFault, "segv", model.FieldOrigin, "kernel", model.FieldComm, m[1], model.FieldPID, m[2], model.FieldSignal, "SEGV")
-		} else if m := reTrap.FindStringSubmatch(msg); m != nil && (journal || ident == "kernel") {
+		} else if m := reTrap.FindStringSubmatch(msg); m != nil && ident == "kernel" {
 			set(model.FieldFault, "segv", model.FieldOrigin, "kernel", model.FieldComm, m[1], model.FieldPID, m[2])
-		} else if m := reOOMcg.FindStringSubmatch(msg); m != nil && (journal || ident == "kernel") {
+		} else if m := reOOMcg.FindStringSubmatch(msg); m != nil && ident == "kernel" {
 			set(model.FieldFault, "oom", model.FieldOrigin, "kernel", model.FieldPID, m[1], model.FieldComm, m[2])
-		} else if m := reOOM.FindStringSubmatch(msg); m != nil && (journal || ident == "kernel") {
+		} else if m := reOOM.FindStringSubmatch(msg); m != nil && ident == "kernel" {
 			set(model.FieldFault, "oom", model.FieldOrigin, "kernel", model.FieldPID, m[1], model.FieldComm, m[2])
-		} else if m := reCore.FindStringSubmatch(msg); m != nil && (journal || ident == "systemd-coredump") {
+		} else if m := reCore.FindStringSubmatch(msg); m != nil && ident == "systemd-coredump" {
 			set(model.FieldFault, "core", model.FieldOrigin, "systemd-coredump", model.FieldPID, m[1], model.FieldComm, m[2], model.FieldUID, m[3], model.FieldSignal, m[5])
-		} else if m := reUnitExit.FindStringSubmatch(msg); m != nil && (journal || ident == "systemd") {
+		} else if m := reUnitExit.FindStringSubmatch(msg); m != nil && ident == "systemd" {
 			fault := "core"
 			if m[2] == "killed" {
+				if stopSignal(m[3]) {
+					return nil, nil // an ordinary stop, not a crash
+				}
 				fault = faultOf(m[3])
 			}
 			set(model.FieldFault, fault, model.FieldOrigin, "systemd", model.FieldUnit, m[1], model.FieldSignal, m[3])
-		} else if m := reUnitRestart.FindStringSubmatch(msg); m != nil && (journal || ident == "systemd") {
+		} else if m := reUnitRestart.FindStringSubmatch(msg); m != nil && ident == "systemd" {
 			set(model.FieldFault, "restart", model.FieldOrigin, "systemd", model.FieldUnit, m[1], "restarts", m[2])
-		} else if m := reUnitStop.FindStringSubmatch(msg); m != nil && (journal || ident == "systemd") {
+		} else if m := reUnitStop.FindStringSubmatch(msg); m != nil && ident == "systemd" {
 			set(model.FieldFault, "restart", model.FieldOrigin, "systemd", model.FieldUnit, m[1], model.FieldPlanned, "true")
 		} else if m := reNginx.FindStringSubmatch(r.Line); m != nil {
 			sig := signalName(m[3])

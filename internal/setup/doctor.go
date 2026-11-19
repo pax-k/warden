@@ -271,7 +271,7 @@ func checkFaultSource(cfg *config.Config) []Result {
 			}
 		}
 	}
-	return []Result{{Warn, "faults", "parser.fault is configured but no source feeds it: add a source.journald with kernel: true, or tag a log source fault"}}
+	return []Result{{Info, "faults", "parser.fault has no source feeding it: add a source.journald with kernel: true, or tag a log source fault, to record service crashes"}}
 }
 
 func checkNeverTouch(s System, cfg *config.Config) []Result {

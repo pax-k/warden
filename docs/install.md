@@ -245,8 +245,8 @@ Crashes become `service.fault` events (docs/rules.md, "Service faults"). The
 dashboard shows them, the `faults` health item lists the last day's per
 program, and `service-crash-loop` alerts when a program crashes 5 times in
 10 minutes. They never lead to a ban. `matches` and `kernel` go in a source
-of their own, without `units` or `identifiers`. `warden doctor` warns when
-`parser.fault` has no source feeding it.
+of their own, without `units` or `identifiers`. `warden doctor` notes (info)
+when `parser.fault` has no source feeding it.
 
 ## What leaves the host
 

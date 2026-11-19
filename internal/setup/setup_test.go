@@ -528,7 +528,7 @@ func TestCheckFaultSource(t *testing.T) {
 		want             string
 	}{
 		{"", "{name: a, module: source.file, tag: sshd, config: {path: /x}}", ""},
-		{", {module: parser.fault}", "{name: a, module: source.file, tag: sshd, config: {path: /x}}", "warn"},
+		{", {module: parser.fault}", "{name: a, module: source.file, tag: sshd, config: {path: /x}}", "info"},
 		{", {module: parser.fault}", "{name: f, module: source.journald, config: {kernel: true}}", "ok"},
 		{", {module: parser.fault, config: {tags: [crash]}}", "{name: e, module: source.file, tag: crash, config: {path: /x}}", "ok"},
 	} {
