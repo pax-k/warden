@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pax-k/warden/internal/core"
+	"github.com/pax-k/warden/internal/scan"
 	"github.com/pax-k/warden/internal/evidence"
 	"github.com/pax-k/warden/internal/report"
 	"github.com/pax-k/warden/internal/store"
@@ -164,6 +165,17 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 		}
 		err := e.SubmitRuntime(r.Context(), in.Findings, in.Runtimes)
 		write(w, map[string]int{"runtimes": len(in.Runtimes), "findings": len(in.Findings)}, err)
+	})
+	// warden-scan.service sends its YARA hits here (I7a). Its user may call
+	// nothing else on the ctl socket (Restrict).
+	mux.HandleFunc("POST /v1/scan", func(w http.ResponseWriter, r *http.Request) {
+		var in scan.Report
+		if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&in); err != nil {
+			badRequest(w, err)
+			return
+		}
+		res, err := e.SubmitScan(r.Context(), in)
+		write(w, res, err)
 	})
 	mux.HandleFunc("GET /v1/findings", func(w http.ResponseWriter, r *http.Request) {
 		run, fs, err := st.LatestFindings(r.Context(), "")
