@@ -70,7 +70,7 @@ func TestFixtureFiles(t *testing.T) {
 			"", // Started …
 		},
 		"nginx-error.log": {"segv nginx origin=nginx pid=5679 signal=SEGV", "abort nginx pid=5680 signal=ABRT", ""},
-		"php-fpm.log":     {"segv php-fpm origin=php-fpm pool=www pid=6002 signal=SEGV", "", "memlimit php origin=php"},
+		"php-fpm.log":     {"segv php-fpm origin=php-fpm pool=www pid=6002 signal=SEGV uptime=1.234567", "", "memlimit php origin=php"},
 		"jvm.log":         {"jvm-fatal java origin=jvm", "", ""},
 	}
 	for file, lines := range want {

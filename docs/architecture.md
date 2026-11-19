@@ -111,10 +111,19 @@ records the link (`Incident.Links`, and `linked` in the evidence):
 Entities come only from what warden derived itself (the scanner's file path,
 process ids from auditd and the crash logs), are compared whole and never
 read from a key, so an attacker-chosen `|src_ip:` inside a key merges
-nothing. A flagged file stays with the first requester tied to it; a pid two
-open incidents hold links neither. A link is recorded once per key, rule and
-entity, and the first one notifies and reruns the scorer as an escalation
-would. Otherwise a signal opens its own incident.
+nothing. Links stay with one attacker. A flagged file and its folder follow
+the newest upload tie (the requester's upload POST, with the file's
+SHA-256): a second attacker uploading to the same path takes them, and a
+later request for the file never does. A crash finds an exec's pid only when
+the crashed process was alive at that exec: it started before it (from
+PHP-FPM's `after N seconds from start`) and crashed after it. PHP-FPM's
+timestamps are read in the daemon's local time zone, so a PHP-FPM that logs
+in another zone places its crashes wrong and they link nothing (or the
+wrong exec). A crash with no start time, or one whose process ran execs for
+two open incidents, links nothing; so does a folder where two requesters
+uploaded different files. Each link records its reason. A link is recorded once per key, rule
+and entity, and the first one notifies and reruns the scorer as an
+escalation would. Otherwise a signal opens its own incident.
 
 **Slow path** (per incident): severity ≥ threshold, not yet assessed, budget
 OK → analyst queue (dedup by key, bounded concurrency, daily budget) →

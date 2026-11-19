@@ -82,6 +82,7 @@ export const FieldSignal = "signal"; // SEGV, ABRT, …
 export const FieldOrigin = "origin"; // kernel, systemd-coredump, systemd, nginx, php-fpm, php, jvm
 export const FieldPlanned = "planned"; // "true" for an operator's restart
 export const FieldPool = "pool"; // PHP-FPM pool
+export const FieldUptime = "uptime"; // seconds the process ran before it broke, when the log says (PHP-FPM)
 export const FieldFile = "file"; // absolute path of a scanned file
 export const FieldRule = "rule"; // the rule id that matched
 export const FieldPack = "pack"; // the rule's pack
@@ -115,7 +116,7 @@ export const FieldImage = "image"; // its image
  * Well-known event field names. Parsers that fill one of these use the
  * name here, so rules and detectors work the same on every log format.
  */
-export type Field = typeof FieldService | typeof FieldMethod | typeof FieldPort | typeof FieldPath | typeof FieldURI | typeof FieldStatus | typeof FieldBytes | typeof FieldReferer | typeof FieldUA | typeof FieldUAClass | typeof FieldProto | typeof FieldReason | typeof FieldInvalidUser | typeof FieldTitle | typeof FieldRef | typeof FieldFault | typeof FieldUnit | typeof FieldComm | typeof FieldPID | typeof FieldUID | typeof FieldSignal | typeof FieldOrigin | typeof FieldPlanned | typeof FieldPool | typeof FieldFile | typeof FieldRule | typeof FieldPack | typeof FieldSHA256 | typeof FieldAuthor | typeof FieldLicense | typeof FieldMTime | typeof FieldOp | typeof FieldSeverity | typeof FieldResult | typeof FieldBackup | typeof FieldExe | typeof FieldArgv | typeof FieldCwd | typeof FieldPPID | typeof FieldParentComm | typeof FieldAuditKey | typeof FieldAUID | typeof FieldContainer | typeof FieldImage;
+export type Field = typeof FieldService | typeof FieldMethod | typeof FieldPort | typeof FieldPath | typeof FieldURI | typeof FieldStatus | typeof FieldBytes | typeof FieldReferer | typeof FieldUA | typeof FieldUAClass | typeof FieldProto | typeof FieldReason | typeof FieldInvalidUser | typeof FieldTitle | typeof FieldRef | typeof FieldFault | typeof FieldUnit | typeof FieldComm | typeof FieldPID | typeof FieldUID | typeof FieldSignal | typeof FieldOrigin | typeof FieldPlanned | typeof FieldPool | typeof FieldUptime | typeof FieldFile | typeof FieldRule | typeof FieldPack | typeof FieldSHA256 | typeof FieldAuthor | typeof FieldLicense | typeof FieldMTime | typeof FieldOp | typeof FieldSeverity | typeof FieldResult | typeof FieldBackup | typeof FieldExe | typeof FieldArgv | typeof FieldCwd | typeof FieldPPID | typeof FieldParentComm | typeof FieldAuditKey | typeof FieldAUID | typeof FieldContainer | typeof FieldImage;
 /**
  * KindInfo describes one event kind.
  */
@@ -227,6 +228,12 @@ export interface Link {
    * Anchor is the rule of the incident's signal that held the entity.
    */
   anchor: string;
+  /**
+   * Reason says why the entity points at this incident: the requester
+   * tie it follows, or the process lifetime that places a crashed pid
+   * with the exec that held it.
+   */
+  reason?: string;
 }
 /**
  * MaxIncidentLinks bounds Incident.Links.

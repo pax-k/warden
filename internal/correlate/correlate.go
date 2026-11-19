@@ -3,12 +3,23 @@
 // A signal whose key has no open incident can still join one through an
 // entity they share (model.Signal.Entities): the folder or path of a file
 // that detector.filetraffic tied to a requester, or a process id the kernel
-// recorded for an exec. The incident records why (model.Link). Entities are
-// derived by warden, compared whole and never taken from a key, so an
-// attacker-chosen value inside a key cannot merge incidents.
+// recorded for an exec. The incident records why (model.Link, with its
+// Reason). Entities are derived by warden, compared whole and never taken
+// from a key, so an attacker-chosen value inside a key cannot merge
+// incidents.
+//
+// Links are scoped to one attacker:
+//   - A file and its folder follow the newest upload tie (Entity.At): a
+//     second attacker uploading to the same path takes them from the first,
+//     and a later request for the file (no tie time) never does.
+//   - A crashed pid finds an exec that held it only when the process that
+//     crashed was alive at that exec (started before it, crashed after it),
+//     since pids get reused. A crash with no start time links nothing.
 package correlate
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,22 +33,34 @@ const MaxSignalsPerIncident = 200
 type Correlator struct {
 	window time.Duration
 	open   map[string]*model.Incident
-	held   map[string]holder // "file:/x", "dir:/x", "pid:12" → the incident holding it
+	held   map[string]holder   // "file:/x", "dir:/x" → the incident holding it
+	pids   map[string][]holder // "pid:12" → the execs that ran as or under it, oldest first
 }
 
-// holder is the incident that holds an entity. inc is nil when two open
-// incidents hold it: such an entity links nothing.
+// holder is an incident's signal that holds an entity.
 type holder struct {
 	inc  *model.Incident
-	rule string // the signal that brought it
-	at   time.Time
+	rule string    // the signal that brought it
+	key  string    // that signal's key
+	at   time.Time // that signal's time (for a pid: when the exec ran)
+	tie  time.Time // file and dir: the upload that tied the file; zero for a request
+	hash string    // file and dir: the content hash
+	file string    // dir: the flagged file in it that the tie is for
 }
 
-// maxHeldPerSignal bounds the entities one signal adds to the index.
-const maxHeldPerSignal = 8
+// maxHeldPerSignal bounds the entities one signal adds to the index;
+// maxPidHolds the execs remembered per pid.
+const (
+	maxHeldPerSignal = 8
+	maxPidHolds      = 16
+)
+
+// logSlack covers fault logs' whole-second timestamps when a crash is
+// placed against an exec.
+const logSlack = time.Second
 
 func New(window time.Duration) *Correlator {
-	return &Correlator{window: window, open: map[string]*model.Incident{}, held: map[string]holder{}}
+	return &Correlator{window: window, open: map[string]*model.Incident{}, held: map[string]holder{}, pids: map[string][]holder{}}
 }
 
 // Result describes what Add did.
@@ -151,14 +174,10 @@ func usable(k string) bool {
 	return len(v) > 1 && v[0] == '/'
 }
 
-// live returns the incident holding k, if it is still open and was updated
-// within the window of t.
-func (c *Correlator) live(k string, t time.Time) (holder, bool) {
-	h, ok := c.held[k]
-	if !ok || h.inc == nil || c.open[h.inc.Key] != h.inc || t.Sub(h.inc.Updated) > c.window {
-		return holder{}, false
-	}
-	return h, true
+// live reports whether h's incident is still open and was updated within
+// the window of t.
+func (c *Correlator) live(h holder, t time.Time) bool {
+	return h.inc != nil && c.open[h.inc.Key] == h.inc && t.Sub(h.inc.Updated) <= c.window
 }
 
 // link finds the one open incident that holds an entity s finds. None, or
@@ -171,12 +190,33 @@ func (c *Correlator) link(s model.Signal) (*model.Incident, *model.Link) {
 		if k == "" || !usable(k) {
 			continue
 		}
-		if h, ok := c.held[k]; ok && h.inc == nil && s.Time.Sub(h.at) <= c.window {
-			return nil, nil // held by two incidents
-		}
-		h, ok := c.live(k, s.Time)
-		if !ok {
-			continue
+		var h holder
+		var reason string
+		if strings.HasPrefix(k, "pid:") {
+			var n int
+			if h, n = c.pidHolder(k, e, s.Time); n > 1 {
+				return nil, nil // the process ran execs for two incidents
+			} else if n == 0 {
+				continue
+			}
+			reason = fmt.Sprintf("process %s ran from %s to %s; %s held it at %s", e.Value, stamp(e.At), stamp(until(e, s.Time)), h.rule, stamp(h.at))
+		} else {
+			var ok bool
+			if h, ok = c.held[k]; ok && h.inc == nil && s.Time.Sub(h.at) <= c.window {
+				return nil, nil // two requesters uploaded different files there
+			}
+			if !ok || !c.live(h, s.Time) {
+				continue
+			}
+			reason = "the newest requester tie for it: " + h.key + " by " + h.rule
+			if h.tie.IsZero() {
+				reason += " (a request for the file)"
+			} else {
+				reason += " (upload at " + stamp(h.tie) + ")"
+			}
+			if h.hash != "" {
+				reason += ", sha256 " + h.hash
+			}
 		}
 		if found != nil && found != h.inc {
 			return nil, nil
@@ -184,7 +224,7 @@ func (c *Correlator) link(s model.Signal) (*model.Incident, *model.Link) {
 		if found == nil {
 			via, v, _ := strings.Cut(k, ":")
 			found = h.inc
-			l = model.Link{Time: s.Time, Signal: s.ID, Rule: s.RuleID, Key: s.Key, Via: via, Value: v, Anchor: h.rule}
+			l = model.Link{Time: s.Time, Signal: s.ID, Rule: s.RuleID, Key: s.Key, Via: via, Value: v, Anchor: h.rule, Reason: reason}
 		}
 	}
 	if found == nil {
@@ -193,9 +233,54 @@ func (c *Correlator) link(s model.Signal) (*model.Incident, *model.Link) {
 	return found, &l
 }
 
-// hold indexes the entities s puts on inc. An entity another open incident
-// already holds is marked as held by two, so it links neither.
+func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+// until is when a crashed process ended, or fallback when unknown.
+func until(e model.Entity, fallback time.Time) time.Time {
+	if e.Until.IsZero() {
+		return fallback
+	}
+	return e.Until
+}
+
+// pidHolder returns the live exec that held pid k while the crashed process
+// e was alive (it started before the exec and crashed after it), and how
+// many incidents such execs belong to. A crash with no start time matches
+// nothing: a reused pid must not link an older incident.
+func (c *Correlator) pidHolder(k string, e model.Entity, t time.Time) (holder, int) {
+	if e.At.IsZero() {
+		return holder{}, 0
+	}
+	end := until(e, t).Add(logSlack)
+	var found holder
+	var incs []*model.Incident
+	for _, h := range c.pids[k] {
+		if !c.live(h, t) || h.at.Before(e.At) || h.at.After(end) {
+			continue
+		}
+		if found.inc == nil {
+			found = h
+		}
+		if !slices.Contains(incs, h.inc) {
+			incs = append(incs, h.inc)
+		}
+	}
+	return found, len(incs)
+}
+
+// hold indexes the entities s puts on inc. A file, or a folder for the same
+// file, that another live incident holds moves only to a newer upload tie;
+// a folder two live incidents hold for different files links neither. A
+// pid keeps the first and the latest exec of each incident that held it; a
+// crash picks the one its lifetime covers.
 func (c *Correlator) hold(inc *model.Incident, s model.Signal) {
+	var file string
+	for _, e := range s.Entities {
+		if e.Kind == model.EntityFile {
+			file = e.Value
+			break
+		}
+	}
 	n := 0
 	for _, e := range s.Entities {
 		for _, k := range holds(e) {
@@ -203,23 +288,64 @@ func (c *Correlator) hold(inc *model.Incident, s model.Signal) {
 				continue
 			}
 			n++
-			if h, ok := c.live(k, s.Time); ok && h.inc != inc {
-				// A flagged file and its folder stay with the first
-				// requester tied to them (I8's join), so a second address
-				// requesting the file cannot switch the link off. A pid
-				// held by two incidents links neither.
-				if !strings.HasPrefix(k, "pid:") {
-					continue
-				}
+			nh := holder{inc: inc, rule: s.RuleID, key: s.Key, at: s.Time, tie: e.At, hash: e.Hash, file: file}
+			if strings.HasPrefix(k, "pid:") {
+				c.holdPID(k, nh)
+				continue
+			}
+			h, ok := c.held[k]
+			if ok && h.inc == nil && s.Time.Sub(h.at) <= c.window {
+				h.at = s.Time // still two requesters' folder
+				c.held[k] = h
+				continue
+			}
+			if ok && c.live(h, s.Time) && h.inc != inc && strings.HasPrefix(k, "dir:") && h.file != nh.file {
 				c.held[k] = holder{at: s.Time}
 				continue
 			}
-			if h, ok := c.held[k]; ok && h.inc == nil && s.Time.Sub(h.at) <= c.window {
-				continue
+			if ok && c.live(h, s.Time) {
+				// The newest upload tie holds the file and its folder: a
+				// request (no tie) or an older upload never takes them, and
+				// a newer upload by another requester always does.
+				if h.inc != inc && !nh.tie.After(h.tie) || h.inc == inc && h.tie.After(nh.tie) {
+					continue
+				}
 			}
-			c.held[k] = holder{inc: inc, rule: s.RuleID, at: s.Time}
+			c.held[k] = nh
 		}
 	}
+}
+
+// holdPID adds an exec's hold on a pid. Each incident keeps its first and
+// its latest hold, so one busy incident cannot push another's out.
+func (c *Correlator) holdPID(k string, nh holder) {
+	hs := c.prune(c.pids[k])
+	var mine []int
+	for i, h := range hs {
+		if h.inc == nh.inc {
+			mine = append(mine, i)
+		}
+	}
+	if len(mine) >= 2 {
+		hs[mine[len(mine)-1]] = nh
+		c.pids[k] = hs
+		return
+	}
+	if len(hs) >= maxPidHolds {
+		hs = hs[1:]
+	}
+	c.pids[k] = append(hs, nh)
+}
+
+// prune drops holds whose incident is closed.
+func (c *Correlator) prune(hs []holder) []holder {
+	out := hs[:0]
+	for _, h := range hs {
+		if c.open[h.inc.Key] == h.inc {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 // escalate bumps severity when several distinct rules fire for the same key.
@@ -248,6 +374,13 @@ func (c *Correlator) Expire(now time.Time) []*model.Incident {
 	for k, h := range c.held {
 		if h.inc == nil && now.Sub(h.at) > c.window || h.inc != nil && c.open[h.inc.Key] != h.inc {
 			delete(c.held, k)
+		}
+	}
+	for k, hs := range c.pids {
+		if hs = c.prune(hs); len(hs) == 0 {
+			delete(c.pids, k)
+		} else {
+			c.pids[k] = hs
 		}
 	}
 	return out

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Fixed
+- **Incident links stay with one attacker.** A webshell's folder and file
+  follow the newest upload to that path, so a second attacker's shell and
+  crashes no longer join the first attacker's open incident. A crashed
+  PHP-FPM worker links only to a shell it was running (its start time, from
+  the new `uptime` field of `service.fault`, is before the shell); a crash
+  with no start time links nothing: kernel, systemd-coredump, nginx and
+  systemd crash lines carry none, so they no longer link by pid. A folder
+  where two requesters uploaded different files links neither. Each link
+  has a `reason`.
+  `make demo-mvp` resets both hosts' warden state first and fails if a key
+  value shows up in its output or the VMs' logs.
+
 ### Added
 - **The yr engine and curated YARA packs (I7c).** A pack's `yara:` section
   can say `engine: yr` to run with the YARA-X `yr` binary (BSD-3-Clause, not

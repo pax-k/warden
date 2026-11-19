@@ -2,6 +2,9 @@ package core
 
 import (
 	"context"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/pkg/model"
@@ -84,8 +87,16 @@ func (e *Engine) restoreIncidents(ctx context.Context) {
 		}
 		keep[inc.Key] = inc
 	}
+	// Oldest first, as they opened, so entity holds that tie (requests for
+	// a flagged file, pids) are rebuilt in the order they first came.
+	order := slices.SortedFunc(maps.Values(keep), func(a, b *model.Incident) int {
+		if c := a.Opened.Compare(b.Opened); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
 	e.mu.Lock()
-	for _, inc := range keep {
+	for _, inc := range order {
 		e.corr.Restore(inc)
 	}
 	e.mu.Unlock()
