@@ -27,7 +27,9 @@ type Tool struct {
 	Run func(ctx context.Context, input json.RawMessage) (content, summary string, err error)
 }
 
-// AddTool adds a tool to the registry. Names are unique.
+// AddTool adds a tool to the registry. Names are unique. Call it while
+// setting the service up, before it serves requests: the registry is not
+// locked.
 func (s *Service) AddTool(t Tool) error {
 	switch {
 	case t.Name == "" || t.Run == nil:

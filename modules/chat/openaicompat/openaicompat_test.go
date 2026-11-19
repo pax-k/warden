@@ -78,8 +78,15 @@ func TestTurnWithToolCall(t *testing.T) {
 		t.Fatalf("turn 2: %+v (streamed %q)", r2, streamed)
 	}
 	// The second request carried the whole history in the API's form.
-	got, _ := json.Marshal((*reqs)[1]["messages"])
-	for _, want := range []string{`{"content":"sys","role":"system"}`, `{"content":"Viewing the incidents page.","role":"system"}`,
+	var buf strings.Builder
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode((*reqs)[1]["messages"])
+	got := []byte(buf.String())
+	if strings.Count(string(got), `"role":"system"`) != 1 {
+		t.Errorf("only the first message may be a system message:\n%s", got)
+	}
+	for _, want := range []string{`{"content":"sys","role":"system"}`, `<page_context>\nViewing the incidents page.\n</page_context>","role":"user"}`,
 		`"name":"list_incidents"},"id":"call_0","type":"function"`, `{"content":"[{\"id\":\"i1\"}]","role":"tool","tool_call_id":"call_0"}`} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("history lacks %s:\n%s", want, got)

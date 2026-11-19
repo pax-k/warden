@@ -68,12 +68,15 @@ func messages(system string, in []module.ChatMessage) []oaiwire.Message {
 	for _, m := range in {
 		switch m.Role {
 		case module.ChatUser:
-			out = append(out, oaiwire.Message{Role: "user", Content: m.Text})
+			text := m.Text
 			if m.Context != "" {
-				// An operator-authored note, kept out of the user turn so it
-				// cannot be confused with what the operator typed.
-				out = append(out, oaiwire.Message{Role: "system", Content: m.Context})
+				// An operator-authored note on what the operator is looking
+				// at. It goes in the user turn, fenced off: many chat
+				// templates (Mistral-family on vLLM, for one) reject a system
+				// message after the first.
+				text += "\n\n<page_context>\n" + m.Context + "\n</page_context>"
 			}
+			out = append(out, oaiwire.Message{Role: "user", Content: text})
 		case module.ChatAssistant:
 			am := oaiwire.Message{Role: "assistant", Content: m.Text}
 			for _, call := range m.Calls {
