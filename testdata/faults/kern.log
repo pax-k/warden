@@ -1,0 +1,5 @@
+Nov 18 10:00:01 web1 kernel: [123456.789012] nginx[5678]: segfault at 0 ip 000055d1c0a1b2c3 sp 00007ffd1a2b3c40 error 4 in nginx[55d1c0a00000+120000]
+Nov 18 10:00:05 web1 kernel: traps: php-fpm8.2[6001] general protection fault ip:7f0a1b2c3d4e sp:7ffd2a3b4c50 error:0 in libc.so.6[7f0a1b000000+195000]
+Nov 18 10:00:09 web1 kernel: [123460.000001] Out of memory: Killed process 7001 (java) total-vm:8123456kB, anon-rss:6123456kB, file-rss:0kB, shmem-rss:0kB, UID:998 pgtables:12345kB oom_score_adj:0
+Nov 18 10:00:12 web1 kernel: Memory cgroup out of memory: Killed process 7002 (php-fpm8.2) total-vm:512000kB, anon-rss:256000kB
+Nov 18 10:00:15 web1 sudo: user : nginx[1]: segfault at 0 ip 0 sp 0 error 4 in a line that is not from the kernel

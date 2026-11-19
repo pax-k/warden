@@ -14,8 +14,8 @@ const (
 	// KindIntegrationFinding is a finding submitted by an integration:
 	// untrusted, for correlation only.
 	KindIntegrationFinding = "integration.finding"
-	// KindServiceFault is a service crash or fault (segfault, core dump,
-	// sanitizer report). Planned for the runtime-exploits phase E2.
+	// KindServiceFault is a service crash or fault (segfault, core dump, OOM
+	// kill, memory limit, JVM fatal error, a restart). parser.fault (E2).
 	KindServiceFault = "service.fault"
 	// KindProcExec is a process execution. Planned for E5 (auditd).
 	KindProcExec = "proc.exec"
@@ -47,6 +47,16 @@ const (
 	FieldInvalidUser = "invalid_user"
 	FieldTitle       = "title"
 	FieldRef         = "ref"
+	// service.fault (E2)
+	FieldFault   = "fault"   // segv, abort, core, oom, memlimit, jvm-fatal, restart
+	FieldUnit    = "unit"    // systemd unit
+	FieldComm    = "comm"    // program name
+	FieldPID     = "pid"     // the process that broke
+	FieldUID     = "uid"     // its user id
+	FieldSignal  = "signal"  // SEGV, ABRT, …
+	FieldOrigin  = "origin"  // kernel, systemd-coredump, systemd, nginx, php-fpm, php, jvm
+	FieldPlanned = "planned" // "true" for an operator's restart
+	FieldPool    = "pool"    // PHP-FPM pool
 )
 
 // KindInfo describes one event kind.
@@ -71,7 +81,7 @@ var Kinds = []KindInfo{
 	{Kind: KindAuthPreauth, Type: "auth", Owner: "parser.sshd", Description: "A connection closed before authentication", Fields: []string{FieldService, FieldPort, FieldReason}},
 	{Kind: KindHTTPRequest, Type: "http", Owner: "parser.nginx", Description: "One HTTP request from an access log", Fields: []string{FieldService, FieldMethod, FieldPath, FieldURI, FieldStatus, FieldBytes, FieldReferer, FieldUA, FieldUAClass, FieldProto}},
 	{Kind: KindIntegrationFinding, Type: "integration", Owner: "core", Description: "A finding an integration submitted (untrusted)", Fields: []string{FieldTitle, FieldRef}},
-	{Kind: KindServiceFault, Type: "runtime", Owner: "planned (E2)", Description: "A service crashed or reported a fault"},
+	{Kind: KindServiceFault, Type: "runtime", Owner: "parser.fault", Description: "A service crashed or reported a fault (no src_ip)", Fields: []string{FieldFault, FieldUnit, FieldComm, FieldPID, FieldUID, FieldSignal, FieldOrigin, FieldPlanned, FieldPool}},
 	{Kind: KindProcExec, Type: "runtime", Owner: "planned (E5)", Description: "A process was executed"},
 	{Kind: FamilyDerived, Type: "derived", Owner: "planned (E6)", Description: "Events warden derives from other events", Family: true},
 	{Kind: FamilyCustom, Type: "custom", Owner: "parser.regex, parser.json", Description: "An operator's own kinds", Family: true},
