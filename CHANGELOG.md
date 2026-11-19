@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- The dashboard's Inbox no longer shows an empty error box reading "null".
+
 ### Added
 - **The dashboard catches up with v0.4 and v0.5.** An incident lists the
   signals that joined it through a shared file, folder or pid, with the

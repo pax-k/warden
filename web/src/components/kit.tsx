@@ -293,7 +293,9 @@ export function Empty({ title, children, icon }: { title: string; children?: Rea
   );
 }
 
+/** An error message; nothing when there is no error (a query's error is null until it fails). */
 export function ErrorNote({ error }: { error: unknown }) {
+  if (error == null || error === false || error === "") return null;
   const msg = error instanceof Error ? error.message : String(error);
   return (
     <div role="alert" className="m-3 rounded-lg bg-destructive/10 px-3 py-2 text-[#ff8a8a]">
