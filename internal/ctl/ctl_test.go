@@ -386,3 +386,22 @@ func TestConnContextActor(t *testing.T) {
 		t.Fatalf("actor = %q, want %q", a, want)
 	}
 }
+
+func TestRuntimesAPI(t *testing.T) {
+	withReplayed(t, func(e *core.Engine, srv *httptest.Server) {
+		var out struct {
+			Time     *time.Time      `json:"time"`
+			Runtimes []model.Runtime `json:"runtimes"`
+		}
+		if code := get(t, srv, "/v1/runtimes", &out); code != 200 || out.Time != nil || out.Runtimes == nil || len(out.Runtimes) != 0 {
+			t.Fatalf("empty inventory: %d %+v", code, out)
+		}
+		at := e.Now()
+		if err := e.Store().SaveRuntimes(context.Background(), at, []model.Runtime{{Kind: "nginx", PID: 100, Stale: true}}); err != nil {
+			t.Fatal(err)
+		}
+		if code := get(t, srv, "/v1/runtimes", &out); code != 200 || out.Time == nil || len(out.Runtimes) != 1 || !out.Runtimes[0].Stale {
+			t.Fatalf("inventory: %d %+v", code, out)
+		}
+	})
+}

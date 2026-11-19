@@ -9,6 +9,7 @@ import (
 
 	"github.com/pax-k/warden/internal/report"
 	"github.com/pax-k/warden/pkg/model"
+	"github.com/pax-k/warden/pkg/module"
 )
 
 // AuditResult is returned by RunAudit.
@@ -68,6 +69,22 @@ func (e *Engine) RunAudit(ctx context.Context) (*AuditResult, error) {
 		all = append(all, fs...)
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].Severity > all[j].Severity })
+
+	// Auditors that also take a runtime inventory (auditor.runtime): the
+	// latest one is stored, so later CVEs can be checked without a scan.
+	var runtimes []model.Runtime
+	reporters := 0
+	for _, a := range e.auditors {
+		if rr, ok := a.a.(module.RuntimeReporter); ok {
+			reporters++
+			runtimes = append(runtimes, rr.Runtimes()...)
+		}
+	}
+	if reporters > 0 {
+		if err := e.store.SaveRuntimes(ctx, now, runtimes); err != nil {
+			return nil, err
+		}
+	}
 
 	runID := model.NewID(now)
 	_, prev, err := e.store.LatestFindings(ctx, runID)

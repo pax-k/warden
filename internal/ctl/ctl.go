@@ -143,6 +143,15 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 		v, err := e.RunAudit(r.Context())
 		write(w, v, err)
 	})
+	// The runtime inventory of the last audit (auditor.runtime, E1a).
+	mux.HandleFunc("GET /v1/runtimes", func(w http.ResponseWriter, r *http.Request) {
+		at, rs, err := st.LatestRuntimes(r.Context())
+		out := map[string]any{"runtimes": rs}
+		if !at.IsZero() {
+			out["time"] = at
+		}
+		write(w, out, err)
+	})
 	mux.HandleFunc("GET /v1/findings", func(w http.ResponseWriter, r *http.Request) {
 		run, fs, err := st.LatestFindings(r.Context(), "")
 		if err != nil {
