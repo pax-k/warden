@@ -1,0 +1,1308 @@
+{
+  "scorer": {
+    "0693701a44e6f33b0741e85dc13bc390db1b18b70f042cc76b9d320b3629bd10": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "model": "jev-1.13.0",
+      "model_version": "jev-1.13.0",
+      "questions_version": 1,
+      "state_hash": "",
+      "verdict": "suspicious",
+      "confidence": 0.72,
+      "summary": "",
+      "answers": [
+        {
+          "question": "collateral",
+          "answer": "no",
+          "probability": 0.83,
+          "kind": "noul",
+          "value": 0.17
+        },
+        {
+          "question": "credential_misuse",
+          "answer": "no",
+          "probability": 0.95,
+          "kind": "noul",
+          "value": 0.05
+        },
+        {
+          "question": "exploit_reached",
+          "answer": "2",
+          "probability": 1,
+          "kind": "score",
+          "value": 2,
+          "probabilities": {
+            "0": 0,
+            "1": 0,
+            "2": 1,
+            "3": 0,
+            "4": 0
+          },
+          "confidence": 1
+        },
+        {
+          "question": "intent",
+          "answer": "recon_scan",
+          "probability": 0.77,
+          "kind": "choice",
+          "probabilities": {
+            "benign_automation": 0.01,
+            "credential_attack": 0,
+            "exploit_attempt": 0.22,
+            "legit_user_error": 0,
+            "not_enough_evidence": 0,
+            "recon_scan": 0.77
+          },
+          "confidence": 0.72
+        },
+        {
+          "question": "urgency",
+          "answer": "3",
+          "probability": 0.75,
+          "kind": "score",
+          "value": 2.74,
+          "probabilities": {
+            "0": 0,
+            "1": 0.01,
+            "2": 0.24,
+            "3": 0.75
+          },
+          "confidence": 0.74
+        }
+      ],
+      "shadow": false,
+      "tokens_in": 1197,
+      "tokens_out": 145
+    },
+    "11bc6a7714f8ea13acea739f78c7d36d404f39eb25ced101ef00a4354b0807c4": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "model": "jev-1.13.0",
+      "model_version": "jev-1.13.0",
+      "questions_version": 1,
+      "state_hash": "",
+      "verdict": "malicious",
+      "confidence": 1,
+      "summary": "",
+      "answers": [
+        {
+          "question": "collateral",
+          "answer": "no",
+          "probability": 0.88,
+          "kind": "noul",
+          "value": 0.12
+        },
+        {
+          "question": "credential_misuse",
+          "answer": "no",
+          "probability": 0.94,
+          "kind": "noul",
+          "value": 0.06
+        },
+        {
+          "question": "exploit_reached",
+          "answer": "0",
+          "probability": 0.98,
+          "kind": "score",
+          "value": 0.03,
+          "probabilities": {
+            "0": 0.98,
+            "1": 0.02,
+            "2": 0,
+            "3": 0,
+            "4": 0
+          },
+          "confidence": 0.98
+        },
+        {
+          "question": "intent",
+          "answer": "credential_attack",
+          "probability": 1,
+          "kind": "choice",
+          "probabilities": {
+            "benign_automation": 0,
+            "credential_attack": 1,
+            "exploit_attempt": 0,
+            "legit_user_error": 0,
+            "not_enough_evidence": 0,
+            "recon_scan": 0
+          },
+          "confidence": 1
+        },
+        {
+          "question": "urgency",
+          "answer": "2",
+          "probability": 0.55,
+          "kind": "score",
+          "value": 2.24,
+          "probabilities": {
+            "0": 0,
+            "1": 0.1,
+            "2": 0.55,
+            "3": 0.35
+          },
+          "confidence": 0.55
+        }
+      ],
+      "shadow": false,
+      "tokens_in": 1160,
+      "tokens_out": 144
+    },
+    "18f82dc1e7fc236956137fed403def53f7b2e3553ace20380217b18fc23eabf5": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "model": "jev-1.13.0",
+      "model_version": "jev-1.13.0",
+      "questions_version": 1,
+      "state_hash": "",
+      "verdict": "malicious",
+      "confidence": 0.98,
+      "summary": "",
+      "answers": [
+        {
+          "question": "collateral",
+          "answer": "no",
+          "probability": 0.88,
+          "kind": "noul",
+          "value": 0.12
+        },
+        {
+          "question": "credential_misuse",
+          "answer": "yes",
+          "probability": 0.54,
+          "kind": "noul",
+          "value": 0.54
+        },
+        {
+          "question": "exploit_reached",
+          "answer": "0",
+          "probability": 0.76,
+          "kind": "score",
+          "value": 0.88,
+          "probabilities": {
+            "0": 0.76,
+            "1": 0,
+            "2": 0.05,
+            "3": 0,
+            "4": 0.19
+          },
+          "confidence": 0.28
+        },
+        {
+          "question": "intent",
+          "answer": "credential_attack",
+          "probability": 0.98,
+          "kind": "choice",
+          "probabilities": {
+            "benign_automation": 0,
+            "credential_attack": 0.98,
+            "exploit_attempt": 0,
+            "legit_user_error": 0.02,
+            "not_enough_evidence": 0,
+            "recon_scan": 0
+          },
+          "confidence": 0.98
+        },
+        {
+          "question": "urgency",
+          "answer": "3",
+          "probability": 1,
+          "kind": "score",
+          "value": 2.99,
+          "probabilities": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 1
+          },
+          "confidence": 1
+        }
+      ],
+      "shadow": false,
+      "tokens_in": 1158,
+      "tokens_out": 144
+    },
+    "29a18ca4d806174d93cd0210499f615f33aabbd80890e0d3a2b1587464cccac7": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "model": "jev-1.13.0",
+      "model_version": "jev-1.13.0",
+      "questions_version": 1,
+      "state_hash": "",
+      "verdict": "malicious",
+      "confidence": 0.98,
+      "summary": "",
+      "answers": [
+        {
+          "question": "collateral",
+          "answer": "no",
+          "probability": 0.87,
+          "kind": "noul",
+          "value": 0.13
+        },
+        {
+          "question": "credential_misuse",
+          "answer": "yes",
+          "probability": 0.5,
+          "kind": "noul",
+          "value": 0.5
+        },
+        {
+          "question": "exploit_reached",
+          "answer": "0",
+          "probability": 0.73,
+          "kind": "score",
+          "value": 0.94,
+          "probabilities": {
+            "0": 0.73,
+            "1": 0,
+            "2": 0.06,
+            "3": 0,
+            "4": 0.21
+          },
+          "confidence": 0.2
+        },
+        {
+          "question": "intent",
+          "answer": "credential_attack",
+          "probability": 0.98,
+          "kind": "choice",
+          "probabilities": {
+            "benign_automation": 0,
+            "credential_attack": 0.98,
+            "exploit_attempt": 0,
+            "legit_user_error": 0.02,
+            "not_enough_evidence": 0,
+            "recon_scan": 0
+          },
+          "confidence": 0.98
+        },
+        {
+          "question": "urgency",
+          "answer": "3",
+          "probability": 1,
+          "kind": "score",
+          "value": 2.99,
+          "probabilities": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 1
+          },
+          "confidence": 1
+        }
+      ],
+      "shadow": false,
+      "tokens_in": 1165,
+      "tokens_out": 144
+    },
+    "2ca3c7addde2408663c4938416d34eae76b5876d5a6c34f444ddfe2c505a2fd6": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "model": "jev-1.13.0",
+      "model_version": "jev-1.13.0",
+      "questions_version": 1,
+      "state_hash": "",
+      "verdict": "suspicious",
+      "confidence": 0.9,
+      "summary": "",
+      "answers": [
+        {
+          "question": "collateral",
+          "answer": "no",
+          "probability": 0.85,
+          "kind": "noul",
+          "value": 0.15
+        },
+        {
+          "question": "credential_misuse",
+          "answer": "no",
+          "probability": 0.96,
+          "kind": "noul",
+          "value": 0.04
+        },
+        {
+          "question": "exploit_reached",
+          "answer": "1",
+          "probability": 0.99,
+          "kind": "score",
+          "value": 0.99,
+          "probabilities": {
+            "0": 0.01,
+            "1": 0.99,
+            "2": 0,
+            "3": 0,
+            "4": 0
+          },
+          "confidence": 0.99
+        },
+        {
+          "question": "intent",
+          "answer": "recon_scan",
+          "probability": 0.92,
+          "kind": "choice",
+          "probabilities": {
+            "benign_automation": 0.03,
+            "credential_attack": 0,
+            "exploit_attempt": 0.03,
+            "legit_user_error": 0,
+            "not_enough_evidence": 0.02,
+            "recon_scan": 0.92
+          },
+          "confidence": 0.9
+        },
+        {
+          "question": "urgency",
+          "answer": "2",
+          "probability": 0.67,
+          "kind": "score",
+          "value": 1.74,
+          "probabilities": {
+            "0": 0.01,
+            "1": 0.28,
+            "2": 0.67,
+            "3": 0.04
+          },
+          "confidence": 0.66
+        }
+      ],
+      "shadow": false,
+      "tokens_in": 1160,
+      "tokens_out": 145
+    },
+    "5af16e263f7a77c30f8edef34126fb9d890c4827724b4df00e4ee5945945a4af": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "model": "jev-1.13.0",
+      "model_version": "jev-1.13.0",
+      "questions_version": 1,
+      "state_hash": "",
+      "verdict": "malicious",
+      "confidence": 1,
+      "summary": "",
+      "answers": [
+        {
+          "question": "collateral",
+          "answer": "no",
+          "probability": 0.88,
+          "kind": "noul",
+          "value": 0.12
+        },
+        {
+          "question": "credential_misuse",
+          "answer": "no",
+          "probability": 0.96,
+          "kind": "noul",
+          "value": 0.04
+        },
+        {
+          "question": "exploit_reached",
+          "answer": "0",
+          "probability": 0.95,
+          "kind": "score",
+          "value": 0.06,
+          "probabilities": {
+            "0": 0.95,
+            "1": 0.05,
+            "2": 0,
+            "3": 0,
+            "4": 0
+          },
+          "confidence": 0.96
+        },
+        {
+          "question": "intent",
+          "answer": "credential_attack",
+          "probability": 1,
+          "kind": "choice",
+          "probabilities": {
+            "benign_automation": 0,
+            "credential_attack": 1,
+            "exploit_attempt": 0,
+            "legit_user_error": 0,
+            "not_enough_evidence": 0,
+            "recon_scan": 0
+          },
+          "confidence": 1
+        },
+        {
+          "question": "urgency",
+          "answer": "3",
+          "probability": 0.5,
+          "kind": "score",
+          "value": 2.45,
+          "probabilities": {
+            "0": 0,
+            "1": 0.05,
+            "2": 0.45,
+            "3": 0.5
+          },
+          "confidence": 0.45
+        }
+      ],
+      "shadow": false,
+      "tokens_in": 1166,
+      "tokens_out": 144
+    },
+    "79f6ccbf1b11677aaae7607b4b11d705265dc89a94bdfe1c057468e96d949107": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "model": "jev-1.13.0",
+      "model_version": "jev-1.13.0",
+      "questions_version": 1,
+      "state_hash": "",
+      "verdict": "malicious",
+      "confidence": 0.59,
+      "summary": "",
+      "answers": [
+        {
+          "question": "collateral",
+          "answer": "no",
+          "probability": 0.78,
+          "kind": "noul",
+          "value": 0.22
+        },
+        {
+          "question": "credential_misuse",
+          "answer": "no",
+          "probability": 0.96,
+          "kind": "noul",
+          "value": 0.04
+        },
+        {
+          "question": "exploit_reached",
+          "answer": "2",
+          "probability": 0.99,
+          "kind": "score",
+          "value": 2.01,
+          "probabilities": {
+            "0": 0,
+            "1": 0,
+            "2": 0.99,
+            "3": 0,
+            "4": 0.01
+          },
+          "confidence": 0.98
+        },
+        {
+          "question": "intent",
+          "answer": "exploit_attempt",
+          "probability": 0.66,
+          "kind": "choice",
+          "probabilities": {
+            "benign_automation": 0,
+            "credential_attack": 0,
+            "exploit_attempt": 0.66,
+            "legit_user_error": 0,
+            "not_enough_evidence": 0,
+            "recon_scan": 0.34
+          },
+          "confidence": 0.59
+        },
+        {
+          "question": "urgency",
+          "answer": "3",
+          "probability": 0.78,
+          "kind": "score",
+          "value": 2.77,
+          "probabilities": {
+            "0": 0,
+            "1": 0.01,
+            "2": 0.21,
+            "3": 0.78
+          },
+          "confidence": 0.77
+        }
+      ],
+      "shadow": false,
+      "tokens_in": 1249,
+      "tokens_out": 145
+    },
+    "80ef8f7bc5af8daa0c94ce7e62aba0c05154d110e0c5fa70030118daf3029f01": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "model": "jev-1.13.0",
+      "model_version": "jev-1.13.0",
+      "questions_version": 1,
+      "state_hash": "",
+      "verdict": "malicious",
+      "confidence": 0.81,
+      "summary": "",
+      "answers": [
+        {
+          "question": "collateral",
+          "answer": "no",
+          "probability": 0.84,
+          "kind": "noul",
+          "value": 0.16
+        },
+        {
+          "question": "credential_misuse",
+          "answer": "no",
+          "probability": 0.96,
+          "kind": "noul",
+          "value": 0.04
+        },
+        {
+          "question": "exploit_reached",
+          "answer": "2",
+          "probability": 1,
+          "kind": "score",
+          "value": 2,
+          "probabilities": {
+            "0": 0,
+            "1": 0,
+            "2": 1,
+            "3": 0,
+            "4": 0
+          },
+          "confidence": 1
+        },
+        {
+          "question": "intent",
+          "answer": "exploit_attempt",
+          "probability": 0.84,
+          "kind": "choice",
+          "probabilities": {
+            "benign_automation": 0,
+            "credential_attack": 0,
+            "exploit_attempt": 0.84,
+            "legit_user_error": 0,
+            "not_enough_evidence": 0,
+            "recon_scan": 0.16
+          },
+          "confidence": 0.81
+        },
+        {
+          "question": "urgency",
+          "answer": "2",
+          "probability": 0.72,
+          "kind": "score",
+          "value": 1.9,
+          "probabilities": {
+            "0": 0.01,
+            "1": 0.18,
+            "2": 0.72,
+            "3": 0.09
+          },
+          "confidence": 0.71
+        }
+      ],
+      "shadow": false,
+      "tokens_in": 1183,
+      "tokens_out": 145
+    },
+    "92af1c24c62db1e5af0fa0874250fbbc0f0723fa3d6f48fa5303b345dac7b712": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "model": "jev-1.13.0",
+      "model_version": "jev-1.13.0",
+      "questions_version": 1,
+      "state_hash": "",
+      "verdict": "malicious",
+      "confidence": 1,
+      "summary": "",
+      "answers": [
+        {
+          "question": "collateral",
+          "answer": "no",
+          "probability": 0.9,
+          "kind": "noul",
+          "value": 0.1
+        },
+        {
+          "question": "credential_misuse",
+          "answer": "no",
+          "probability": 0.96,
+          "kind": "noul",
+          "value": 0.04
+        },
+        {
+          "question": "exploit_reached",
+          "answer": "0",
+          "probability": 0.96,
+          "kind": "score",
+          "value": 0.04,
+          "probabilities": {
+            "0": 0.96,
+            "1": 0.04,
+            "2": 0,
+            "3": 0,
+            "4": 0
+          },
+          "confidence": 0.97
+        },
+        {
+          "question": "intent",
+          "answer": "credential_attack",
+          "probability": 1,
+          "kind": "choice",
+          "probabilities": {
+            "benign_automation": 0,
+            "credential_attack": 1,
+            "exploit_attempt": 0,
+            "legit_user_error": 0,
+            "not_enough_evidence": 0,
+            "recon_scan": 0
+          },
+          "confidence": 1
+        },
+        {
+          "question": "urgency",
+          "answer": "2",
+          "probability": 0.55,
+          "kind": "score",
+          "value": 2.27,
+          "probabilities": {
+            "0": 0,
+            "1": 0.09,
+            "2": 0.55,
+            "3": 0.36
+          },
+          "confidence": 0.55
+        }
+      ],
+      "shadow": false,
+      "tokens_in": 1155,
+      "tokens_out": 144
+    },
+    "aa3b8ecde9c4cbb0446bc8703c753e498b4d017c581f0a3a6ac7be8c4a4390e9": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "model": "jev-1.13.0",
+      "model_version": "jev-1.13.0",
+      "questions_version": 1,
+      "state_hash": "",
+      "verdict": "malicious",
+      "confidence": 0.59,
+      "summary": "",
+      "answers": [
+        {
+          "question": "collateral",
+          "answer": "no",
+          "probability": 0.8200000000000001,
+          "kind": "noul",
+          "value": 0.18
+        },
+        {
+          "question": "credential_misuse",
+          "answer": "no",
+          "probability": 0.96,
+          "kind": "noul",
+          "value": 0.04
+        },
+        {
+          "question": "exploit_reached",
+          "answer": "2",
+          "probability": 0.99,
+          "kind": "score",
+          "value": 2,
+          "probabilities": {
+            "0": 0,
+            "1": 0.01,
+            "2": 0.99,
+            "3": 0,
+            "4": 0
+          },
+          "confidence": 0.99
+        },
+        {
+          "question": "intent",
+          "answer": "exploit_attempt",
+          "probability": 0.66,
+          "kind": "choice",
+          "probabilities": {
+            "benign_automation": 0,
+            "credential_attack": 0,
+            "exploit_attempt": 0.66,
+            "legit_user_error": 0,
+            "not_enough_evidence": 0,
+            "recon_scan": 0.34
+          },
+          "confidence": 0.59
+        },
+        {
+          "question": "urgency",
+          "answer": "3",
+          "probability": 0.91,
+          "kind": "score",
+          "value": 2.91,
+          "probabilities": {
+            "0": 0,
+            "1": 0.01,
+            "2": 0.08,
+            "3": 0.91
+          },
+          "confidence": 0.9
+        }
+      ],
+      "shadow": false,
+      "tokens_in": 1281,
+      "tokens_out": 145
+    },
+    "ce581b9cdaa019c00e5a2c216587e4233c4b97b7db0abf9389eba019387a9329": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "model": "jev-1.13.0",
+      "model_version": "jev-1.13.0",
+      "questions_version": 1,
+      "state_hash": "",
+      "verdict": "suspicious",
+      "confidence": 0.9,
+      "summary": "",
+      "answers": [
+        {
+          "question": "collateral",
+          "answer": "no",
+          "probability": 0.83,
+          "kind": "noul",
+          "value": 0.17
+        },
+        {
+          "question": "credential_misuse",
+          "answer": "no",
+          "probability": 0.96,
+          "kind": "noul",
+          "value": 0.04
+        },
+        {
+          "question": "exploit_reached",
+          "answer": "1",
+          "probability": 0.99,
+          "kind": "score",
+          "value": 0.99,
+          "probabilities": {
+            "0": 0.01,
+            "1": 0.99,
+            "2": 0,
+            "3": 0,
+            "4": 0
+          },
+          "confidence": 0.99
+        },
+        {
+          "question": "intent",
+          "answer": "recon_scan",
+          "probability": 0.92,
+          "kind": "choice",
+          "probabilities": {
+            "benign_automation": 0.03,
+            "credential_attack": 0,
+            "exploit_attempt": 0.02,
+            "legit_user_error": 0,
+            "not_enough_evidence": 0.03,
+            "recon_scan": 0.92
+          },
+          "confidence": 0.9
+        },
+        {
+          "question": "urgency",
+          "answer": "2",
+          "probability": 0.67,
+          "kind": "score",
+          "value": 1.72,
+          "probabilities": {
+            "0": 0.01,
+            "1": 0.29,
+            "2": 0.67,
+            "3": 0.03
+          },
+          "confidence": 0.66
+        }
+      ],
+      "shadow": false,
+      "tokens_in": 1159,
+      "tokens_out": 145
+    },
+    "ebaceac6a1de254351c8dc408d5d10c78b9a453840c266f232cb4753eee722a3": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "model": "jev-1.13.0",
+      "model_version": "jev-1.13.0",
+      "questions_version": 1,
+      "state_hash": "",
+      "verdict": "malicious",
+      "confidence": 1,
+      "summary": "",
+      "answers": [
+        {
+          "question": "collateral",
+          "answer": "no",
+          "probability": 0.8200000000000001,
+          "kind": "noul",
+          "value": 0.18
+        },
+        {
+          "question": "credential_misuse",
+          "answer": "yes",
+          "probability": 0.75,
+          "kind": "noul",
+          "value": 0.75
+        },
+        {
+          "question": "exploit_reached",
+          "answer": "0",
+          "probability": 0.76,
+          "kind": "score",
+          "value": 0.86,
+          "probabilities": {
+            "0": 0.76,
+            "1": 0,
+            "2": 0.05,
+            "3": 0,
+            "4": 0.19
+          },
+          "confidence": 0.28
+        },
+        {
+          "question": "intent",
+          "answer": "credential_attack",
+          "probability": 1,
+          "kind": "choice",
+          "probabilities": {
+            "benign_automation": 0,
+            "credential_attack": 1,
+            "exploit_attempt": 0,
+            "legit_user_error": 0,
+            "not_enough_evidence": 0,
+            "recon_scan": 0
+          },
+          "confidence": 1
+        },
+        {
+          "question": "urgency",
+          "answer": "3",
+          "probability": 0.99,
+          "kind": "score",
+          "value": 2.99,
+          "probabilities": {
+            "0": 0,
+            "1": 0,
+            "2": 0.01,
+            "3": 0.99
+          },
+          "confidence": 0.99
+        }
+      ],
+      "shadow": false,
+      "tokens_in": 1165,
+      "tokens_out": 144
+    },
+    "edba68f19fd466cb2ea8b1ee0e6f7b71a01abd0b8ef409d9284021bf5a061774": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "model": "jev-1.13.0",
+      "model_version": "jev-1.13.0",
+      "questions_version": 1,
+      "state_hash": "",
+      "verdict": "suspicious",
+      "confidence": 0.76,
+      "summary": "",
+      "answers": [
+        {
+          "question": "collateral",
+          "answer": "no",
+          "probability": 0.85,
+          "kind": "noul",
+          "value": 0.15
+        },
+        {
+          "question": "credential_misuse",
+          "answer": "no",
+          "probability": 0.96,
+          "kind": "noul",
+          "value": 0.04
+        },
+        {
+          "question": "exploit_reached",
+          "answer": "1",
+          "probability": 1,
+          "kind": "score",
+          "value": 1,
+          "probabilities": {
+            "0": 0,
+            "1": 1,
+            "2": 0,
+            "3": 0,
+            "4": 0
+          },
+          "confidence": 1
+        },
+        {
+          "question": "intent",
+          "answer": "recon_scan",
+          "probability": 0.8,
+          "kind": "choice",
+          "probabilities": {
+            "benign_automation": 0.01,
+            "credential_attack": 0,
+            "exploit_attempt": 0.19,
+            "legit_user_error": 0,
+            "not_enough_evidence": 0,
+            "recon_scan": 0.8
+          },
+          "confidence": 0.76
+        },
+        {
+          "question": "urgency",
+          "answer": "2",
+          "probability": 0.67,
+          "kind": "score",
+          "value": 1.78,
+          "probabilities": {
+            "0": 0.01,
+            "1": 0.26,
+            "2": 0.67,
+            "3": 0.06
+          },
+          "confidence": 0.66
+        }
+      ],
+      "shadow": false,
+      "tokens_in": 1172,
+      "tokens_out": 145
+    },
+    "f2bce2cdd5dfac1de7e758b79dca6c901629924b874bde9945574f3e8c307a39": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "model": "jev-1.13.0",
+      "model_version": "jev-1.13.0",
+      "questions_version": 1,
+      "state_hash": "",
+      "verdict": "suspicious",
+      "confidence": 0.59,
+      "summary": "",
+      "answers": [
+        {
+          "question": "collateral",
+          "answer": "no",
+          "probability": 0.77,
+          "kind": "noul",
+          "value": 0.23
+        },
+        {
+          "question": "credential_misuse",
+          "answer": "no",
+          "probability": 0.95,
+          "kind": "noul",
+          "value": 0.05
+        },
+        {
+          "question": "exploit_reached",
+          "answer": "2",
+          "probability": 0.99,
+          "kind": "score",
+          "value": 2,
+          "probabilities": {
+            "0": 0,
+            "1": 0.01,
+            "2": 0.99,
+            "3": 0,
+            "4": 0
+          },
+          "confidence": 0.99
+        },
+        {
+          "question": "intent",
+          "answer": "recon_scan",
+          "probability": 0.66,
+          "kind": "choice",
+          "probabilities": {
+            "benign_automation": 0,
+            "credential_attack": 0,
+            "exploit_attempt": 0.34,
+            "legit_user_error": 0,
+            "not_enough_evidence": 0,
+            "recon_scan": 0.66
+          },
+          "confidence": 0.59
+        },
+        {
+          "question": "urgency",
+          "answer": "3",
+          "probability": 0.63,
+          "kind": "score",
+          "value": 2.62,
+          "probabilities": {
+            "0": 0,
+            "1": 0.01,
+            "2": 0.36,
+            "3": 0.63
+          },
+          "confidence": 0.62
+        }
+      ],
+      "shadow": false,
+      "tokens_in": 1266,
+      "tokens_out": 145
+    }
+  },
+  "analyst": {
+    "src_ip:10.0.0.5": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "verdict": "suspicious",
+      "confidence": 0.5,
+      "summary": "recorded",
+      "model": "claude-opus-5-5",
+      "model_version": "claude-opus-5-5",
+      "answers": [
+        {
+          "question": "verdict",
+          "answer": "suspicious",
+          "probability": 0.5
+        }
+      ],
+      "tokens_in": 7290,
+      "tokens_out": 717,
+      "latency_ms": 10486
+    },
+    "src_ip:192.0.2.44": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "verdict": "suspicious",
+      "confidence": 0.55,
+      "summary": "recorded",
+      "model": "claude-opus-5-5",
+      "model_version": "claude-opus-5-5",
+      "answers": [
+        {
+          "question": "verdict",
+          "answer": "suspicious",
+          "probability": 0.55
+        }
+      ],
+      "tokens_in": 7285,
+      "tokens_out": 927,
+      "latency_ms": 12253
+    },
+    "src_ip:192.0.2.60": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "verdict": "benign",
+      "confidence": 0.85,
+      "summary": "recorded",
+      "model": "claude-opus-5-5",
+      "model_version": "claude-opus-5-5",
+      "answers": [
+        {
+          "question": "verdict",
+          "answer": "benign",
+          "probability": 0.85
+        }
+      ],
+      "tokens_in": 11971,
+      "tokens_out": 575,
+      "latency_ms": 8371
+    },
+    "src_ip:192.0.2.61": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "verdict": "benign",
+      "confidence": 0.7,
+      "summary": "recorded",
+      "model": "claude-opus-5-5",
+      "model_version": "claude-opus-5-5",
+      "answers": [
+        {
+          "question": "verdict",
+          "answer": "benign",
+          "probability": 0.7
+        }
+      ],
+      "tokens_in": 12299,
+      "tokens_out": 745,
+      "latency_ms": 9678
+    },
+    "src_ip:198.51.100.200": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "verdict": "malicious",
+      "confidence": 0.93,
+      "summary": "recorded",
+      "model": "claude-opus-5-5",
+      "model_version": "claude-opus-5-5",
+      "answers": [
+        {
+          "question": "verdict",
+          "answer": "malicious",
+          "probability": 0.93
+        }
+      ],
+      "tokens_in": 3459,
+      "tokens_out": 642,
+      "latency_ms": 8455
+    },
+    "src_ip:198.51.100.210": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "verdict": "suspicious",
+      "confidence": 0.6,
+      "summary": "recorded",
+      "model": "claude-opus-5-5",
+      "model_version": "claude-opus-5-5",
+      "answers": [
+        {
+          "question": "verdict",
+          "answer": "suspicious",
+          "probability": 0.6
+        }
+      ],
+      "tokens_in": 12051,
+      "tokens_out": 788,
+      "latency_ms": 11471
+    },
+    "src_ip:198.51.100.211": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "verdict": "suspicious",
+      "confidence": 0.6,
+      "summary": "recorded",
+      "model": "claude-opus-5-5",
+      "model_version": "claude-opus-5-5",
+      "answers": [
+        {
+          "question": "verdict",
+          "answer": "suspicious",
+          "probability": 0.6
+        }
+      ],
+      "tokens_in": 6976,
+      "tokens_out": 907,
+      "latency_ms": 13427
+    },
+    "src_ip:198.51.100.23": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "verdict": "malicious",
+      "confidence": 0.9,
+      "summary": "recorded",
+      "model": "claude-opus-5-5",
+      "model_version": "claude-opus-5-5",
+      "answers": [
+        {
+          "question": "verdict",
+          "answer": "malicious",
+          "probability": 0.9
+        }
+      ],
+      "tokens_in": 3039,
+      "tokens_out": 388,
+      "latency_ms": 5083
+    },
+    "src_ip:198.51.100.77": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "verdict": "malicious",
+      "confidence": 0.85,
+      "summary": "recorded",
+      "model": "claude-opus-5-5",
+      "model_version": "claude-opus-5-5",
+      "answers": [
+        {
+          "question": "verdict",
+          "answer": "malicious",
+          "probability": 0.85
+        }
+      ],
+      "tokens_in": 3173,
+      "tokens_out": 507,
+      "latency_ms": 6499
+    },
+    "src_ip:198.51.100.88": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "verdict": "malicious",
+      "confidence": 0.9,
+      "summary": "recorded",
+      "model": "claude-opus-5-5",
+      "model_version": "claude-opus-5-5",
+      "answers": [
+        {
+          "question": "verdict",
+          "answer": "malicious",
+          "probability": 0.9
+        }
+      ],
+      "tokens_in": 3102,
+      "tokens_out": 550,
+      "latency_ms": 6269
+    },
+    "src_ip:198.51.100.99": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "verdict": "suspicious",
+      "confidence": 0.6,
+      "summary": "recorded",
+      "model": "claude-opus-5-5",
+      "model_version": "claude-opus-5-5",
+      "answers": [
+        {
+          "question": "verdict",
+          "answer": "suspicious",
+          "probability": 0.6
+        }
+      ],
+      "tokens_in": 3100,
+      "tokens_out": 544,
+      "latency_ms": 7451
+    },
+    "src_ip:203.0.113.50": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "verdict": "malicious",
+      "confidence": 0.9,
+      "summary": "recorded",
+      "model": "claude-opus-5-5",
+      "model_version": "claude-opus-5-5",
+      "answers": [
+        {
+          "question": "verdict",
+          "answer": "malicious",
+          "probability": 0.9
+        }
+      ],
+      "tokens_in": 3078,
+      "tokens_out": 522,
+      "latency_ms": 5936
+    },
+    "src_ip:203.0.113.60": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "verdict": "malicious",
+      "confidence": 0.92,
+      "summary": "recorded",
+      "model": "claude-opus-5-5",
+      "model_version": "claude-opus-5-5",
+      "answers": [
+        {
+          "question": "verdict",
+          "answer": "malicious",
+          "probability": 0.92
+        }
+      ],
+      "tokens_in": 6929,
+      "tokens_out": 578,
+      "latency_ms": 9907
+    },
+    "src_ip:203.0.113.70": {
+      "by": "",
+      "time": "0001-01-01T00:00:00Z",
+      "verdict": "malicious",
+      "confidence": 0.9,
+      "summary": "recorded",
+      "model": "claude-opus-5-5",
+      "model_version": "claude-opus-5-5",
+      "answers": [
+        {
+          "question": "verdict",
+          "answer": "malicious",
+          "probability": 0.9
+        }
+      ],
+      "tokens_in": 11112,
+      "tokens_out": 803,
+      "latency_ms": 10866
+    }
+  }
+}

@@ -153,6 +153,7 @@ func (r *analystRunner) handle(ctx context.Context, id string) {
 		return
 	}
 	e.ChargeLLM(ledger.Analyst, as.TokensIn+as.TokensOut)
+	as.LatencyMS = time.Since(start).Milliseconds()
 	logErr := e.ApplyAssessment(ctx, inc, as, "analyst:"+r.name, ev.Hash)
 	e.log.Info("analyst assessed", "incident", id, "verdict", as.Verdict, "confidence", as.Confidence, "took", time.Since(start))
 	r.mu.Lock()
@@ -238,7 +239,8 @@ func (e *Engine) ApplyAssessment(ctx context.Context, inc *model.Incident, as *m
 func (e *Engine) logDecision(ctx context.Context, incidentID string, as *model.Assessment, acts []model.Action) error {
 	d := store.DecisionRecord{ID: model.NewID(as.Time), IncidentID: incidentID, Time: as.Time, By: as.By,
 		Model: as.Model, ModelVersion: as.ModelVersion, EvidenceHash: as.EvidenceHash,
-		Verdict: as.Verdict, Confidence: as.Confidence, Answers: as.Answers, ActionIDs: []string{}}
+		Verdict: as.Verdict, Confidence: as.Confidence, Answers: as.Answers, ActionIDs: []string{},
+		TokensIn: as.TokensIn, TokensOut: as.TokensOut, LatencyMS: as.LatencyMS}
 	for _, a := range acts {
 		d.ActionIDs = append(d.ActionIDs, a.ID)
 	}

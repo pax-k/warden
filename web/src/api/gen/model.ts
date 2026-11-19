@@ -345,6 +345,10 @@ export interface Assessment {
    */
   tokens_in?: number /* int */;
   tokens_out?: number /* int */;
+  /**
+   * LatencyMS is how long the assessment took, model calls and tools.
+   */
+  latency_ms?: number /* int64 */;
 }
 /**
  * Answer is a model's answer to one typed question about an incident.

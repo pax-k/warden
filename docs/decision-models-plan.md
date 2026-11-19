@@ -96,6 +96,40 @@ calibration (Brier / ECE), latency and cost.
 
 Depends on 0b and 0c.
 
+### As built in v0.5 (P2a, 2026-11-19)
+
+`warden eval` replays `testdata/eval/corpus.yaml` (testdata, the four
+traffic corpora and hand-written cases: 15 labelled incidents, 5 benign) and
+judges each labelled incident once its replay is complete, with Jev
+(`--jev`) and the configured analyst (`--analyst`), both opt-in. `--from`
+measures a store's own decision log and labels instead (a lab host). It
+reports accuracy, the false-positive rate, recall, Brier, ECE, latency and
+cost per model, runs the Go forecaster on a distributed spray and a busy
+benign hour, and writes the thresholds file J3 reads. Local-model analysts
+and TSFM forecasters moved to P2b (#178).
+
+The model's "malicious" probability: for Jev, the intent distribution's
+mass on `credential_attack`, `exploit_attempt` and `recon_scan` plus half of
+`not_enough_evidence`; for the analyst, its confidence for a malicious
+verdict, one minus it for benign, 0.5 for suspicious or unknown. Above 0.5
+counts as calling the incident malicious, so an abstention is neither a
+hit nor a false positive.
+
+First numbers (live, 2026-11-19, the 15-label corpus):
+
+| Model | Accuracy | FPR | Recall | Brier | ECE | p50 | Cost |
+|---|---|---|---|---|---|---|---|
+| claude-opus-5-5 (analyst) | 0.87 | 0.00 | 0.80 | 0.096 | 0.117 | 8.5 s | $0.58 |
+| jev-1.13.0 (questions v1) | 0.67 | 1.00 | 1.00 | 0.32 | 0.32 | 0.18 s | $0.0007 |
+
+The analyst never called a benign incident malicious; it answered
+suspicious or unknown on three of them and on two attacks. Jev called every
+benign incident hostile (the uptime monitor and the
+crawler as `recon_scan`), so its thresholds file keeps `act` at "never":
+the cascade may not trust its "malicious" yet. Fifteen labels are too few
+to tune on; the numbers say where to look, not what to ship. The forecaster
+caught the spray and raised nothing on the busy hour or during warm-up.
+
 ## Phase 3: typed questions and cascade
 
 - Fixed question set: intent (choice, includes "not enough evidence"),
