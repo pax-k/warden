@@ -10,6 +10,7 @@ import (
 
 	"github.com/pax-k/warden/internal/report"
 	"github.com/pax-k/warden/pkg/model"
+	"github.com/pax-k/warden/pkg/module"
 )
 
 // AuditResult is returned by RunAudit.
@@ -86,6 +87,13 @@ func (e *Engine) RunAudit(ctx context.Context) (*AuditResult, error) {
 	now := e.clock.Now()
 	var all []model.Finding
 	for _, a := range e.auditors {
+		if _, ok := a.a.(module.RuntimeReporter); ok {
+			// Runs in warden-runtime.service, which can see other users'
+			// processes; the daemon's sandbox can't. Its last submission
+			// stands in for it.
+			all = append(all, e.submittedRuntimeFindings(ctx, a.name, now)...)
+			continue
+		}
 		actx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		fs, err := a.a.Audit(actx)
 		cancel()

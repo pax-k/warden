@@ -65,6 +65,13 @@ type Findings interface {
 	LatestFindings(ctx context.Context, skipRun string) (string, []model.Finding, error)
 }
 
+// Runtimes is the latest runtime inventory (auditor.runtime, E1a), replaced
+// by each audit run.
+type Runtimes interface {
+	SaveRuntimes(ctx context.Context, at time.Time, rs []model.Runtime) error
+	LatestRuntimes(ctx context.Context) (time.Time, []model.Runtime, error)
+}
+
 // State is the key-value table behind module.StateStore, also used for
 // pack modes, backtests and exporter cursors.
 type State interface {
@@ -187,6 +194,7 @@ type Backend interface {
 	Incidents
 	Actions
 	Findings
+	Runtimes
 	State
 	FeedSets
 	Outbox

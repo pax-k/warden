@@ -114,6 +114,9 @@ type Engine struct {
 	// faults tracks service.fault events for the "faults" health item; nil
 	// when no configured parser makes them.
 	faults *faultLog
+	// runtime is the last inventory warden-runtime.service submitted; nil
+	// without a runtime auditor.
+	runtime *runtimeState
 	// draftModes: approved draft rule id -> monitor|enforce. Approved drafts
 	// start in monitor; only the operator promotes them.
 	draftModes sync.Map
@@ -268,6 +271,9 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 			continue
 		}
 		e.auditors = append(e.auditors, namedAuditor{s.DisplayName(), a})
+	}
+	if e.hasRuntimeAuditor() {
+		e.setupRuntime(ctx)
 	}
 	var notifiers []report.Named
 	if !opt.DisableNotifiers {

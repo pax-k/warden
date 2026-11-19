@@ -53,5 +53,6 @@ warden is running in dry-run: it records what it would block and blocks nothing.
   enforce:  set policy.mode: enforce in /etc/warden/warden.yaml, then systemctl reload warden
   geoip:    systemctl enable --now warden-geoip.timer   (monthly DB-IP download)
   intel:    enable enricher.iplist, then systemctl enable --now warden-intel.timer
+  runtime:  enable auditor.runtime, then systemctl enable --now warden-runtime.timer
 MSG
 exit 0

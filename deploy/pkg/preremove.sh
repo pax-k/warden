@@ -6,7 +6,7 @@ set -e
 case "$1" in
   remove|0)
     if [ -d /run/systemd/system ]; then
-      systemctl disable --now warden.service warden-enforcer.service warden-geoip.timer warden-intel.timer warden-firstboot.service >/dev/null 2>&1 || true
+      systemctl disable --now warden.service warden-enforcer.service warden-geoip.timer warden-intel.timer warden-runtime.timer warden-firstboot.service >/dev/null 2>&1 || true
     fi
     ;;
 esac
