@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -267,5 +269,40 @@ func TestConfigNeedsTLSOffLoopback(t *testing.T) {
 	}
 	if err := (&Config{Listen: "0.0.0.0:9480", TLSCert: "c", TLSKey: "k"}).check(); err != nil {
 		t.Errorf("with TLS: %v", err)
+	}
+}
+
+// A hub with its own certificate: the host pins it with ca_file, and an
+// exporter without the pin is refused by TLS.
+func TestPinnedCA(t *testing.T) {
+	st, err := OpenStore(filepath.Join(t.TempDir(), "hub.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	cfg := &Config{Customer: "acme"}
+	_ = cfg.check()
+	srv := httptest.NewTLSServer(NewServer(cfg, st, slog.New(slog.NewTextHandler(io.Discard, nil)), clock.NewFake(t0), "op").Handler())
+	defer srv.Close()
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	key, _ := st.AddKey(context.Background(), "web1", []string{ScopeIngest}, t0)
+	t.Setenv("HUB_KEY_TLS", key)
+	mk := func(extra string) *exporterhttp.Exporter {
+		var n yaml.Node
+		_ = yaml.Unmarshal([]byte("url: "+srv.URL+"/hub/v1/ingest\ntoken_env: HUB_KEY_TLS\n"+extra), &n)
+		x := &exporterhttp.Exporter{}
+		if err := x.Provision(context.Background(), module.Deps{Name: "hub", Host: "web1"}, n.Content[0]); err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	if err := mk("ca_file: "+ca+"\n").Export(context.Background(), batch("web1")); err != nil {
+		t.Fatalf("pinned: %v", err)
+	}
+	if err := mk("").Export(context.Background(), batch("web1")); err == nil {
+		t.Fatal("an unpinned exporter trusted the hub's own certificate")
 	}
 }

@@ -1030,7 +1030,11 @@ It listens on `127.0.0.1:9480`; any other address needs `tls_cert` and
 exporters:
   - module: exporter.http
     config: { url: https://hub.example.net:9480/hub/v1/ingest, token_env: WARDEN_HUB_KEY }
+    # with a hub certificate your own CA signed: ca_file: /etc/warden/hub-ca.pem
 ```
+
+`ca_file` pins the CA: the exporter then trusts only certificates it
+signed, not the system roots.
 
 What the hub keeps and enforces:
 
