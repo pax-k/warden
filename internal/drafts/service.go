@@ -13,11 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/pax-k/warden/internal/core"
 	"github.com/pax-k/warden/internal/store"
-	"github.com/pax-k/warden/modules/detector/threshold"
 	"github.com/pax-k/warden/pkg/model"
 )
 
@@ -50,51 +47,25 @@ func New(e *core.Engine, dir string, log *slog.Logger) *Service {
 	return &Service{e: e, dir: dir, log: log}
 }
 
-// parse validates a draft: exactly one well-formed rule with a safe id that
-// does not collide with a loaded rule.
-func (s *Service) parse(text string) (threshold.Rule, error) {
-	var zero threshold.Rule
+// parse validates a draft: exactly one well-formed entry with a safe id
+// that does not collide with a loaded rule.
+func (s *Service) parse(text string) (*draft, error) {
 	if len(text) > maxYAML {
-		return zero, fmt.Errorf("%w: longer than %d characters", ErrInput, maxYAML)
+		return nil, fmt.Errorf("%w: longer than %d characters", ErrInput, maxYAML)
 	}
-	rules, err := threshold.ParseRules([]byte(text))
+	d, err := parseDraft(text)
 	if err != nil {
-		return zero, fmt.Errorf("%w: %v", ErrInput, err)
+		return nil, fmt.Errorf("%w: %v", ErrInput, err)
 	}
-	if len(rules) != 1 {
-		return zero, fmt.Errorf("%w: a draft holds exactly one rule, found %d", ErrInput, len(rules))
-	}
-	r := rules[0]
-	if !ruleIDRE.MatchString(r.ID) {
-		return zero, fmt.Errorf("%w: id %q must be 3-50 lowercase letters, digits or dashes", ErrInput, r.ID)
-	}
-	if len(r.Match) == 0 {
-		return zero, fmt.Errorf("%w: match is required (a rule that matches every event is almost always a mistake)", ErrInput)
-	}
-	if r.Propose != nil && r.Propose.Kind != model.ActBlockIP {
-		return zero, fmt.Errorf("%w: propose.kind must be block_ip", ErrInput)
-	}
-	// Drafts are often model-written. Labels (confidence, spoofable) steer
-	// policy, so a draft must not choose its own; and a ban must target the
-	// event's source, not a field the attacker writes (a user name, a
-	// header) that happens to hold someone else's address.
-	if r.Labels != nil {
-		return zero, fmt.Errorf("%w: labels are set by the operator after review, not in a draft", ErrInput)
-	}
-	if r.Propose != nil {
-		if r.Propose.Target != "" && r.Propose.Target != "src_ip" {
-			return zero, fmt.Errorf("%w: propose.target must be src_ip", ErrInput)
-		}
-		if r.Propose.Target == "" && (len(r.GroupBy) == 0 || r.GroupBy[0] != "src_ip") {
-			return zero, fmt.Errorf("%w: a draft that proposes a ban must group by src_ip first (or set propose.target: src_ip)", ErrInput)
-		}
+	if !ruleIDRE.MatchString(d.id) {
+		return nil, fmt.Errorf("%w: id %q must be 3-50 lowercase letters, digits or dashes", ErrInput, d.id)
 	}
 	for _, info := range s.e.RuleInfos() {
-		if info.ID == r.ID {
-			return zero, fmt.Errorf("%w: a rule with id %q is already loaded", ErrInput, r.ID)
+		if info.ID == d.id {
+			return nil, fmt.Errorf("%w: a rule with id %q is already loaded", ErrInput, d.id)
 		}
 	}
-	return r, nil
+	return d, nil
 }
 
 // window is the span of stored events a simulation covers.
@@ -109,12 +80,12 @@ func (s *Service) window(lookback time.Duration) (since, until time.Time) {
 
 // Simulate validates a draft and replays stored events through it, without saving anything.
 func (s *Service) Simulate(ctx context.Context, text string, lookback time.Duration) (*Result, error) {
-	r, err := s.parse(text)
+	d, err := s.parse(text)
 	if err != nil {
 		return nil, err
 	}
 	since, until := s.window(lookback)
-	return Simulate(ctx, s.e.Store(), s.e.Policy(), []threshold.Rule{r}, since, until)
+	return d.simulate(ctx, s.e.Store(), s.e.Policy(), since, until)
 }
 
 // Create validates, simulates and stores a draft for the operator to review.
@@ -133,24 +104,21 @@ func (s *Service) Create(ctx context.Context, text, rationale, by string) (store
 		return zero, fmt.Errorf("%w: %d drafts are already waiting for review", ErrInput, len(pending))
 	}
 	for _, p := range pending {
-		if p.RuleID == r.ID {
-			return zero, fmt.Errorf("%w: a draft with id %q is already waiting for review", ErrInput, r.ID)
+		if p.RuleID == r.id {
+			return zero, fmt.Errorf("%w: a draft with id %q is already waiting for review", ErrInput, r.id)
 		}
 	}
 	since, until := s.window(0)
-	res, err := Simulate(ctx, st, s.e.Policy(), []threshold.Rule{r}, since, until)
+	res, err := r.simulate(ctx, st, s.e.Policy(), since, until)
 	if err != nil {
 		return zero, err
 	}
 	// Store the canonical form, not the submitted text: what the operator
 	// reviews is exactly what would be loaded.
-	canon, err := yaml.Marshal(r)
-	if err != nil {
-		return zero, err
-	}
+	canon := r.canon
 	rb, _ := json.Marshal(res)
 	now := time.Now().UTC()
-	d := store.RuleDraft{ID: model.NewID(now), RuleID: r.ID, YAML: string(canon), Rationale: truncate(rationale, 1000), By: by,
+	d := store.RuleDraft{ID: model.NewID(now), RuleID: r.id, YAML: string(canon), Rationale: truncate(rationale, 1000), By: by,
 		Status: store.DraftPending, Result: rb, Created: now}
 	if err := st.SaveDraft(ctx, d); err != nil {
 		return zero, err
@@ -168,13 +136,13 @@ func truncate(s string, n int) string {
 
 func (s *Service) file(ruleID string) string { return filepath.Join(s.dir, ruleID+".yaml") }
 
-// attach loads one rule into the running pipeline.
-func (s *Service) attach(ctx context.Context, r threshold.Rule) error {
-	d, err := newDetector(ctx, []threshold.Rule{r})
+// attach loads one draft into the running pipeline, through its section.
+func (s *Service) attach(r *draft) error {
+	d, err := r.unit.Build()
 	if err != nil {
 		return err
 	}
-	return s.e.AddDetector(detectorPrefix+r.ID, d)
+	return s.e.AddDetector(detectorPrefix+r.id, d)
 }
 
 // Approve attaches a pending draft to the running pipeline and, when a rules
@@ -202,7 +170,7 @@ func (s *Service) Approve(ctx context.Context, id string) (store.RuleDraft, erro
 		if err := os.MkdirAll(s.dir, 0o750); err != nil {
 			return d, err
 		}
-		if err := os.WriteFile(s.file(r.ID), []byte("# Approved rule draft "+d.ID+" (written by warden).\n"+d.YAML), 0o640); err != nil {
+		if err := os.WriteFile(s.file(r.id), []byte("# Approved rule draft "+d.ID+" (written by warden).\n"+d.YAML), 0o640); err != nil {
 			return d, err
 		}
 	}
@@ -212,18 +180,18 @@ func (s *Service) Approve(ctx context.Context, id string) (store.RuleDraft, erro
 	if mode == "" {
 		mode = store.ModeMonitor
 	}
-	s.e.SetDraftMode(r.ID, mode)
-	if err := s.attach(ctx, r); err != nil {
-		s.e.ClearDraftMode(r.ID)
+	s.e.SetDraftMode(r.id, mode)
+	if err := s.attach(r); err != nil {
+		s.e.ClearDraftMode(r.id)
 		if s.dir != "" {
-			_ = os.Remove(s.file(r.ID))
+			_ = os.Remove(s.file(r.id))
 		}
 		return d, err
 	}
 	if err := st.SetDraftStatus(ctx, id, store.DraftPending, store.DraftApproved, time.Now().UTC()); err != nil {
 		return d, err
 	}
-	s.log.Info("rule draft approved in monitor mode", "rule", r.ID, "draft", id, "by", d.By, "mode", mode)
+	s.log.Info("rule draft approved in monitor mode", "rule", r.id, "draft", id, "by", d.By, "mode", mode)
 	s.e.NotifyRulesChanged()
 	return st.GetDraft(ctx, id)
 }
@@ -310,25 +278,25 @@ func (s *Service) Load(ctx context.Context) {
 			continue
 		}
 		r, err := s.parse(string(b))
-		if err == nil && r.ID != strings.TrimSuffix(filepath.Base(f), ".yaml") {
-			err = fmt.Errorf("rule id %q does not match the file name", r.ID)
+		if err == nil && r.id != strings.TrimSuffix(filepath.Base(f), ".yaml") {
+			err = fmt.Errorf("rule id %q does not match the file name", r.id)
 		}
 		// A file with no approved draft behind it (written by hand, or by
 		// something else that can write the directory) runs in monitor.
 		mode := store.ModeMonitor
 		if err == nil {
-			if m, ok, merr := s.e.Store().ApprovedDraftMode(ctx, r.ID); merr == nil && ok {
+			if m, ok, merr := s.e.Store().ApprovedDraftMode(ctx, r.id); merr == nil && ok {
 				mode = m
 			}
-			s.e.SetDraftMode(r.ID, mode)
-			if err = s.attach(ctx, r); err != nil {
-				s.e.ClearDraftMode(r.ID)
+			s.e.SetDraftMode(r.id, mode)
+			if err = s.attach(r); err != nil {
+				s.e.ClearDraftMode(r.id)
 			}
 		}
 		if err != nil {
 			s.log.Error("approved rule skipped", "file", f, "err", err)
 			continue
 		}
-		s.log.Info("approved rule loaded", "rule", r.ID, "mode", mode)
+		s.log.Info("approved rule loaded", "rule", r.id, "mode", mode)
 	}
 }
