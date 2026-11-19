@@ -57,6 +57,10 @@ type Report struct {
 	// Previous is set when the job had the previous run's cache, so
 	// Hit.Unchanged means something.
 	Previous bool `json:"previous_run,omitempty"`
+	// NotRun are the packs this run could not match with, and why: a yr
+	// pack without scan.yr, with a binary whose sha256 is not the pinned
+	// one, or with rules yr does not compile (I7c).
+	NotRun map[string]string `json:"not_run,omitempty"`
 }
 
 // DraftResult is one draft's clean scan: how many files it matched, and
@@ -130,7 +134,9 @@ type Options struct {
 	CachePath string
 	// CleanRoots are scanned after Roots; their hits go to Report.Clean.
 	CleanRoots []string
-	Clock      clock.Clock
+	// YR is the yr binary for packs with engine yr (nil: they don't run).
+	YR    *YR
+	Clock clock.Clock
 }
 
 // cache is kept between runs: per file its size, mtime, hash and the rule
@@ -220,7 +226,10 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 	}
 	rep := Report{Started: clk.Now(), Roots: o.Roots, Hits: []Hit{}}
 	deadline := rep.Started.Add(o.Budget)
-	old, prevRun := loadCache(o.CachePath, rulesKey(packs))
+	eng, notRun, key, done := prepare(ctx, o, packs)
+	defer done()
+	rep.NotRun = notRun
+	old, prevRun := loadCache(o.CachePath, key)
 	rep.Previous = prevRun != nil
 	next := &cache{Rules: old.Rules, Files: map[string]cacheEntry{}}
 	seen := map[string]bool{}
@@ -302,7 +311,7 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 		sum := sha256.Sum256(buf)
 		ct, ino := changeID(fi)
 		e := cacheEntry{Size: int64(len(buf)), MTime: fi.ModTime(), CTime: ct, Inode: ino, SHA256: hex.EncodeToString(sum[:])}
-		ids, err := Match(packs, buf, o.FileTimeout)
+		ids, err := eng.match(buf, o.FileTimeout)
 		if err != nil {
 			rep.Errors++ // a timeout: read again next run
 			e.Incomplete = true
