@@ -203,6 +203,9 @@ var (
 	// errUnchanged: nothing new to look at (the evidence is the same as at
 	// the last assessment). The run is stored as skipped.
 	errUnchanged = errors.New("evidence unchanged since the last assessment")
+	// errCascaded: the scorer was confident and agreed with the rules, so
+	// the cascade assessed the incident without the model (J3).
+	errCascaded = errors.New("assessed by the cascade from the scores")
 )
 
 // RunNow runs a job for ref at once and returns its run (warden ctl agent
@@ -247,6 +250,9 @@ func (a *Agent) execute(ctx context.Context, t task) (store.AgentRun, error) {
 	err := j.run(rctx, a, t, &r)
 	if errors.Is(err, errUnchanged) {
 		return skip(err, "unchanged")
+	}
+	if errors.Is(err, errCascaded) {
+		return skip(err, "cascade")
 	}
 	fin := a.e.Now()
 	r.Finished = &fin

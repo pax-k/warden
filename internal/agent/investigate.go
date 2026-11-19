@@ -117,6 +117,9 @@ func investigate(ctx context.Context, a *Agent, t task, r *store.AgentRun) error
 	if inc.Assessment != nil && inc.Assessment.EvidenceHash == ev.Hash && t.trigger != "manual" {
 		return errUnchanged
 	}
+	if t.trigger != "manual" && a.e.Cascade(ctx, inc, ev) {
+		return errCascaded
+	}
 	var as *model.Assessment
 	submit := chat.Tool{
 		ChatTool: module.ChatTool{Name: submitTool, Description: "Submit your final assessment of the incident. Call it exactly once.", Schema: submitSchema},
