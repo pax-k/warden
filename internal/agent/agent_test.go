@@ -144,6 +144,11 @@ func TestInvestigateWithRecordedFixtures(t *testing.T) {
 		if _, by := e.Ledger().Used(); by["agent:investigate"] != 5280 {
 			t.Fatalf("ledger %v", by)
 		}
+		// A triggered run on the same evidence does nothing and says so.
+		again, err := a.RunNowTrigger(ctx, agent.JobInvestigate, inc.ID, "incident")
+		if err == nil || again.Status != store.RunSkipped || !strings.Contains(again.Error, "unchanged") {
+			t.Fatalf("unchanged evidence: %+v %v", again, err)
+		}
 	})
 }
 

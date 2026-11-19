@@ -193,6 +193,9 @@ var (
 	ErrNotConfigured = errors.New("the agent is not configured")
 	ErrBudget        = errors.New("the agent's daily token budget is used up")
 	ErrUnknownJob    = errors.New("unknown job")
+	// errUnchanged: nothing new to look at (the evidence is the same as at
+	// the last assessment). The run is stored as skipped.
+	errUnchanged = errors.New("evidence unchanged since the last assessment")
 )
 
 // RunNow runs a job for ref at once and returns its run (warden ctl agent
@@ -235,6 +238,9 @@ func (a *Agent) execute(ctx context.Context, t task) (store.AgentRun, error) {
 	rctx, cancel := context.WithTimeout(ctx, a.cfg.Timeout)
 	defer cancel()
 	err := j.run(rctx, a, t, &r)
+	if errors.Is(err, errUnchanged) {
+		return skip(err, "unchanged")
+	}
 	fin := a.e.Now()
 	r.Finished = &fin
 	status := store.RunDone

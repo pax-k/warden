@@ -115,8 +115,7 @@ func investigate(ctx context.Context, a *Agent, t task, r *store.AgentRun) error
 		return err
 	}
 	if inc.Assessment != nil && inc.Assessment.EvidenceHash == ev.Hash && t.trigger != "manual" {
-		a.e.Metrics.Inc("warden_agent_investigate_unchanged_total")
-		return nil
+		return errUnchanged
 	}
 	var as *model.Assessment
 	submit := chat.Tool{
