@@ -23,7 +23,8 @@ func TestHardenPlanFixture(t *testing.T) {
 	before := snapshot(t, root)
 	noConfig := func() (*config.Config, error) { return nil, os.ErrNotExist }
 	out := filepath.Join(t.TempDir(), "plan.json")
-	c := hardenCmd(noConfig)
+	cfg := ""
+	c := hardenCmd(noConfig, &cfg)
 	var buf bytes.Buffer
 	c.SetOut(&buf)
 	c.SetArgs([]string{"plan", "--root", root, "-o", out})

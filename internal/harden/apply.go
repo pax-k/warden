@@ -93,7 +93,7 @@ func Apply(ctx context.Context, s setup.System, p *Plan, saved bool, opt ApplyOp
 			return nil, err
 		}
 	}
-	chosen, err := choose(p, opt.Only)
+	chosen, err := Choose(p, opt.Only)
 	if err != nil {
 		return nil, err
 	}
@@ -228,9 +228,9 @@ func Apply(ctx context.Context, s setup.System, p *Plan, saved bool, opt ApplyOp
 	return res, nil
 }
 
-// choose picks the entries apply writes: every "apply" entry, or with only
+// Choose picks the entries apply writes: every "apply" entry, or with only
 // exactly the named ones, which may be risky.
-func choose(p *Plan, only []string) ([]Entry, error) {
+func Choose(p *Plan, only []string) ([]Entry, error) {
 	named := map[string]bool{}
 	for _, id := range only {
 		if id = strings.TrimSpace(id); id != "" {
