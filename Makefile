@@ -8,7 +8,7 @@ NUCLEI_TEMPLATES ?= v10.5.1
 # Release architectures, from release-facts.env (the one list).
 ARCHES   := $(shell . ./release-facts.env && echo $$WARDEN_ARCHES)
 
-.PHONY: demo-v0.3 cve-pack build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke vm-lab vm-lab-matrix vm-lab-upgrade vm-lab-kit vm-lab-destroy replay clean corpus
+.PHONY: demo-v0.3 demo-mvp cve-pack build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke vm-lab vm-lab-matrix vm-lab-upgrade vm-lab-kit vm-lab-destroy replay clean corpus
 
 build:
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/warden
@@ -84,6 +84,13 @@ smoke:
 # decisions stream, OTLP / syslog export, feed expiry. Prints PASS / FAIL.
 demo-v0.3:
 	deploy/demo/v0.3/run.sh
+
+# The v0.5 MVP demo (docs/milestones/v0.5-mvp.md) on two Lima VMs: host 1 with
+# nginx, php-fpm, auditd and Docker, host 2 with warden-hub. Every step checks
+# its output. FAKE=1 uses chat.offline and a recorded Jev answer; without it,
+# ANTHROPIC_API_KEY and TYPESAFE_API_KEY must be set.
+demo-mvp:
+	FAKE=$(FAKE) deploy/demo/mvp/run.sh
 
 # Full VM (Lima) with the real systemd units: checks that the unit hardening
 # applies, then brute force -> nftables ban -> unban. WARDEN_VM_DISTRO picks the
