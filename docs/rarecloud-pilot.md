@@ -139,6 +139,17 @@ fails at the end if a ban landed inside never_touch, nothing was banned, or
 the store kept events past its window. It changes `/etc/warden/warden.yaml`
 on the lab VM for the run and puts it back after.
 
+### Provisional `MemoryMax`
+
+From the 2-hour lab soak on 2026-11-19 (debian-12, arm64, 2 vCPU, 2 GiB,
+SSH rules on enforce, the corpus at about 20 lines a second and an SSH brute
+force every 5 seconds): the daemon peaked at 62 MiB RSS and stayed flat (58
+to 62 MiB from the first sample on); daemon and enforcer together peaked at
+90 MiB. The provisional limit for `warden.service` is **`MemoryMax=256M`**,
+four times the daemon's peak. It is not in the shipped unit yet: D11 sets the
+real value from the smallest RareCloud plan and a 12-hour soak. The enforcer
+unit already has `MemoryMax=512M`.
+
 ## Rollback
 
 ```bash
