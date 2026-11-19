@@ -50,6 +50,9 @@ Risky fixes (PasswordAuthentication no, …) are applied only when named with
 (SUDO_USER) have a key.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if window != 0 && window < 10*time.Second {
+				return errors.New("--confirm is 0 (no window) or at least 10s")
+			}
 			if os.Geteuid() != 0 {
 				return harden.ErrNotRoot
 			}
@@ -72,7 +75,7 @@ Risky fixes (PasswordAuthentication no, …) are applied only when named with
 				if p, err = freshPlan(load, ""); err != nil {
 					return err
 				}
-				printPlan(cmd, p)
+				printPlan(cmd, p, false)
 				fmt.Fprintln(cmd.OutOrStdout())
 			}
 			chosen, err := harden.Choose(p, only)

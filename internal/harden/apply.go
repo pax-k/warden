@@ -87,6 +87,9 @@ func Apply(ctx context.Context, s setup.System, p *Plan, saved bool, opt ApplyOp
 		return nil, err
 	}
 	if saved {
+		if len(p.Partial) > 0 {
+			return nil, fmt.Errorf("the saved plan is partial (it could not read %s): run sudo warden harden plan -o again", strings.Join(p.Partial, ", "))
+		}
 		if err := checkSources(s, p); err != nil {
 			return nil, err
 		}

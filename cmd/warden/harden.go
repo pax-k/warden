@@ -65,7 +65,7 @@ absolute Include against /, so use relative ones in such a copy).`,
 				enc.SetIndent("", "  ")
 				return enc.Encode(p)
 			}
-			printPlan(cmd, p)
+			printPlan(cmd, p, true)
 			if out != "" {
 				fmt.Fprintf(cmd.OutOrStdout(), "\nPlan written to %s.\n", out)
 			}
@@ -154,7 +154,7 @@ func hardenSpecs(load func() (*config.Config, error), root string) ([]config.Mod
 	return specs, nil
 }
 
-func printPlan(cmd *cobra.Command, p *harden.Plan) {
+func printPlan(cmd *cobra.Command, p *harden.Plan, footer bool) {
 	w := cmd.OutOrStdout()
 	if len(p.Entries) == 0 {
 		fmt.Fprintln(w, "No sshd or sysctl finding has a fix: nothing to write.")
@@ -180,5 +180,7 @@ func printPlan(cmd *cobra.Command, p *harden.Plan) {
 	if len(p.Partial) > 0 {
 		fmt.Fprintf(w, "\nPartial plan: could not read %v. Run it as root; an override in those files would be missed.\n", p.Partial)
 	}
-	fmt.Fprintln(w, "\nNothing was changed. Apply with sudo warden harden apply; risky fixes only with --only CHECK.")
+	if footer {
+		fmt.Fprintln(w, "\nNothing was changed. Apply with sudo warden harden apply; risky fixes only with --only CHECK.")
+	}
 }

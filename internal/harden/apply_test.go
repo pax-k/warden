@@ -196,6 +196,7 @@ func TestApplyRefusals(t *testing.T) {
 		{"stale saved plan", func(h *fakeHost, _ *setup.System) {
 			os.WriteFile(filepath.Join(h.root, "etc/ssh/sshd_config"), []byte("X11Forwarding no\n"), 0o644)
 		}, opts(0), true, "stale"},
+		{"partial saved plan", func(_ *fakeHost, _ *setup.System) {}, opts(0), true, "partial"},
 		{"overridden named", nil, opts(0, "max-auth-tries"), false, "no fix in the plan for max-auth-tries"},
 		{"no key for password-auth", func(h *fakeHost, _ *setup.System) {
 			os.Remove(filepath.Join(h.root, "home/ops/.ssh/authorized_keys"))
@@ -209,6 +210,9 @@ func TestApplyRefusals(t *testing.T) {
 			}
 			if tc.setup != nil {
 				tc.setup(h, &s)
+			}
+			if tc.name == "partial saved plan" {
+				p.Partial = []string{"/etc/ssh/sshd_config.d/50-cloud-init.conf"}
 			}
 			_, err = Apply(ctx, s, p, tc.saved, tc.opt)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
