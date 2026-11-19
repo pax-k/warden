@@ -315,6 +315,8 @@ agent:
   max_concurrent: 2
   max_turns: 8                 # model calls per run (at most 32)
   timeout: 3m
+  urgent_per_day: 5            # urgent items sent to the notifiers per UTC day
+  max_watches: 10              # open agent watches (they expire after 7 days)
   # investigate: { min_severity: high }   # default: analyst.min_severity
   # paused: false              # warden ctl agent pause|resume switch it at run time
 
