@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Fixed
+- **Release assets.** The release ships `cloud-init.yaml` and
+  `warden-bootstrap.sh` from the RareCloud kit, as meant. v0.4.0 also
+  attached the kit's Terraform example (`main.tf`, `variables.tf`,
+  `outputs.tf`) by a too-wide glob; use it from
+  `deploy/rarecloud/terraform/` in the repository, as
+  docs/rarecloud-pilot.md says.
 - **Incident links stay with one attacker.** A webshell's folder and file
   follow the newest upload to that path, so a second attacker's shell and
   crashes no longer join the first attacker's open incident. A crashed

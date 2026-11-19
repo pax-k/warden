@@ -112,7 +112,8 @@ checksum:
   name_template: checksums.txt
   extra_files:
     - glob: scripts/install.sh
-    - glob: deploy/rarecloud/*
+    - glob: deploy/rarecloud/cloud-init.yaml
+    - glob: deploy/rarecloud/warden-bootstrap.sh
 
 # Keyless cosign signature of checksums.txt (GitHub Actions OIDC identity);
 # install.sh verifies it when cosign is installed. See docs/install.md.
@@ -128,4 +129,5 @@ sboms:
 release:
   extra_files:
     - glob: scripts/install.sh
-    - glob: deploy/rarecloud/*
+    - glob: deploy/rarecloud/cloud-init.yaml
+    - glob: deploy/rarecloud/warden-bootstrap.sh
