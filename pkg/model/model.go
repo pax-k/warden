@@ -342,6 +342,27 @@ type Finding struct {
 	Title       string   `json:"title"`
 	Detail      string   `json:"detail,omitempty"`
 	Remediation string   `json:"remediation,omitempty"`
+	// Fix is the machine-readable change that resolves the finding, when
+	// there is one setting to change (harden plan, F1). Auditors only
+	// describe it; `warden harden apply` (F2) is the only thing that writes.
+	Fix *Fix `json:"fix,omitempty"`
+}
+
+// Fix kinds.
+const (
+	FixSSHD   = "sshd"   // an sshd_config keyword in warden's drop-in
+	FixSysctl = "sysctl" // a kernel setting in warden's sysctl.d file
+)
+
+// Fix is one setting to change.
+type Fix struct {
+	Kind  string `json:"kind" tstype:"'sshd' | 'sysctl'"`
+	Key   string `json:"key"`
+	Value string `json:"value"`
+	// Risk says why applying it needs care (a lockout, a change only a
+	// reboot undoes); empty for a safe fix. Risky fixes are applied only
+	// when named.
+	Risk string `json:"risk,omitempty"`
 }
 
 // Runtime is one long-running program an auditor found (auditor.runtime,

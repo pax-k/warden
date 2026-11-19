@@ -107,27 +107,36 @@ func (a *Auditor) Audit(context.Context) ([]model.Finding, error) {
 		return def
 	}
 	var fs []model.Finding
-	add := func(id string, sev model.Severity, title, fix string) {
-		fs = append(fs, model.Finding{CheckID: id, Severity: sev, Title: title, Remediation: fix})
+	add := func(id string, sev model.Severity, title, fix string, f *model.Fix) {
+		fs = append(fs, model.Finding{CheckID: id, Severity: sev, Title: title, Remediation: fix, Fix: f})
+	}
+	fix := func(key, value, risk string) *model.Fix {
+		return &model.Fix{Kind: model.FixSSHD, Key: key, Value: value, Risk: risk}
 	}
 	if get("permitemptypasswords", "no") == "yes" {
-		add("empty-passwords", model.SevCritical, "PermitEmptyPasswords is enabled", "Set PermitEmptyPasswords no")
+		add("empty-passwords", model.SevCritical, "PermitEmptyPasswords is enabled", "Set PermitEmptyPasswords no",
+			fix("PermitEmptyPasswords", "no", ""))
 	}
 	if get("permitrootlogin", "prohibit-password") == "yes" {
-		add("root-login", model.SevHigh, "Root can log in with a password", "Set PermitRootLogin no (or prohibit-password)")
+		add("root-login", model.SevHigh, "Root can log in with a password", "Set PermitRootLogin no (or prohibit-password)",
+			fix("PermitRootLogin", "prohibit-password", ""))
 	}
 	if get("passwordauthentication", "yes") == "yes" {
-		add("password-auth", model.SevMedium, "Password authentication is enabled", "Use keys and set PasswordAuthentication no")
+		add("password-auth", model.SevMedium, "Password authentication is enabled", "Use keys and set PasswordAuthentication no",
+			fix("PasswordAuthentication", "no", "locks out every account without a working SSH key"))
 	}
 	kbd := get("kbdinteractiveauthentication", get("challengeresponseauthentication", "yes"))
 	if kbd == "yes" && get("usepam", "no") == "yes" && get("passwordauthentication", "yes") == "no" {
-		add("kbd-interactive", model.SevLow, "Keyboard-interactive auth may still allow passwords via PAM", "Set KbdInteractiveAuthentication no")
+		add("kbd-interactive", model.SevLow, "Keyboard-interactive auth may still allow passwords via PAM", "Set KbdInteractiveAuthentication no",
+			fix("KbdInteractiveAuthentication", "no", "PAM may use it for second factors"))
 	}
 	if get("x11forwarding", "no") == "yes" {
-		add("x11-forwarding", model.SevLow, "X11Forwarding is enabled", "Set X11Forwarding no unless needed")
+		add("x11-forwarding", model.SevLow, "X11Forwarding is enabled", "Set X11Forwarding no unless needed",
+			fix("X11Forwarding", "no", ""))
 	}
 	if n, err := strconv.Atoi(get("maxauthtries", "6")); err == nil && n > 4 {
-		add("max-auth-tries", model.SevInfo, "MaxAuthTries is "+strconv.Itoa(n), "Set MaxAuthTries 3")
+		add("max-auth-tries", model.SevInfo, "MaxAuthTries is "+strconv.Itoa(n), "Set MaxAuthTries 3",
+			fix("MaxAuthTries", "3", ""))
 	}
 	return fs, nil
 }
