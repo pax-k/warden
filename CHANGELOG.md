@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- Rule drafts work for any pack section that allows them, written as
+  `<section>: [entry]`; a bare rule is still a threshold draft. Threshold
+  rules take `lang:` for their `when:` condition (`expr`, the default); an
+  unknown `lang:` fails the rule at load.
 - **Container logs (R7).** `source.journald` with `containers:` reads
   what containers log through Docker's `journald` driver and picks a parser
   per container by name or image glob. Only lines journald says the Docker

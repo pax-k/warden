@@ -24,6 +24,18 @@ ban must target `src_ip`: `propose.target: src_ip`, or `group_by` with
 `src_ip` first. A rule file placed in `rules.d` by hand, with no approved
 draft behind it, also runs in monitor.
 
+A draft is one threshold rule, as above, or one entry of another pack
+section that allows drafts, written under its key:
+
+```yaml
+<section>:
+  - id: my-rule
+    ...
+```
+
+The section checks the entry and builds its detector, and the simulation,
+review and monitor mode are the same.
+
 ## Fields
 
 | Field | Meaning |
@@ -33,6 +45,7 @@ draft behind it, also runs in monitor.
 | `type` | `event_count`, `value_count`, `temporal`, `temporal_ordered` or `match`. Optional: derived from the other fields (see [aliases](#older-form)). |
 | `match` | `{field: glob}`; all must match. `*` spans any characters (including `/`), `?` one character, `[...]` a class, `a\|b` either alternative. |
 | `when` | Optional [expr-lang](https://expr-lang.org) condition, e.g. `user != "git" && fields["geo.country"] in ["CN", "RU"]`. |
+| `lang` | The language of `when`: `expr` (the default). A module can register another; an unknown `lang` fails the rule at load. |
 | `rules` | For `temporal` / `temporal_ordered`: ids of `match` rules, the steps. |
 | `group_by` | Field, or list of fields, forming the correlation key: `src_ip` or `[src_ip, user]`. |
 | `distinct` | `value_count`: the field whose distinct values are counted. |
