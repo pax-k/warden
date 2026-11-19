@@ -117,13 +117,53 @@ func TestRunShippedPack(t *testing.T) {
 	if rep.Scanned != 0 || len(rep.Hits) != 2 || rep.Hits[0].New {
 		t.Fatalf("third run: %+v", rep)
 	}
-	// A changed file is read again.
+	// A touched file is read again; same content, so its hits are not new.
 	later := time.Now().Add(time.Minute)
 	if err := os.Chtimes(shell, later, later); err != nil {
 		t.Fatal(err)
 	}
-	if rep, _ = scan.Run(ctx, opts, scan.Packs()); rep.Scanned != 1 || !rep.Hits[0].New {
-		t.Fatalf("after a change: %+v", rep)
+	if rep, _ = scan.Run(ctx, opts, scan.Packs()); rep.Scanned != 1 || len(rep.Hits) != 2 || rep.Hits[0].New {
+		t.Fatalf("after a touch: %+v", rep)
+	}
+
+	// An edit hidden with the old size and mtime (touch -r) is still read:
+	// ctime changed.
+	clean := filepath.Join(root, "wp-includes/functions.php")
+	fi, _ := os.Stat(clean)
+	body := `<?php shell_exec($_GET["c"]);`
+	body += strings.Repeat(" ", int(fi.Size())-len(body))
+	time.Sleep(10 * time.Millisecond)
+	if err := os.WriteFile(clean, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(clean, fi.ModTime(), fi.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	rep, _ = scan.Run(ctx, opts, scan.Packs())
+	var hidden bool
+	for _, h := range rep.Hits {
+		hidden = hidden || (h.Path == clean && h.Rule == "warden-webshells-php-exec-request-input" && h.New)
+	}
+	if !hidden || rep.Scanned != 1 {
+		t.Fatalf("an edit with the mtime set back: %+v", rep)
+	}
+}
+
+// A root that is a symlink is walked; paths stay under the root as given.
+func TestSymlinkRoot(t *testing.T) {
+	loadShipped(t)
+	real := t.TempDir()
+	shell := write(t, real, "up/x.php", webshell)
+	link := filepath.Join(t.TempDir(), "www")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := scan.Run(context.Background(), scan.Options{Roots: []string{link}, MaxFileSize: 1 << 20, FileTimeout: time.Second, Budget: time.Minute}, scan.Packs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Hits) != 2 || rep.Hits[0].Path != filepath.Join(link, "up/x.php") || !scan.UnderRoot(rep.Hits[0].Path, []string{link}) {
+		t.Fatalf("symlinked root (%s): %+v", shell, rep)
 	}
 }
 
@@ -136,12 +176,29 @@ func TestBudget(t *testing.T) {
 	clk := clock.NewFake(time.Date(2026, 11, 19, 3, 0, 0, 0, time.UTC))
 	n := 0
 	opts := scan.Options{Roots: []string{root}, MaxFileSize: 1 << 20, FileTimeout: time.Second, Budget: time.Minute, Clock: tick{clk, &n}}
-	rep, err := scan.Run(context.Background(), opts, scan.Packs())
+	ctx := context.Background()
+	shell := write(t, root, "z.php", webshell) // walked last
+	full := opts
+	full.Budget, full.Clock = time.Hour, nil
+	full.CachePath = filepath.Join(t.TempDir(), "c.json")
+	if rep, err := scan.Run(ctx, full, scan.Packs()); err != nil || len(rep.Hits) != 2 {
+		t.Fatalf("full run: %+v %v", rep, err)
+	}
+	// Change the files the budget reaches first, so the walk spends it there.
+	for i := range 5 {
+		write(t, root, string(rune('a'+i))+".php", "<?php echo 2;")
+	}
+	opts.CachePath = full.CachePath
+	rep, err := scan.Run(ctx, opts, scan.Packs())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !rep.Partial || rep.Scanned >= 5 {
 		t.Fatalf("budget: %+v", rep)
+	}
+	// The shell the walk did not reach is still reported, from the cache.
+	if len(rep.Hits) != 2 || rep.Hits[0].Path != shell || rep.Hits[0].New {
+		t.Fatalf("hits of the files not reached: %+v", rep.Hits)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -77,8 +78,21 @@ type cache struct {
 type cacheEntry struct {
 	Size   int64     `json:"size"`
 	MTime  time.Time `json:"mtime"`
+	CTime  int64     `json:"ctime"` // ns; set by the kernel on every change
+	Inode  uint64    `json:"inode"`
 	SHA256 string    `json:"sha256"`
 	Hits   []string  `json:"hits,omitempty"`
+	// Incomplete is set when a match timed out: the file is read again
+	// next run, but its hash still tells whether its hits are new.
+	Incomplete bool `json:"incomplete,omitempty"`
+}
+
+// unchanged reports whether a file still looks as it did when e was made.
+// mtime can be set back by whoever wrote the file; ctime and the inode
+// cannot.
+func (e cacheEntry) unchanged(fi fs.FileInfo) bool {
+	ct, ino := changeID(fi)
+	return !e.Incomplete && e.Size == fi.Size() && e.MTime.Equal(fi.ModTime()) && e.CTime == ct && e.Inode == ino
 }
 
 // rulesKey identifies a rule set: when it changes, every file is read again.
@@ -176,10 +190,11 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 			rep.Skipped++
 			return nil
 		}
-		if e, ok := old.Files[path]; ok && e.Size == fi.Size() && e.MTime.Equal(fi.ModTime()) {
+		prev, had := old.Files[path]
+		if had && prev.unchanged(fi) {
 			rep.Cached++
-			next.Files[path] = e
-			addHits(e.Hits, path, e, false)
+			next.Files[path] = prev
+			addHits(prev.Hits, path, prev, false)
 			return nil
 		}
 		buf, err := readCapped(path, o.MaxFileSize)
@@ -188,28 +203,40 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 			return nil
 		}
 		sum := sha256.Sum256(buf)
-		e := cacheEntry{Size: int64(len(buf)), MTime: fi.ModTime(), SHA256: hex.EncodeToString(sum[:])}
+		ct, ino := changeID(fi)
+		e := cacheEntry{Size: int64(len(buf)), MTime: fi.ModTime(), CTime: ct, Inode: ino, SHA256: hex.EncodeToString(sum[:])}
 		ids, err := Match(packs, buf, o.FileTimeout)
 		if err != nil {
-			rep.Errors++ // a timeout: not cached, so the next run tries again
-		} else {
-			e.Hits = ids
-			next.Files[path] = e
+			rep.Errors++ // a timeout: read again next run
+			e.Incomplete = true
 		}
+		e.Hits = ids
+		next.Files[path] = e
 		rep.Scanned++
-		addHits(ids, path, e, true)
+		// Same content, same rule: the daemon has seen this hit already.
+		for _, id := range ids {
+			addHits([]string{id}, path, e, !(had && prev.SHA256 == e.SHA256 && slices.Contains(prev.Hits, id)))
+		}
 		return nil
 	}
 	var walkErr error
 	for _, root := range o.Roots {
-		if err := filepath.WalkDir(root, visit); err != nil {
+		// A trailing slash makes the walk start through a root that is a
+		// symlink (/var/www -> /srv/www); below it, no symlink is followed.
+		// Paths stay under the root as configured.
+		start := root
+		if !strings.HasSuffix(start, "/") {
+			start += "/"
+		}
+		if err := filepath.WalkDir(start, visit); err != nil {
 			if errors.Is(err, errBudget) {
 				rep.Partial = true
-				// Keep what the budget did not reach, so the next run
-				// can take it from the cache.
+				// What the budget did not reach keeps its cache entry and
+				// its last hits, so its findings don't resolve and come back.
 				for p, e := range old.Files {
-					if _, done := next.Files[p]; !done {
+					if _, done := next.Files[p]; !done && UnderRoot(p, o.Roots) {
 						next.Files[p] = e
+						addHits(e.Hits, p, e, false)
 					}
 				}
 				break
