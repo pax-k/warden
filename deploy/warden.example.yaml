@@ -418,3 +418,5 @@ scan:
   # file_timeout: 10s          # per file
   # budget: 1h                 # per run; the next run continues from the cache
   # cache: /var/lib/warden-scan/cache.json
+  # clean_roots: []            # known-clean copies outside roots (a pristine CMS release): a new
+  #                            # YARA pack's backtest counts its hits there as false positives

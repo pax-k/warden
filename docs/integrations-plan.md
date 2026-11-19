@@ -387,6 +387,12 @@ How I7a landed (for I7b, I7c and I8):
   - Its "backtest" is a scan of a known-clean snapshot of the webroot (or the previous
     clean run), to count false positives on real CMS and plugin code before it
     alerts.
+- **As built, I7b (2026-11-19):** the job scans `scan.clean_roots` (known-clean
+  copies outside the roots) after the roots and reports their hits apart
+  (`Report.Clean`); it marks a hit `unchanged` when the file is as in the
+  previous run, which that rule did not match. The daemon keeps one backtest
+  per YARA pack version, from the first full scan that has a clean copy or a
+  previous run to compare with, and puts it on the pack's info.
 - **No automatic quarantine or delete.** A hit is a finding and an event. The
   only automatic action stays `block_ip`, via I8.
 

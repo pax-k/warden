@@ -1152,6 +1152,23 @@ clean scan and shows on the draft how many files each would match. Approving
 one writes a pack in monitor to `/var/lib/warden/packs.d/`, which warden
 loads next to `rules.dirs`. See [rules.md](rules.md#yara-rules).
 
+A new YARA pack is backtested before it alerts. Keep a known-clean copy of
+what you scan, such as a pristine release of your CMS with the plugins you
+run, outside `scan.roots`, readable by `warden-scan`:
+
+```yaml
+scan:
+  roots: [/var/www, /tmp, /var/tmp, /dev/shm]
+  clean_roots: [/srv/warden-clean/wordpress]   # e.g. unpacked wordpress-6.x.tar.gz
+```
+
+The nightly job scans the clean copies after the roots, within the same
+budget. Their hits are never findings. The first scan after a pack loads
+records its backtest: its hits on the clean copies, and on files unchanged
+since the scan before. The pack card on the Rules page shows them, and
+`warden scan --submit` prints the clean copies' count. See
+[rules.md](rules.md#yara-rules).
+
 To scan files as they are written, not only at night, watch the upload and
 tmp dirs with `source.fswatch` (inotify; Linux). The daemon only sees the
 names; it never opens the files. It queues each path under `scan.roots`, and

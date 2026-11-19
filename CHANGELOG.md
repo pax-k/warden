@@ -10,6 +10,12 @@
   monitor to `data_dir/packs.d`, which the daemon and `warden scan` load
   with `rules.dirs`. The chat agent cannot approve or promote. A YARA rule
   named like its pack gets the pack's id as its rule id.
+- **YARA pack backtest (I7b).** `scan.clean_roots` names known-clean copies
+  (a pristine CMS release) that the nightly scan also matches. The first
+  scan after a YARA pack loads records its hits there, and on files unchanged
+  since the scan before, as likely false positives. The pack card and
+  `GET /v1/packs/{id}/backtest` show them before you promote the pack.
+  Those hits are never findings.
 - Rule drafts work for any pack section that allows them, written as
   `<section>: [entry]`; a bare rule is still a threshold draft. Threshold
   rules take `lang:` for their `when:` condition (`expr`, the default); an

@@ -404,9 +404,17 @@ yara:
   the pack.
 - A pack holds up to 500 rules and 1 MiB of source.
 - In monitor, the pack's findings are `info`; promoted, they get the rule's
-  severity. YARA rules have no log backtest, and `warden rules coverage`
-  doesn't list them (their samples are checked on load). Scan a clean copy of your
-  sites with `warden scan PATH` before promoting a pack.
+  severity. `warden rules coverage` doesn't list YARA rules (their samples
+  are checked on load).
+- A YARA pack's backtest is the first nightly scan after the pack (or a new
+  version of it) loads. It counts the pack's hits on the clean copies in
+  `scan.clean_roots`, and on files that did not change since the scan
+  before, which only the new rules could have flagged. Both are likely false
+  positives, and neither becomes a finding. The pack card on the Rules page,
+  `warden ctl packs` and `GET /v1/packs/{id}/backtest` show the counts, per
+  rule, with up to five paths. Check them before you promote the pack.
+  Without a clean copy, the very first scan has nothing to compare with, so
+  the backtest waits for the next one.
 - **Drafts.** The chat agent (or you, on the Rules page) can draft one
   YARA rule as `yara: {author, license, source}`. yargo checks it as it
   checks a pack. The daemon never reads files, so instead of a replay the
