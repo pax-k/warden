@@ -102,6 +102,7 @@ install() {
     -o "$stage/warden" ./cmd/warden
   mkdir -p "$stage/deploy"
   cp -R rules "$stage/"
+  mkdir -p "$stage/packs" && cp packs/*.yaml "$stage/packs/"
   cp -R deploy/systemd deploy/vm deploy/warden.example.yaml "$stage/deploy/"
 
   echo "copying to $VM:$STAGE_DIR"

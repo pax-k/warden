@@ -21,6 +21,11 @@ nologin=/usr/sbin/nologin
 getent group warden >/dev/null || groupadd --system warden
 getent passwd warden >/dev/null ||
   useradd --system --gid warden --no-create-home --home-dir /var/lib/warden --shell "$nologin" warden
+# warden-scan.service's user (I7a): its own group; the unit adds warden for
+# the ctl socket, where the daemon lets it send scan results only.
+getent group warden-scan >/dev/null || groupadd --system warden-scan
+getent passwd warden-scan >/dev/null ||
+  useradd --system --gid warden-scan --no-create-home --home-dir /var/lib/warden-scan --shell "$nologin" warden-scan
 install -d -m 0755 /etc/warden /etc/warden/rules.d
 
 if [ ! -e /etc/warden/warden.yaml ]; then
@@ -54,5 +59,6 @@ warden is running in dry-run: it records what it would block and blocks nothing.
   geoip:    systemctl enable --now warden-geoip.timer   (monthly DB-IP download)
   intel:    enable enricher.iplist, then systemctl enable --now warden-intel.timer
   runtime:  enable auditor.runtime, then systemctl enable --now warden-runtime.timer
+  scan:     set scan.roots, then systemctl enable --now warden-scan.timer   (nightly YARA scan)
 MSG
 exit 0
