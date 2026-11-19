@@ -87,6 +87,23 @@ func (c *Correlator) Expire(now time.Time) []*model.Incident {
 	return out
 }
 
+// Restore puts back an open incident loaded from the store, so signals after
+// a restart join it instead of opening a new one. An incident for the same
+// key that was updated later wins. Signals beyond MaxSignalsPerIncident are
+// dropped, as Add would have.
+func (c *Correlator) Restore(inc *model.Incident) {
+	if inc == nil || inc.Key == "" {
+		return
+	}
+	if cur, ok := c.open[inc.Key]; ok && !inc.Updated.After(cur.Updated) {
+		return
+	}
+	if len(inc.Signals) > MaxSignalsPerIncident {
+		inc.Signals = inc.Signals[:MaxSignalsPerIncident]
+	}
+	c.open[inc.Key] = inc
+}
+
 // Get returns the open incident for key, or nil.
 func (c *Correlator) Get(key string) *model.Incident { return c.open[key] }
 
