@@ -131,8 +131,17 @@ func Apply(ctx context.Context, s setup.System, p *Plan, saved bool, opt ApplyOp
 	if err := os.MkdirAll(s.P(BackupDir), 0o700); err != nil {
 		return nil, fmt.Errorf("backup: %w", err)
 	}
-	if err := os.Mkdir(s.P(backupPath(m.Name)), 0o700); err != nil {
-		return nil, fmt.Errorf("backup %s: %w (one apply a second at most)", m.Name, err)
+	// Names are times; one taken (an apply right after a rollback) moves
+	// to the next free second.
+	for i := 1; ; i++ {
+		err := os.Mkdir(s.P(backupPath(m.Name)), 0o700)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, os.ErrExist) || i == 60 {
+			return nil, fmt.Errorf("backup %s: %w", m.Name, err)
+		}
+		m.Name = opt.Now.UTC().Add(time.Duration(i) * time.Second).Format("20060102T150405Z")
 	}
 	for t := range targets {
 		b, err := os.ReadFile(s.P(t))

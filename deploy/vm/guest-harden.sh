@@ -16,6 +16,7 @@ CLOUD=/etc/ssh/sshd_config.d/50-cloud-init.conf
 U=${SUDO_USER:?run with sudo from the lab user}
 KEY=/root/harden-lab-key
 eff() { sshd -T 2>/dev/null | awk -v k="$1" '$1 == k { print $2; exit }'; }
+retry() { for _ in 1 2 3 4 5; do "$@" && return 0; sleep 1; done; return 1; }
 login() { ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 "$U@127.0.0.1" "$@"; }
 findings() { warden audit sshd sysctl --json 2>/dev/null; }
 events() { sudo -u warden curl -fs --unix-socket /run/wardend/ctl.sock "http://warden/v1/events?kind=host.harden&since=1h"; }
@@ -38,7 +39,8 @@ sysctl -qw kernel.dmesg_restrict=0
 ssh-keygen -q -t ed25519 -N '' -C harden-lab-key -f "$KEY"
 cat "$KEY.pub" >> "$(getent passwd "$U" | cut -d: -f6)/.ssh/authorized_keys"
 systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
-check "a key login works before" login true
+# sshd may still be re-executing after the reload: retry briefly.
+check "a key login works before" retry login true
 
 echo "== plan"
 plan=$(warden harden plan 2>&1)

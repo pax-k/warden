@@ -320,4 +320,9 @@ func TestExpiredWindowRollsBack(t *testing.T) {
 	if _, err := Rollback(ctx, s, res.Backup, false); err == nil {
 		t.Fatal("rolled back twice")
 	}
+	// An apply in the same second as the last one gets the next name.
+	res2, err := Apply(ctx, s, p, false, opts(0))
+	if err != nil || res2.Backup != "20261119T120001Z" {
+		t.Fatalf("%v %+v", err, res2)
+	}
 }
