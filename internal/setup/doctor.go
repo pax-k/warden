@@ -92,6 +92,15 @@ func checkSenders(s System, cfg *config.Config, configPath string) []Result {
 	if cfg.Chat.Enabled {
 		specs = append(specs, cfg.Chat.ModuleSpec)
 	}
+	if cfg.Agent.Proactive() {
+		// The agent sends through its chat provider; name it as the agent so
+		// the line says which part of warden does it.
+		sp := cfg.Agent.ModuleSpec
+		if sp.Name == "" {
+			sp.Name = "agent (" + sp.Module + ")"
+		}
+		specs = append(specs, sp)
+	}
 	var rs []Result
 	for _, sp := range specs {
 		o, ok := module.SendsOf(sp.Module)

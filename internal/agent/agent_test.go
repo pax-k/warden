@@ -2,6 +2,7 @@ package agent_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -225,4 +226,66 @@ type scriptedEnd struct{}
 func (scriptedEnd) Provision(context.Context, module.Deps, module.Config) error { return nil }
 func (scriptedEnd) Turn(context.Context, module.ChatRequest, func(module.ChatDelta)) (*module.ChatResponse, error) {
 	return &module.ChatResponse{Stop: module.ChatStopEnd, Text: "hi"}, nil
+}
+
+// The endpoints behind warden ctl agent.
+func TestHTTP(t *testing.T) {
+	srv := fixtureServer(t, "investigate_1_tool.sse", "investigate_2_submit.sse")
+	p := provider(t, srv.URL)
+	withEngine(t, func(e *core.Engine) {
+		ctx := context.Background()
+		svc := chat.NewWith(e, p, "chat.anthropic", config.Chat{MaxTurns: 6, Timeout: time.Minute}, nil)
+		a := agent.New(ctx, e, agentCfg(), svc, "", nil)
+		mux := http.NewServeMux()
+		a.Register(mux)
+		do := func(method, path, body string) (int, string) {
+			req := httptest.NewRequest(method, path, strings.NewReader(body))
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, req)
+			return w.Code, w.Body.String()
+		}
+		inc := incidentFor(t, e, "198.51.100.23")
+		if code, body := do("POST", "/v1/agent/run", `{"job":"investigate","ref":"`+inc.ID+`"}`); code != 200 || !strings.Contains(body, `"status":"done"`) {
+			t.Fatalf("run: %d %s", code, body)
+		}
+		code, body := do("GET", "/v1/agent/inbox", "")
+		var items []store.AgentItem
+		if err := json.Unmarshal([]byte(body), &items); code != 200 || err != nil || len(items) != 1 {
+			t.Fatalf("inbox: %d %s", code, body)
+		}
+		if code, body := do("GET", "/v1/agent/items/"+items[0].ID, ""); code != 200 || !strings.Contains(body, `"run"`) {
+			t.Fatalf("show: %d %s", code, body)
+		}
+		if code, _ := do("POST", "/v1/agent/items/"+items[0].ID+"/dismiss", `{"reason":""}`); code != 400 {
+			t.Fatalf("dismiss without a reason: %d", code)
+		}
+		if code, _ := do("POST", "/v1/agent/items/"+items[0].ID+"/dismiss", `{"reason":"already handled"}`); code != 200 {
+			t.Fatalf("dismiss: %d", code)
+		}
+		if code, body := do("GET", "/v1/agent/inbox", ""); code != 200 || strings.TrimSpace(body) != "[]" {
+			t.Fatalf("inbox after dismiss: %s", body)
+		}
+		if code, _ := do("POST", "/v1/agent/run", `{"job":"nope","ref":"x"}`); code != 400 {
+			t.Fatalf("unknown job: %d", code)
+		}
+		if code, _ := do("POST", "/v1/agent/pause", ""); code != 200 || !a.Paused() {
+			t.Fatalf("pause: %d", code)
+		}
+		if code, body := do("POST", "/v1/agent/run", `{"job":"investigate","ref":"`+inc.ID+`"}`); code != 200 || !strings.Contains(body, `"status":"skipped"`) {
+			t.Fatalf("run while paused: %d %s", code, body)
+		}
+		if code, body := do("GET", "/v1/agent/runs", ""); code != 200 || !strings.Contains(body, "skipped") {
+			t.Fatalf("runs: %d %s", code, body)
+		}
+		_, _ = do("POST", "/v1/agent/resume", "")
+		off := agent.New(ctx, e, config.Agent{Level: config.AgentOff}, nil, "", nil)
+		mux2 := http.NewServeMux()
+		off.Register(mux2)
+		req := httptest.NewRequest("POST", "/v1/agent/run", strings.NewReader(`{"job":"investigate","ref":"x"}`))
+		w := httptest.NewRecorder()
+		mux2.ServeHTTP(w, req)
+		if w.Code != http.StatusConflict {
+			t.Fatalf("not configured: %d %s", w.Code, w.Body.String())
+		}
+	})
 }
