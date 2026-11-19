@@ -397,6 +397,17 @@ yara:
   severity. YARA rules have no log backtest, and `warden rules coverage`
   doesn't list them (their samples are checked on load). Scan a clean copy of your
   sites with `warden scan PATH` before promoting a pack.
+- **Drafts.** The chat agent (or you, on the Rules page) can draft one
+  YARA rule as `yara: {author, license, source}`. yargo checks it as it
+  checks a pack. The daemon never reads files, so instead of a replay the
+  draft waits for a clean scan: on its next nightly run,
+  `warden-scan.service` runs every pending YARA draft over `scan.roots`
+  next to the packs. The draft then shows how many files it matched, and a
+  few of them. Those matches are never findings or events. Approving it
+  writes a pack of its own, named after the rule, to
+  `/var/lib/warden/packs.d/` (`data_dir/packs.d`, loaded with
+  `rules.dirs`), in monitor. Promoting it is yours. The chat agent has no
+  tool that approves or promotes.
 - The shipped pack is `warden-webshells` (`/usr/share/warden/packs/`):
   code that runs request input or decoded blobs, marker strings of known
   PHP shells, and miner pool configs. A stock WordPress tree raises nothing.

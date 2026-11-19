@@ -1098,6 +1098,12 @@ sent. `warden rules check FILE` refuses a rule yargo can't run.
 The `scan` health item warns when no results arrived for two days, when a
 run ran out of budget, and when hits were dropped or refused.
 
+YARA rules can also come from drafts: the chat agent or the Rules page
+drafts one rule. The nightly scan runs pending drafts over `scan.roots` as a
+clean scan and shows on the draft how many files each would match. Approving
+one writes a pack in monitor to `/var/lib/warden/packs.d/`, which warden
+loads next to `rules.dirs`. See [rules.md](rules.md#yara-rules).
+
 To scan files as they are written, not only at night, watch the upload and
 tmp dirs with `source.fswatch` (inotify; Linux). The daemon only sees the
 names; it never opens the files. It queues each path under `scan.roots`, and
