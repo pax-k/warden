@@ -154,6 +154,7 @@ chown root:warden "$f"; chmod 0640 "$f"
 # scored by the same Jev endpoint the daemon uses.
 echo "== host 1: warden eval --jev (thresholds for the cascade)"
 set -a; . "$f"; set +a
+rm -f /var/lib/warden/eval-thresholds.yaml   # a file from an earlier setup must not pass the check below
 ( cd "$SRC" && warden eval -c /etc/warden/warden.yaml --jev --no-forecaster \
     --corpus testdata/eval/corpus.yaml --root . --thresholds /var/lib/warden/eval-thresholds.yaml ) > /opt/warden-mvp/eval-setup.txt
 [ -f /var/lib/warden/eval-thresholds.yaml ] || {
