@@ -67,6 +67,7 @@ const (
 	FieldSHA256   = "sha256"  // the file's content hash
 	FieldAuthor   = "author"  // the rule's author
 	FieldLicense  = "license" // the rule's licence
+	FieldMTime    = "mtime"   // a file's modification time, RFC 3339
 	FieldSeverity = "severity"
 )
 
@@ -93,7 +94,7 @@ var Kinds = []KindInfo{
 	{Kind: KindHTTPRequest, Type: "http", Owner: "parser.nginx", Description: "One HTTP request from an access log", Fields: []string{FieldService, FieldMethod, FieldPath, FieldURI, FieldStatus, FieldBytes, FieldReferer, FieldUA, FieldUAClass, FieldProto}},
 	{Kind: KindIntegrationFinding, Type: "integration", Owner: "core", Description: "A finding an integration submitted (untrusted)", Fields: []string{FieldTitle, FieldRef}},
 	{Kind: KindServiceFault, Type: "runtime", Owner: "parser.fault", Description: "A service crashed or reported a fault (no src_ip)", Fields: []string{FieldFault, FieldUnit, FieldComm, FieldPID, FieldUID, FieldSignal, FieldOrigin, FieldPlanned, FieldPool}},
-	{Kind: KindFileYara, Type: "file", Owner: "warden scan", Description: "A file matched a YARA rule (no src_ip)", Fields: []string{FieldFile, FieldRule, FieldPack, FieldSHA256, FieldAuthor, FieldLicense, FieldSeverity}},
+	{Kind: KindFileYara, Type: "file", Owner: "warden scan", Description: "A file matched a YARA rule (no src_ip)", Fields: []string{FieldFile, FieldRule, FieldPack, FieldSHA256, FieldAuthor, FieldLicense, FieldSeverity, FieldMTime}},
 	{Kind: KindProcExec, Type: "runtime", Owner: "planned (E5)", Description: "A process was executed"},
 	{Kind: FamilyDerived, Type: "derived", Owner: "planned (E6)", Description: "Events warden derives from other events", Family: true},
 	{Kind: FamilyCustom, Type: "custom", Owner: "parser.regex, parser.json", Description: "An operator's own kinds", Family: true},
