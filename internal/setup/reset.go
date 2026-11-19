@@ -13,13 +13,14 @@ import (
 
 // ResetForImage prepares an installed host to be snapshotted as an image:
 // each clone then starts like a new install. It removes what belongs to this
-// host: the store and approved drafts, the host id, warden.yaml and its
+// host: the store, the host id, warden.yaml and its
 // backups (the never-touch list seeded with this host's addresses and
 // sessions lives there), and the dashboard token in warden.env. It keeps
-// what every clone shares: conf.d, rules.d, init.env, the rest of
-// warden.env (an API key, a webhook URL) and downloaded intel and GeoIP
-// data. warden-firstboot.service runs `warden init --write` on the clone's
-// first boot. The services must be stopped first.
+// what every clone shares: conf.d, rules.d, approved drafts, init.env, the
+// rest of warden.env (an API key, a webhook URL) and downloaded intel and
+// GeoIP data. It enables warden-firstboot.service, which runs
+// `warden init --write` on the clone's first boot and then disables itself.
+// The services must be stopped first.
 func ResetForImage(s System, configPath string) (removed []string, err error) {
 	if s.UID != 0 {
 		return nil, errors.New("reset changes /etc/warden and /var/lib/warden: run it as root")
@@ -42,9 +43,8 @@ func ResetForImage(s System, configPath string) (removed []string, err error) {
 	for _, n := range []string{"warden.db", "warden.db-wal", "warden.db-shm", hostid.File} {
 		paths = append(paths, filepath.Join(dataDir, n))
 	}
-	drafts, _ := filepath.Glob(s.P(filepath.Join(dataDir, "rules.d", "*")))
 	backups, _ := filepath.Glob(s.P(configPath + ".bak-*"))
-	for _, p := range append(drafts, backups...) {
+	for _, p := range backups {
 		paths = append(paths, strings.TrimPrefix(p, s.Root))
 	}
 	paths = append(paths, configPath)
@@ -63,6 +63,11 @@ func ResetForImage(s System, configPath string) (removed []string, err error) {
 	}
 	if dropped {
 		removed = append(removed, env+": "+tokenEnv)
+	}
+	if s.hasCommand("systemctl") {
+		if out, err := s.run("systemctl", "enable", "warden-firstboot.service"); err != nil {
+			return removed, fmt.Errorf("systemctl enable warden-firstboot.service: %v: %s", err, strings.TrimSpace(string(out)))
+		}
 	}
 	return removed, nil
 }

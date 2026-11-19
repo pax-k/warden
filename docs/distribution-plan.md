@@ -372,11 +372,13 @@ install path:
   process on the VM and is kept in the state file, so the key option says so.
 - ✅ **Snapshot recipe for VPS:** install, stop the units,
   `warden reset --for-image`, then `cloud-init clean`. `warden reset` clears
-  the store, drafts, the host id (new: `/var/lib/warden/host-id`, made by
-  the daemon), `warden.yaml` with its seeded never-touch entries, and the
-  dashboard token. The units stay enabled: on a clone's first boot
-  `warden-firstboot.service` runs init again with the settings the kit
-  saved in `/etc/warden/init.env`.
+  the store, the host id (new: `/var/lib/warden/host-id`, made by the
+  daemon), `warden.yaml` with its seeded never-touch entries, and the
+  dashboard token, and enables `warden-firstboot.service`. The units stay
+  enabled: on a clone's first boot `warden-firstboot.service` runs init
+  again with the settings the kit saved in `/etc/warden/init.env`, then
+  disables itself (enabled for good, it would order both services after
+  network-online on every boot).
 - ✅ The kit takes `WARDEN_ANTHROPIC_API_KEY` (to `warden.env`, 0600, ADR
   0011), `WARDEN_ANALYST` and a `WARDEN_BASE_URL` mirror.
 - ✅ `docs/rarecloud-pilot.md`: the runbook (install paths, the key caveat,

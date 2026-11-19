@@ -17,13 +17,13 @@ func resetCmd(cfgPath *string) *cobra.Command {
 		Long: `reset --for-image prepares an installed server to be saved as an image, so
 every clone starts like a new install. Stop the services first.
 
-It removes the store, approved drafts, the host id, warden.yaml and its
-backups (the never-touch list init seeded with this host's addresses and
-sessions is in it), and the dashboard token in warden.env. It keeps
-conf.d, rules.d, init.env, the rest of warden.env and downloaded intel and
-GeoIP data. On a clone's first boot warden-firstboot.service runs
-"warden init --write" with the settings in /etc/warden/init.env, and the
-daemon makes a new host id.
+It removes the store, the host id, warden.yaml and its backups (the
+never-touch list init seeded with this host's addresses and sessions is in
+it), and the dashboard token in warden.env. It keeps conf.d, rules.d,
+approved drafts, init.env, the rest of warden.env and downloaded intel and
+GeoIP data. It enables warden-firstboot.service: on a clone's first boot it
+runs "warden init --write" with the settings in /etc/warden/init.env and
+disables itself, and the daemon makes a new host id.
 
 The snapshot recipe:
   systemctl stop warden warden-enforcer

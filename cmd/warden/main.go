@@ -123,10 +123,13 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 			}
 			// A missing id is made once; a clone reset for an image makes its
 			// own. A failure costs only the id, never the start.
+			hostHealth := core.HealthItem{Component: "host id", Status: core.HealthOK}
 			if id, created, err := hostid.Ensure(cfg.DataDir); err != nil {
 				log.Warn("host id", "err", err)
+				hostHealth.Status, hostHealth.Reason = core.HealthWarn, err.Error()
 			} else {
 				log.Info("host id", "id", id, "new", created)
+				hostHealth.Reason = id
 			}
 			st, err := store.Open(filepath.Join(cfg.DataDir, "warden.db"), store.Options{})
 			if err != nil {
@@ -167,6 +170,7 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 				log.Warn("platform check", "reason", platform.Reason)
 			}
 			e.RegisterHealth("platform", func() core.HealthItem { return platform })
+			e.RegisterHealth("host id", func() core.HealthItem { return hostHealth })
 			// Rule packs: at startup each pack loads or fails on its own, so a
 			// bad pack never stops the daemon (see `warden rules list`). Later
 			// reloads (file change, SIGHUP, `warden ctl rules reload`) are all

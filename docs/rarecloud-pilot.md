@@ -92,15 +92,16 @@ poweroff                       # then take the snapshot in the panel
 ```
 
 `warden reset --for-image` removes what belongs to this server: the store,
-approved drafts, the host id, `warden.yaml` and its backups (the never-touch
-list seeded with this server's addresses is in it) and the dashboard
-token. It keeps `conf.d/`, `rules.d/`, `init.env`, the rest of `warden.env`
-and downloaded intel and GeoIP data.
+the host id, `warden.yaml` and its backups (the never-touch list seeded
+with this server's addresses is in it) and the dashboard token. It keeps
+`conf.d/`, `rules.d/`, approved drafts, `init.env`, the rest of
+`warden.env` and downloaded intel and GeoIP data. It enables
+`warden-firstboot.service`.
 
 On a clone's first boot `warden-firstboot.service` sees there is no config
 and runs `warden init --write` with the settings in `/etc/warden/init.env`,
-before the two services start. The daemon then makes a new host id.
-`warden doctor` prints it.
+before the two services start, then disables itself. The daemon then makes
+a new host id. `warden doctor` and `warden ctl health` show it.
 
 ## Pilot timeline
 

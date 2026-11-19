@@ -8,7 +8,7 @@ any address banned without compromising anything.
 ### Added
 - **RareCloud pilot kit.** `warden reset --for-image` clears a host's
   state, host id and config before it is snapshotted; on a clone's first
-  boot `warden-firstboot.service` runs `warden init --write` with the kit's
+  boot `warden-firstboot.service` (enabled by the reset) runs `warden init --write` with the kit's
   saved settings (`/etc/warden/init.env`). The daemon makes a host id in
   `/var/lib/warden/host-id`, and doctor prints it. The bootstrap script and
   `cloud-init.yaml` take `WARDEN_ANTHROPIC_API_KEY`, `WARDEN_ANALYST` and a

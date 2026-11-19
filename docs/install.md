@@ -80,7 +80,7 @@ sudo dnf install ./warden_0.3.0_linux_amd64.rpm
 | `/etc/warden/warden.env` | secrets (API key, webhook URL, dashboard token), mode 0600 |
 | `/etc/warden/init.env` | settings the first-boot kit saved for clones (`WARDEN_NEVER_TOUCH`, ...) |
 | `/var/lib/warden/host-id` | this host's generated id, made on the daemon's first start |
-| `/usr/lib/systemd/system/warden-firstboot.service` | writes a config with `init --write` on a boot with none (a clone of an image) |
+| `/usr/lib/systemd/system/warden-firstboot.service` | enabled by `warden reset --for-image`: writes a config with `init --write` on a clone's first boot, then disables itself |
 | `/usr/share/doc/warden/warden.example.yaml` | every option, commented |
 
 Upgrade by installing the newer package the same way. The config, the store

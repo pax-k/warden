@@ -63,6 +63,7 @@ remove)
   ls /usr/lib/systemd/system/warden* /etc/systemd/system/warden* 2>/dev/null && fail "units left"
   pgrep -x warden >/dev/null && fail "a warden process still runs"
   systemctl list-units --all --no-legend 'warden*' | grep -v 'not-found' | grep . && fail "units still loaded"
+  systemctl is-enabled --quiet warden-firstboot 2>/dev/null && fail "postinstall enabled warden-firstboot"
   ok "apt remove: no binary, unit or process left; kept as documented: $(ls -d /etc/warden /var/lib/warden 2>/dev/null | tr '\n' ' ')"
   if nft list table inet warden >/dev/null 2>&1; then echo "  info  inet warden table kept (its bans expire; apt purge deletes it)"; fi
   DEBIAN_FRONTEND=noninteractive apt-get purge -y -q warden >/dev/null || fail "apt purge"
@@ -93,6 +94,7 @@ image)
   warden reset --for-image | sed 's/^/        /' || fail "reset"
   cloud-init clean --logs || fail "cloud-init clean"
   [ -e /etc/warden/warden.yaml ] && fail "reset left warden.yaml"
+  systemctl is-enabled --quiet warden-firstboot && ok "reset enabled warden-firstboot" || fail "warden-firstboot not enabled"
   ok "image prepared (host id was $(cat /root/old-host-id))"
   ;;
 clone)
@@ -101,6 +103,8 @@ clone)
   for _ in $(seq 1 60); do [ -e /etc/warden/warden.yaml ] && break; sleep 2; done
   [ -e /etc/warden/warden.yaml ] || { journalctl -u warden-firstboot --no-pager | tail; fail "firstboot wrote no config"; }
   systemctl is-active --quiet warden-firstboot && ok "warden-firstboot ran init --write" || fail "warden-firstboot did not run"
+  systemctl is-enabled --quiet warden-firstboot && fail "warden-firstboot is still enabled after its run"
+  ok "warden-firstboot disabled itself"
   wait_green "$boot"
   new=$(warden doctor | awk '$2 == "host" && $3 == "id" {print $4}')
   [ -n "$new" ] && [ "$new" != "$old" ] && ok "new host id $new (was $old)" || fail "host id $new, was $old"

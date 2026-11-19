@@ -36,12 +36,14 @@ func TestResetForImage(t *testing.T) {
 	}
 
 	h.cmds["systemctl is-active warden.service warden-enforcer.service"] = "inactive\ninactive\n"
+	h.file("/usr/bin/systemctl", 0o755, "")
+	h.cmds["systemctl enable warden-firstboot.service"] = ""
 	removed, err := ResetForImage(h.sys(), "/etc/warden/warden.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, gone := range []string{"/etc/warden/warden.yaml", "/etc/warden/warden.yaml.bak-20261119T000000Z",
-		"/var/lib/warden/warden.db", "/var/lib/warden/warden.db-wal", "/var/lib/warden/host-id", "/var/lib/warden/rules.d/draft-1.yaml"} {
+		"/var/lib/warden/warden.db", "/var/lib/warden/warden.db-wal", "/var/lib/warden/host-id"} {
 		if h.sys().exists(gone) {
 			t.Errorf("%s survived", gone)
 		}
@@ -50,7 +52,7 @@ func TestResetForImage(t *testing.T) {
 		}
 	}
 	for _, kept := range []string{"/etc/warden/init.env", "/etc/warden/conf.d/10-office.yaml", "/etc/warden/rules.d/mine.yaml",
-		"/var/lib/warden/intel/kev.json", "/var/lib/warden/dbip-city-lite.mmdb", "/var/lib/warden/rules.d"} {
+		"/var/lib/warden/intel/kev.json", "/var/lib/warden/dbip-city-lite.mmdb", "/var/lib/warden/rules.d/draft-1.yaml"} {
 		if !h.sys().exists(kept) {
 			t.Errorf("%s was removed", kept)
 		}
