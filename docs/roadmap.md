@@ -360,11 +360,14 @@ Milestone brief (draft, not yet approved): [v0.5-mvp.md](milestones/v0.5-mvp.md)
 - **J3** (#107) Cascade: the LLM runs only when Jev is uncertain or
   disagrees with the rules; `urgency` can bring a notification forward.
   [Jev plan](jev-plan.md).
-- **A1** (#105) Agent core: `internal/agent` jobs on the
-  `internal/chat` tool loop, run log, inbox page and store, the analyst moved
-  over as the Investigate job, a daily Briefing job, the `proactive` level,
-  `warden ctl agent`. [Agent plan](agent-plan.md),
-  [ADR 0010](adr/0010-proactive-agent.md) (accepted 2026-11-19).
+- **A1a** (#105) Agent core: `internal/agent` jobs on the
+  `internal/chat` tool loop, run log and inbox store, the analyst moved over
+  as the Investigate job, the `proactive` level, pause, `warden ctl agent`.
+  [Agent plan](agent-plan.md), [ADR 0010](adr/0010-proactive-agent.md)
+  (accepted 2026-11-19).
+- **A1b** (#202) The daily Briefing job in place of the digest, the Inbox
+  and Agent activity pages in the dashboard, and `warden init` asking for a
+  provider. [Agent plan](agent-plan.md).
 - **A2** (#106) Agent tools computed in code (`timeline`,
   `related_keys`, `rule_stats`, `retro_hunt`, `simulate_rule`), bounded
   follow-ups, read-only audit runs, notes, `raise`, watches with TTL; the
