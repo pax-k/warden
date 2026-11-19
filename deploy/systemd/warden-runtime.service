@@ -2,14 +2,14 @@
 Description=warden: runtime inventory (auditor.runtime), sent to the daemon
 Documentation=https://github.com/pax-k/warden/blob/main/docs/install.md
 After=warden.service
-Requires=warden.service
+# Only while the daemon runs: a stopped daemon is not started, and a run
+# without its socket is skipped, not failed.
+ConditionPathExists=/run/wardend/ctl.sock
 
 [Service]
 Type=oneshot
 User=warden
 Group=warden
-# adm: dpkg's log on hosts where it is not world-readable
-SupplementaryGroups=adm
 # Unlike warden.service, no ProtectProc=invisible: this unit's job is to see
 # which processes run (names, start times, units; never command lines or
 # environments in what it sends). It has no network and no other privilege.

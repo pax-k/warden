@@ -58,10 +58,16 @@ func newFixture(t *testing.T, nginxStart time.Time) fixture {
 	pr(300, "java", "/opt/atlassian/jira/jre/bin/java\x00-Xms1g\x00-jar\x00jira.jar\x00", "0::/system.slice/jira.service\n", boot.Add(time.Hour))
 	pr(400, "bash (login)", "-bash\x00", "0::/user.slice/user-1000.slice/user@1000.service/app.slice\n", boot.Add(2*time.Hour))
 	pr(2, "kthreadd", "", "0::/\n", boot)
+	// An interpreter running a script: the script is not the executable.
+	pr(500, "python3", "python3\x00/opt/app/run.py\x00--token=secret\x00", "0::/system.slice/app.service\n", boot.Add(time.Hour))
 
 	put(t, f.root, "/usr/sbin/nginx", "elf")
 	put(t, f.root, "/usr/sbin/php-fpm8.2", "elf")
 	put(t, f.root, "/opt/atlassian/jira/jre/bin/java", "elf")
+	put(t, f.root, "/usr/bin/python3", "elf")
+	put(t, f.root, "/opt/app/run.py", "print()")
+	py := put(t, f.root, "/var/lib/dpkg/info/python3-minimal.list", "/usr/bin/python3\n")
+	os.Chtimes(py, boot.Add(-time.Hour), boot.Add(-time.Hour))
 	put(t, f.root, "/opt/atlassian/jira/jre/release", "IMPLEMENTOR=\"Eclipse Adoptium\"\nJAVA_VERSION=\"17.0.9\"\n")
 	nl := put(t, f.root, "/var/lib/dpkg/info/nginx.list", "/usr/sbin/nginx\n")
 	os.Chtimes(nl, upgrade, upgrade)
@@ -140,7 +146,15 @@ func TestStaleAndInventory(t *testing.T) {
 	if j := inv["jvm"]; !j.Bundled || j.Version != "17.0.9" || j.Package != "" {
 		t.Fatalf("jvm: %+v", j)
 	}
-	if len(inv) != 3 {
+	if py := inv["python"]; py.Exe != "/usr/bin/python3" || py.Package != "python3-minimal" || py.Bundled {
+		t.Fatalf("python: %+v (the script path must not be taken as the executable)", py)
+	}
+	for _, r := range a.Runtimes() {
+		if strings.Contains(r.Exe, "run.py") || strings.Contains(fmt.Sprint(r), "secret") {
+			t.Fatalf("command line in the inventory: %+v", r)
+		}
+	}
+	if len(inv) != 4 {
 		t.Fatalf("inventory: %+v", a.Runtimes())
 	}
 }

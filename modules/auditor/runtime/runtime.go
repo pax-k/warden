@@ -130,12 +130,14 @@ func (a *Auditor) exists(p string) bool {
 	return err == nil && fi.Mode().IsRegular()
 }
 
-// exe guesses the executable: an absolute path in the command line (nginx
-// and PHP-FPM rewrite theirs, but keep the path), else the name in the
-// usual directories.
+// exe guesses the executable from the first argument only (nginx and
+// PHP-FPM rewrite it as "nginx: master process /usr/sbin/nginx …", keeping
+// the path), else the name in the usual directories. Later arguments are
+// never read: for an interpreter they name a script, not the executable,
+// and the inventory must not carry the command line.
 func (a *Auditor) exe(p proc) string {
-	for _, arg := range p.args {
-		for _, tok := range strings.Fields(arg) {
+	if len(p.args) > 0 {
+		for _, tok := range strings.Fields(p.args[0]) {
 			if strings.HasPrefix(tok, "/") && a.exists(tok) {
 				return tok
 			}
