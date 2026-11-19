@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/pkg/model"
@@ -36,12 +34,7 @@ func watchQuery(w store.Watch, now time.Time) module.EventQuery {
 // dashboard; routing it to the notifiers is a separate operator decision
 // (SetWatchFlags), so whoever creates it cannot make warden send messages.
 func (e *Engine) CreateWatch(ctx context.Context, w store.Watch) (store.Watch, error) {
-	w.Name = strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, w.Name))
+	w.Name = oneLine(w.Name)
 	switch {
 	case w.Name == "" || len(w.Name) > 80:
 		return w, fmt.Errorf("%w: name must be 1-80 characters", ErrInvalid)

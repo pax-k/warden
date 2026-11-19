@@ -80,11 +80,11 @@ func TestLabel(t *testing.T) {
 	}
 
 	// Notes are one line and capped.
-	l, err := e.Label(web, "inc1", "benign", "  scanner we run\n\x1b[31m"+strings.Repeat("x", 600))
+	l, err := e.Label(web, "inc1", "benign", "  scanner\u202e we run\n\x1b[31m"+strings.Repeat("x", 600))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.ContainsAny(l.Note, "\n\x1b") || len([]rune(l.Note)) != maxLabelNote || !strings.HasPrefix(l.Note, "scanner we run") {
+	if strings.ContainsAny(l.Note, "\n\x1b\u202e") || len([]rune(l.Note)) != maxLabelNote || !strings.HasPrefix(l.Note, "scanner we run") {
 		t.Fatalf("note = %q", l.Note)
 	}
 }

@@ -99,16 +99,26 @@ func (e *Engine) labelTarget(ctx context.Context, id string) (string, error) {
 	return "action", nil
 }
 
-// cleanNote trims a note, drops control characters and caps its length.
+// cleanNote trims a note to one line of at most maxLabelNote characters.
 func cleanNote(s string) string {
-	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, strings.TrimSpace(s))
+	s = oneLine(s)
 	if r := []rune(s); len(r) > maxLabelNote {
 		s = string(r[:maxLabelNote])
 	}
 	return s
+}
+
+// oneLine trims operator-typed text and turns control characters into
+// spaces and drops format characters (bidi overrides, zero-width), so it
+// prints as one line that reads as written.
+func oneLine(s string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsControl(r):
+			return ' '
+		case unicode.Is(unicode.Cf, r):
+			return -1
+		}
+		return r
+	}, s))
 }

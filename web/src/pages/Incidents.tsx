@@ -26,7 +26,7 @@ import {
 } from "../components/kit";
 import { LabelControls } from "../components/LabelControls";
 import { clockTime, dayClock, fullTime, ipFromKey, severityRank } from "../lib/format";
-import { latestLabel } from "../lib/labels";
+import { latestLabel, rowFor } from "../lib/labels";
 
 export interface IncidentSearch {
   state?: string;
@@ -168,8 +168,8 @@ export function IncidentDetail({ id }: { id: string }) {
   if (q.error) return <ErrorNote error={q.error} />;
   if (!inc) return <Spinner />;
   const cited = new Set(ids);
-  // The newest assessment in the decision log: the one the analyst panel shows.
-  const decision = decisions.data?.[0];
+  // The decision-log row of the assessment the panel shows, if the log has it.
+  const decision = rowFor(decisions.data, inc.assessment);
 
   return (
     <div className="mx-auto flex max-w-[1300px] flex-col gap-3">

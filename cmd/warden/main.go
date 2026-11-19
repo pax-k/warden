@@ -727,10 +727,14 @@ a history; the newest one counts.`,
 	}
 	mark.Flags().StringVar(&markNote, "note", "", "why (one line, up to 500 characters)")
 
-	var lbIncident, lbLimit string
+	var lbIncident, lbDecision, lbAction, lbLimit string
 	labels := simple("labels", "List operator labels, newest first", "GET", "/v1/labels",
-		func([]string) url.Values { return url.Values{"incident": {lbIncident}, "limit": {lbLimit}} }, anyOut)
+		func([]string) url.Values {
+			return url.Values{"incident": {lbIncident}, "decision": {lbDecision}, "action": {lbAction}, "limit": {lbLimit}}
+		}, anyOut)
 	labels.Flags().StringVar(&lbIncident, "incident", "", "only labels on this incident (not on its assessments)")
+	labels.Flags().StringVar(&lbDecision, "decision", "", "only labels on this assessment (a decision-log id)")
+	labels.Flags().StringVar(&lbAction, "action", "", "only labels on this action")
 	labels.Flags().StringVar(&lbLimit, "limit", "", "at most this many (default 100, max 1000)")
 
 	cmd.AddCommand(
