@@ -376,9 +376,15 @@ Milestone brief (draft, not yet approved): [v0.5-mvp.md](milestones/v0.5-mvp.md)
 - **A3a** (#109) False-positive review: when the operator rejects or unbans,
   a narrower rule draft with its simulation, never an allowlist. The weekly
   detection-engineering job is A3b (#179, v0.8).
-- **Harden plan** (#60): the sshd and sysctl auditors emit fix diffs;
-  `warden harden plan|apply` with backup and rollback, never automatic. Needs
-  `/shape`. Other auditors and CIS profiles are #176 (v0.6).
+- **F1** (#199) The sshd and sysctl auditors attach a typed fix to their
+  findings, and `warden harden plan` shows the diff of the two files warden
+  would write, which fixes are risky, and which another file overrides.
+  [Harden plan](harden-plan.md).
+- **F2** (#200) `sudo warden harden apply` with a backup, `sshd -t`, a read
+  back and a rollback window that undoes sshd changes unless confirmed from a
+  new SSH session; `rollback` and `status`. Never automatic
+  ([ADR 0012](adr/0012-operator-applied-hardening.md)). Closes #60. Other
+  auditors and CIS profiles are #176 (v0.6). [Harden plan](harden-plan.md).
 - **Thin hub** (#61): hosts stream incidents and decisions to a
   `warden-hub`, a fleet view, shared bans arriving as `ask` proposals through
   each host's policy and never-touch. SQLite, no consensus. Needs `/shape` and
