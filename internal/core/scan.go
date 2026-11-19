@@ -299,7 +299,7 @@ func scanFinding(r scan.Rule, h scan.Hit, sev model.Severity) model.Finding {
 	detail := fmt.Sprintf("Rule %s (pack %s), by %s, licence %s. File sha256 %s, %d bytes, modified %s.",
 		r.ID, r.Pack, r.Author, r.License, h.SHA256, h.Size, h.MTime.UTC().Format(time.RFC3339))
 	if r.Description != "" {
-		detail = r.Description + ". " + detail
+		detail = strings.TrimRight(r.Description, ". ") + ". " + detail
 	}
 	if sev == model.SevInfo && r.Severity != model.SevInfo {
 		detail += fmt.Sprintf(" The pack is in monitor: this is %s once it is promoted.", r.Severity)
