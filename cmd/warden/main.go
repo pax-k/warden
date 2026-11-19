@@ -571,12 +571,15 @@ line several times, e.g. to see a "5 failures in 10m" rule fire.`,
 }
 
 func auditCmd(load func() (*config.Config, error)) *cobra.Command {
-	var asJSON bool
+	var asJSON, submit bool
 	cmd := &cobra.Command{
 		Use:   "audit [NAME...]",
 		Short: "Run the configured auditors once and print findings (no daemon needed)",
 		Long: `Runs every configured auditor, or only the named ones (by name or module,
-e.g. "warden audit runtime" for auditor.runtime), and prints the findings.`,
+e.g. "warden audit runtime" for auditor.runtime), and prints the findings.
+With --submit (warden-runtime.service), auditors that take a runtime
+inventory send it and their findings to the daemon over the ctl socket; when
+none is configured, it does nothing.`,
 		RunE: func(cmd *cobra.Command, names []string) error {
 			cfg, err := load()
 			if err != nil {
@@ -592,12 +595,28 @@ e.g. "warden audit runtime" for auditor.runtime), and prints the findings.`,
 				if !auditorNamed(s, names) {
 					continue
 				}
-				ran++
 				a, err := core.Provision[module.Auditor](ctx, s, deps)
 				if err != nil {
 					return err
 				}
+				rr, inventories := a.(module.RuntimeReporter)
+				if submit && !inventories {
+					continue
+				}
+				ran++
 				fs, err := a.Audit(ctx)
+				if submit {
+					if err != nil {
+						return fmt.Errorf("%s: %w", s.DisplayName(), err)
+					}
+					body, _ := json.Marshal(map[string]any{"findings": fs, "runtimes": rr.Runtimes()})
+					var out map[string]int
+					if err := ctl.NewClient(cfg.CtlSocket).DoBody(ctx, "POST", "/v1/runtimes", nil, bytes.NewReader(body), &out); err != nil {
+						return fmt.Errorf("submit to the daemon: %w", err)
+					}
+					fmt.Fprintf(cmd.OutOrStdout(), "%s: sent %d runtimes and %d findings to the daemon\n", s.DisplayName(), out["runtimes"], out["findings"])
+					continue
+				}
 				if err != nil {
 					fs = append(fs, model.Finding{CheckID: "error", Severity: model.SevLow, Title: "auditor failed", Detail: err.Error()})
 				}
@@ -607,6 +626,12 @@ e.g. "warden audit runtime" for auditor.runtime), and prints the findings.`,
 					}
 				}
 				all = append(all, fs...)
+			}
+			if submit {
+				if ran == 0 {
+					fmt.Fprintln(cmd.OutOrStdout(), "no auditor that takes a runtime inventory is configured (auditor.runtime is off): nothing to send")
+				}
+				return nil
 			}
 			if len(names) > 0 && ran == 0 {
 				return fmt.Errorf("no configured auditor is named %s", strings.Join(names, ", "))
@@ -619,6 +644,7 @@ e.g. "warden audit runtime" for auditor.runtime), and prints the findings.`,
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
+	cmd.Flags().BoolVar(&submit, "submit", false, "send runtime inventories to the daemon (warden-runtime.service)")
 	return cmd
 }
 

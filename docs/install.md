@@ -307,7 +307,7 @@ sudo install -m 0644 packs/*.yaml /usr/share/warden/packs/   # shipped packs (nu
 sudo install -d -m 0755 /usr/share/warden/catalogue /usr/share/warden/catalogue/profiles
 sudo install -m 0644 catalogue/*.yaml /usr/share/warden/catalogue/   # targets and services for warden init
 sudo install -m 0644 catalogue/profiles/*.yaml /usr/share/warden/catalogue/profiles/   # config profiles
-sudo install -m 0644 deploy/systemd/*.service /etc/systemd/system/   # includes warden-firstboot
+sudo install -m 0644 deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/   # includes warden-firstboot and the timers
 sudo warden init --write                     # or copy and edit deploy/warden.example.yaml
 ```
 
@@ -717,8 +717,8 @@ rules name CVEs (the shipped `nuclei-cves` pack):
       min_ratio: { ubuntu-security: 0.5 }   # cisa-kev, first-epss, debian-security, ubuntu-security
   ```
 
-- `auditor.runtime` (on in the example config and the base profile) takes an
-  inventory of the long-running programs: nginx, PHP-FPM, JVMs, Node,
+- `auditor.runtime` (off by default) takes an inventory of the long-running
+  programs: nginx, PHP-FPM, JVMs, Node,
   Python, Ruby, Apache, MySQL/MariaDB, PostgreSQL, Redis and sshd. For each it
   records where the code came from: a package and its version, or a runtime
   bundled inside an application (a JVM's version comes from its `release`
@@ -729,6 +729,27 @@ rules name CVEs (the shipped `nuclei-cves` pack):
   an info finding, `runtime-bundled:<path>`, because no package update
   reaches it. `warden ctl runtimes` lists the last inventory, and
   `warden audit runtime` runs just this auditor.
+
+  It doesn't run in the daemon: `warden.service` has `ProtectProc=invisible`,
+  so the daemon can't see other users' processes. Add the auditor to the
+  config and enable its timer. Every 6 hours, `warden-runtime.service`
+  (`User=warden`, no network, without `ProtectProc=invisible`) runs
+  `warden audit runtime --submit` and sends the inventory and findings to
+  the daemon over the ctl socket. The nightly audit then reports them.
+
+  ```yaml
+  auditors:
+    - module: auditor.runtime
+  ```
+
+  ```bash
+  sudo systemctl enable --now warden-runtime.timer
+  ```
+
+  What it sends is unit names, executable paths, package names and
+  versions, and start and install times: never command lines or
+  environments. The `runtime` health item warns when no inventory has
+  arrived for a day.
 
   It runs as the `warden` user, so it sees what any user sees: process names,
   command lines, start times and systemd units, and the package database. It

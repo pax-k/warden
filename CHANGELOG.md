@@ -34,8 +34,11 @@ any address banned without compromising anything.
   service still running code that an update replaced, with the CVEs the
   update fixed, KEV first. Bundled runtimes (a JRE inside Jira) are listed
   as such. `warden ctl runtimes` shows the inventory, and
-  `warden audit runtime` runs just this auditor. It is on in the base
-  profile and the example config, and runs unprivileged.
+  `warden audit runtime` runs just this auditor. Off by default. When
+  enabled, it runs in `warden-runtime.service` (a `User=warden` timer unit
+  without network). The daemon keeps its `ProtectProc=invisible`, so it
+  can't see other users' processes; the unit sends the inventory over the
+  ctl socket.
 - **RareCloud pilot kit.** `warden reset --for-image` clears a host's
   state, host id and config before it is snapshotted; on a clone's first
   boot `warden-firstboot.service` (enabled by the reset) runs `warden init --write` with the kit's

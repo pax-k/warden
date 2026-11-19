@@ -152,6 +152,19 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 		}
 		write(w, out, err)
 	})
+	// warden-runtime.service submits its inventory and findings here.
+	mux.HandleFunc("POST /v1/runtimes", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Findings []model.Finding `json:"findings"`
+			Runtimes []model.Runtime `json:"runtimes"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&in); err != nil {
+			badRequest(w, err)
+			return
+		}
+		err := e.SubmitRuntime(r.Context(), in.Findings, in.Runtimes)
+		write(w, map[string]int{"runtimes": len(in.Runtimes), "findings": len(in.Findings)}, err)
+	})
 	mux.HandleFunc("GET /v1/findings", func(w http.ResponseWriter, r *http.Request) {
 		run, fs, err := st.LatestFindings(r.Context(), "")
 		if err != nil {

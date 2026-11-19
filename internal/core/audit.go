@@ -53,6 +53,13 @@ func (e *Engine) RunAudit(ctx context.Context) (*AuditResult, error) {
 	now := e.clock.Now()
 	var all []model.Finding
 	for _, a := range e.auditors {
+		if _, ok := a.a.(module.RuntimeReporter); ok {
+			// Runs in warden-runtime.service, which can see other users'
+			// processes; the daemon's sandbox can't. Its last submission
+			// stands in for it.
+			all = append(all, e.submittedRuntimeFindings(ctx, a.name, now)...)
+			continue
+		}
 		actx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		fs, err := a.a.Audit(actx)
 		cancel()
@@ -69,22 +76,6 @@ func (e *Engine) RunAudit(ctx context.Context) (*AuditResult, error) {
 		all = append(all, fs...)
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].Severity > all[j].Severity })
-
-	// Auditors that also take a runtime inventory (auditor.runtime): the
-	// latest one is stored, so later CVEs can be checked without a scan.
-	var runtimes []model.Runtime
-	reporters := 0
-	for _, a := range e.auditors {
-		if rr, ok := a.a.(module.RuntimeReporter); ok {
-			reporters++
-			runtimes = append(runtimes, rr.Runtimes()...)
-		}
-	}
-	if reporters > 0 {
-		if err := e.store.SaveRuntimes(ctx, now, runtimes); err != nil {
-			return nil, err
-		}
-	}
 
 	runID := model.NewID(now)
 	_, prev, err := e.store.LatestFindings(ctx, runID)

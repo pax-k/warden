@@ -403,5 +403,14 @@ func TestRuntimesAPI(t *testing.T) {
 		if code := get(t, srv, "/v1/runtimes", &out); code != 200 || out.Time == nil || len(out.Runtimes) != 1 || !out.Runtimes[0].Stale {
 			t.Fatalf("inventory: %d %+v", code, out)
 		}
+		// The replay config has no auditor.runtime: submissions are refused.
+		resp, err := http.Post(srv.URL+"/v1/runtimes", "application/json", strings.NewReader(`{"runtimes":[{"kind":"nginx","pid":1}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 400 {
+			t.Fatalf("submission without a runtime auditor: %d", resp.StatusCode)
+		}
 	})
 }
