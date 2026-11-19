@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -65,6 +66,13 @@ func (s *Service) parse(text string) (*draft, error) {
 	for _, info := range s.e.RuleInfos() {
 		if info.ID == d.id {
 			return nil, fmt.Errorf("%w: a rule with id %q is already loaded", ErrInput, d.id)
+		}
+	}
+	// Data sections' rules (yara) run in no detector, so RuleInfos does not
+	// list them; and a data draft becomes a pack named after its rule.
+	for _, p := range s.e.Packs() {
+		if (d.data && p.ID == d.id) || slices.Contains(p.Rules, d.id) {
+			return nil, fmt.Errorf("%w: pack %s already has a pack or rule with id %q", ErrInput, p.ID, d.id)
 		}
 	}
 	return d, nil

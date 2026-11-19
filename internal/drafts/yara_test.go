@@ -40,6 +40,8 @@ func TestYaraDraft(t *testing.T) {
 	withEngine(t, func(e *core.Engine) {
 		ctx := context.Background()
 		s := drafts.New(e, dir, nil)
+		// A loaded YARA pack: its id and rule ids are taken.
+		e.SetPacks(nil, map[string]string{"warden-webshells-php-x": "monitor"}, []core.PackInfo{{ID: "warden-webshells", Rules: []string{"warden-webshells-php-x"}}})
 		d, err := s.Create(ctx, yaraDraft, "from the sample the operator pasted", "chat:test")
 		if err != nil {
 			t.Fatal(err)
@@ -49,9 +51,10 @@ func TestYaraDraft(t *testing.T) {
 			t.Fatalf("draft %+v (%s)", d, d.Result)
 		}
 		for text, want := range map[string]string{
-			strings.Replace(yaraDraft, "    }\n", "    }\n    rule two { strings: $b = \"abc\" condition: $b }\n", 1): "exactly one rule",
-			"yara:\n  author: a\n  license: MIT\n  source: |\n    import \"pe\"\n    rule x { condition: pe.is_pe }\n":   "outside",
-			"yara:\n  author: a\n  source: |\n    rule xyz { strings: $b = \"abc\" condition: $b }\n":                      "licence",
+			strings.Replace(yaraDraft, "    }\n", "    }\n    rule two { strings: $b = \"abc\" condition: $b }\n", 1):              "exactly one rule",
+			"yara:\n  author: a\n  license: MIT\n  source: |\n    import \"pe\"\n    rule x { condition: pe.is_pe }\n":             "outside",
+			"yara:\n  author: a\n  source: |\n    rule xyz { strings: $b = \"abc\" condition: $b }\n":                              "licence",
+			"yara:\n  author: a\n  license: MIT\n  source: |\n    rule warden_webshells { strings: $b = \"abc\" condition: $b }\n": "already has",
 		} {
 			if _, err := s.Create(ctx, text, "", "chat:test"); !errors.Is(err, drafts.ErrInput) || !strings.Contains(err.Error(), want) {
 				t.Errorf("%q: %v, want %q", text, err, want)

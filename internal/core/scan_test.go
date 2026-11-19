@@ -253,11 +253,20 @@ func TestDraftCleanScanStored(t *testing.T) {
 	if err != nil || len(ds) != 1 || ds[0].ID != "01DRAFT" || !strings.Contains(ds[0].Source, "base64_decode") || ds[0].License != "MIT" {
 		t.Fatalf("pending: %+v %v", ds, err)
 	}
+	// A pending log-rule draft: a job's numbers must not replace its replay.
+	if err := st.SaveDraft(ctx, store.RuleDraft{ID: "01LOGDRAFT", RuleID: "log-rule", YAML: "id: log-rule\n", By: "chat:test", Status: store.DraftPending,
+		Result: json.RawMessage(`{"fires":300}`), Created: e.clock.Now()}); err != nil {
+		t.Fatal(err)
+	}
 	rep := scan.Report{Files: 50, Scanned: 40, Cached: 10, Drafts: map[string]*scan.DraftResult{
-		"01DRAFT": {Matched: 2, Paths: []string{"/var/www/a.php", "/etc/outside.php"}},
+		"01DRAFT":    {Matched: 2, Paths: []string{"/var/www/a.php", "/etc/outside.php"}},
+		"01LOGDRAFT": {Matched: 0},
 	}}
 	if _, err := e.SubmitScan(ctx, rep); err != nil {
 		t.Fatal(err)
+	}
+	if d, _ := st.GetDraft(ctx, "01LOGDRAFT"); string(d.Result) != `{"fires":300}` {
+		t.Fatalf("a log draft's replay was replaced: %s", d.Result)
 	}
 	d, _ := st.GetDraft(ctx, "01DRAFT")
 	var res simulate.Result

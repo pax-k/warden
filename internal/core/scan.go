@@ -366,12 +366,22 @@ func (e *Engine) PendingScanDrafts(ctx context.Context) ([]scan.Draft, error) {
 	return out, nil
 }
 
-// saveDraftScans stores a full run's draft clean scans on their drafts.
+// saveDraftScans stores a full run's draft clean scans on their drafts:
+// only pending YARA drafts, whatever ids the job sends (a job can lie, but
+// not about a log rule's replay).
 func (e *Engine) saveDraftScans(ctx context.Context, rep scan.Report) {
-	n := 0
+	pending, err := e.PendingScanDrafts(ctx)
+	if err != nil {
+		e.Metrics.Inc("warden_scan_submit_errors_total")
+		return
+	}
+	yara := map[string]bool{}
+	for _, d := range pending {
+		yara[d.ID] = true
+	}
 	for id, dr := range rep.Drafts {
-		if n++; n > 50 || dr == nil {
-			break
+		if dr == nil || !yara[id] {
+			continue
 		}
 		res := simulate.Result{Since: rep.Started, Until: rep.Finished, Events: rep.Scanned + rep.Cached, Fires: max(dr.Matched, 0),
 			Keys: max(dr.Matched, 0), TopKeys: []simulate.KeyCount{}, Outcomes: []simulate.Outcome{}, PolicyMode: e.cfg.Policy.Mode, Scope: "files"}
