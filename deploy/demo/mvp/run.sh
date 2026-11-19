@@ -16,6 +16,14 @@
 # I7c (the yr engine and curated third-party rules) is not part of this
 # demo: step 2 uses warden's own yara-webshells pack with yargo (I7a).
 # Prints PASS, FAIL or NOTE per step and a table at the end; exits 1 on a FAIL.
+#
+# Setup resets both hosts' warden state (store, scan and hub state), so a
+# rerun on the same VMs never sees an earlier run's incidents. The run ends
+# with a leak check: the values of ANTHROPIC_API_KEY and TYPESAFE_API_KEY
+# from this environment must not appear in the demo's output
+# (build/demo-mvp/output.txt) or in the VMs' journal, nginx, PHP-FPM or audit
+# logs. The values are compared on stdin, never printed or put on a command
+# line.
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 VM1="${WARDEN_DEMO_VM1:-warden-mvp1}"
@@ -59,6 +67,17 @@ else
   mkdir -p "$(dirname "$ADDRS")" && printf 'A=%s\nB=%s\nC=%s\nMODE=%s\n' "$A" "$B" "$C" "$MODE" >| "$ADDRS"
 fi
 
+# reset_state: stop warden on both hosts, clear its store and state (the
+# daemon's, the scan job's and, on host 2, the hub's), start it again. The
+# cascade's thresholds file is kept: it is config, and host 1's setup
+# writes it again.
+reset_state() {
+  local clear='find /var/lib/warden /var/lib/warden-scan /var/lib/warden-hub -mindepth 1 -maxdepth 1 ! -name eval-thresholds.yaml -exec rm -rf {} + 2>/dev/null; true'
+  echo "== reset: warden state on $VM1 and $VM2"
+  h1 "systemctl stop warden warden-scan.service warden-scan-queue.service warden-runtime.service 2>/dev/null; $clear; systemctl start warden" || return 1
+  h2 "systemctl stop warden warden-hub 2>/dev/null; $clear; systemctl start warden" || return 1
+}
+
 setup() {
   if [ "$MODE" = live ]; then
     [ -n "${ANTHROPIC_API_KEY:-}" ] && [ -n "${TYPESAFE_API_KEY:-}" ] ||
@@ -67,6 +86,7 @@ setup() {
   echo "== VMs: $VM1 (web host) and $VM2 (hub)"
   WARDEN_VM="$VM1" scripts/vm-lab.sh all || exit 1
   WARDEN_VM="$VM2" scripts/vm-lab.sh all || exit 1
+  reset_state || exit 1
   h1 'export DEBIAN_FRONTEND=noninteractive; apt-get -o DPkg::Lock::Timeout=600 install -y -q --no-install-recommends nginx php-fpm auditd docker.io python3 >/dev/null' || exit 1
   for vm in "$VM1" "$VM2"; do
     COPYFILE_DISABLE=1 tar -czf - deploy/demo/mvp deploy/audit testdata/eval testdata/jev testdata/corpus \
@@ -256,7 +276,11 @@ step10() {
   if [ -z "$it" ] || [ "$it" = "null: null" ]; then
     fail 10 "rejected '$act'; no review item"
   elif [[ "$it" == *"no narrower rule"* ]]; then
-    note 10 "rejected $act; review ran: $it. The narrower draft needs a model (chat.offline drafts nothing)"
+    if [ "$MODE" = fake ]; then
+      note 10 "rejected $act; review ran: $it. The narrower draft needs a model (chat.offline drafts nothing)"
+    else
+      note 10 "rejected $act; review ran: $it. The model proposed no narrower rule this time"
+    fi
   else
     pass 10 "rejected $act; $it"
   fi
@@ -334,11 +358,56 @@ steps() {
   return $failed
 }
 
+# keys: the key values in this environment, one per line, for grep -f.
+# Never printed: they only go to grep's stdin.
+keys() {
+  local v
+  for v in "${ANTHROPIC_API_KEY:-}" "${TYPESAFE_API_KEY:-}"; do
+    [ ${#v} -ge 8 ] && printf '%s\n' "$v"
+  done
+}
+# The logs the leak check reads on each host (missing ones are skipped).
+LEAK_LOGS='/var/log/nginx /var/log/php*-fpm.log /var/log/audit'
+
+# leak_check OUTPUT: fails when a key value is in the demo's output or a
+# host's journal, nginx, PHP-FPM or audit logs. Prints only where.
+leak_check() {
+  local out=$1 hits=() vm h
+  if [ -z "$(keys)" ]; then
+    echo "  PASS  leak check: no key values in this environment, nothing to look for"
+    return 0
+  fi
+  keys | grep -qFf - "$out" && hits+=("demo output")
+  for h in 1 2; do
+    vm=$VM1; [ $h = 2 ] && vm=$VM2
+    # The patterns come in on stdin, kept as fd 3 so the journal can be piped.
+    keys | "h$h" 'exec 3<&0; journalctl -o cat --no-pager 2>/dev/null | grep -qaFf /dev/fd/3' && hits+=("$vm journal")
+    keys | "h$h" "grep -rqsaFf /dev/stdin $LEAK_LOGS" && hits+=("$vm nginx/php-fpm/audit logs")
+  done
+  if [ ${#hits[@]} -eq 0 ]; then
+    echo "  PASS  leak check: no key value in the demo output, or in either host's journal, nginx, php-fpm or audit logs"
+    return 0
+  fi
+  echo "  FAIL  leak check: a key value appears in: ${hits[*]}"
+  return 1
+}
+
 ALL="1 2 3 4 5 6 7 8 9 10 11 12 13 14"
+main() {
+  case "${1:-all}" in
+    all) setup && steps $ALL ;;
+    setup) setup ;;
+    steps) steps $ALL ;;
+    [0-9]*) steps "$@" ;;
+    *) echo "usage: $0 [all|setup|steps|N...]" >&2; exit 2 ;;
+  esac
+}
+
+OUT=build/demo-mvp/output.txt
+mkdir -p "$(dirname "$OUT")"
+main "$@" 2>&1 | tee "$OUT"
+rc=${PIPESTATUS[0]}
 case "${1:-all}" in
-  all) setup && steps $ALL ;;
-  setup) setup ;;
-  steps) steps $ALL ;;
-  [0-9]*) steps "$@" ;;
-  *) echo "usage: $0 [all|setup|steps|N...]" >&2; exit 2 ;;
+  all | steps | [0-9]*) leak_check "$OUT" || rc=1 ;;
 esac
+exit "$rc"

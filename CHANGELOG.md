@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fixed
+- **Incident links stay with one attacker.** A webshell's folder and file
+  follow the newest upload to that path, so a second attacker's shell and
+  crashes no longer join the first attacker's open incident. A crashed
+  PHP-FPM worker links only to a shell it was running (its start time, from
+  the new `uptime` field of `service.fault`, is before the shell); a crash
+  with no start time links nothing. Each link has a `reason`.
+  `make demo-mvp` resets both hosts' warden state first and fails if a key
+  value shows up in its output or the VMs' logs.
+
 ### Added
 - **One incident for a webshell chain.** A shell that a service user starts
   in the folder of a file `detector.filetraffic` tied to a requester (not

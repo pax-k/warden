@@ -98,7 +98,8 @@ runtime. These events have no `src_ip`, so rules on them alert and never
 ban. The fields are `fault` (`segv`, `abort`, `core`, `oom`, `memlimit`,
 `jvm-fatal`, `restart`, `signal`), `comm` (the program, always set), `unit`,
 `pid`, `uid`, `signal`, `origin` (`kernel`, `systemd-coredump`, `systemd`,
-`nginx`, `php-fpm`, `php`, `jvm`), `pool` (PHP-FPM) and `planned` (`true`
+`nginx`, `php-fpm`, `php`, `jvm`), `pool` (PHP-FPM), `uptime` (seconds the
+PHP-FPM child ran, from `after N seconds from start`) and `planned` (`true`
 for an operator's `systemctl restart`). It reads:
 
 | Origin | Example line |

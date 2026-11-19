@@ -68,6 +68,7 @@ const (
 	FieldOrigin  = "origin"  // kernel, systemd-coredump, systemd, nginx, php-fpm, php, jvm
 	FieldPlanned = "planned" // "true" for an operator's restart
 	FieldPool    = "pool"    // PHP-FPM pool
+	FieldUptime  = "uptime"  // seconds the process ran before it broke, when the log says (PHP-FPM)
 
 	FieldFile     = "file"    // absolute path of a scanned file
 	FieldRule     = "rule"    // the rule id that matched
@@ -118,7 +119,7 @@ var Kinds = []KindInfo{
 	{Kind: KindAuthPreauth, Type: "auth", Owner: "parser.sshd", Description: "A connection closed before authentication", Fields: []string{FieldService, FieldPort, FieldReason}},
 	{Kind: KindHTTPRequest, Type: "http", Owner: "parser.nginx", Description: "One HTTP request from an access log", Fields: []string{FieldService, FieldMethod, FieldPath, FieldURI, FieldStatus, FieldBytes, FieldReferer, FieldUA, FieldUAClass, FieldProto}},
 	{Kind: KindIntegrationFinding, Type: "integration", Owner: "core", Description: "A finding an integration submitted (untrusted)", Fields: []string{FieldTitle, FieldRef}},
-	{Kind: KindServiceFault, Type: "runtime", Owner: "parser.fault", Description: "A service crashed or reported a fault (no src_ip)", Fields: []string{FieldFault, FieldUnit, FieldComm, FieldPID, FieldUID, FieldSignal, FieldOrigin, FieldPlanned, FieldPool}},
+	{Kind: KindServiceFault, Type: "runtime", Owner: "parser.fault", Description: "A service crashed or reported a fault (no src_ip)", Fields: []string{FieldFault, FieldUnit, FieldComm, FieldPID, FieldUID, FieldSignal, FieldOrigin, FieldPlanned, FieldPool, FieldUptime}},
 	{Kind: KindFileYara, Type: "file", Owner: "warden scan", Description: "A file matched a YARA rule (no src_ip)", Fields: []string{FieldFile, FieldRule, FieldPack, FieldSHA256, FieldAuthor, FieldLicense, FieldSeverity, FieldMTime}},
 	{Kind: KindHarden, Type: "host", Owner: "warden harden", Description: "warden harden applied fixes, failed, or rolled back (no src_ip)", Fields: []string{FieldResult, FieldBackup, FieldTitle}},
 	{Kind: KindFileCreated, Type: "file", Owner: "parser.fswatch", Description: "A file was written or moved into a watched directory (no src_ip)", Fields: []string{FieldFile, FieldOp}},

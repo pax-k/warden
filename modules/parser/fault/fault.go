@@ -77,6 +77,8 @@ var (
 	reNginx = regexp.MustCompile(`^(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d) \[alert\] \d+#\d+: worker process (\d+) exited on signal (\d+)`)
 	// PHP-FPM: "[19-Nov-2026 05:00:00] WARNING: [pool www] child 5678 exited on signal 11 (SIGSEGV - core dumped) …"
 	reFPM = regexp.MustCompile(`^\[(\d\d-[A-Z][a-z]{2}-\d{4} \d\d:\d\d:\d\d)\] WARNING: \[pool ([^\]]{1,64})\] child (\d+) exited on signal (\d+) \((SIG[A-Z]+)`)
+	// "… after 3612.345678 seconds from start": how long the child ran.
+	reFPMUp = regexp.MustCompile(` after (\d{1,10}(?:\.\d{1,9})?) seconds from start`)
 	// PHP error log: "[19-Nov-2026 05:00:00 UTC] PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted …"
 	rePHPMem = regexp.MustCompile(`^(?:\[(\d\d-[A-Z][a-z]{2}-\d{4} \d\d:\d\d:\d\d)(?: [A-Za-z/_]+)?\] )?PHP Fatal error:\s+Allowed memory size of \d+ bytes exhausted`)
 	// JVM, on its stdout (journald) or in hs_err files
@@ -204,6 +206,9 @@ func (p *Parser) Parse(r *model.RawRecord) ([]model.Event, error) {
 		} else if m := reFPM.FindStringSubmatch(r.Line); m != nil {
 			sig := strings.TrimPrefix(m[5], "SIG")
 			set(model.FieldFault, faultOf(sig), model.FieldOrigin, "php-fpm", model.FieldComm, "php-fpm", model.FieldPool, m[2], model.FieldPID, m[3], model.FieldSignal, sig)
+			if u := reFPMUp.FindStringSubmatch(r.Line); u != nil {
+				set(model.FieldUptime, u[1])
+			}
 			t = localTime("02-Jan-2006 15:04:05", m[1], t)
 		} else if m := rePHPMem.FindStringSubmatch(r.Line); m != nil {
 			set(model.FieldFault, "memlimit", model.FieldOrigin, "php", model.FieldComm, "php")

@@ -229,3 +229,40 @@ func TestSignalEntities(t *testing.T) {
 		})
 	}
 }
+
+// An upload signal dates its tie with the requester's last upload POST and
+// carries the content hash; a second upload to the same path an hour later
+// carries the newer tie, so the correlator moves the file to that requester.
+func TestUploadTie(t *testing.T) {
+	const p = "/var/www/html/uploads/x.php"
+	clk := clock.NewFake(t0)
+	d := newDetector(t, &memState{m: map[string]string{}}, clk, "")
+	tests := []struct {
+		src, hash string
+		post      time.Time
+	}{
+		{"198.51.100.20", strings.Repeat("ab", 32), t0},
+		{"198.51.100.30", strings.Repeat("cd", 32), t0.Add(time.Hour)},
+	}
+	for _, tt := range tests {
+		clk.Set(tt.post)
+		d.Observe(req(tt.post.Add(-30*time.Second), tt.src, "POST", "/upload.php", "200"))
+		d.Observe(req(tt.post, tt.src, "POST", "/upload.php", "200"))
+		ev := flaggedEv(tt.post.Add(2*time.Minute), p, tt.post.Add(time.Second))
+		ev.Fields[model.FieldSHA256] = tt.hash
+		sigs := d.Observe(ev)
+		if len(sigs) != 1 || sigs[0].Key != "src_ip:"+tt.src {
+			t.Fatalf("%s: signals %+v", tt.src, sigs)
+		}
+		for _, e := range sigs[0].Entities {
+			if !e.At.Equal(tt.post) || e.Hash != tt.hash {
+				t.Fatalf("%s: entity %+v, want tie %s and hash %s", tt.src, e, tt.post, tt.hash)
+			}
+		}
+		// A later request for the file is no upload: no tie time.
+		rs := d.Observe(req(tt.post.Add(5*time.Minute), "192.0.2.9", "GET", "/uploads/x.php", "200"))
+		if len(rs) != 1 || !rs[0].Entities[0].At.IsZero() || rs[0].Entities[0].Hash != tt.hash {
+			t.Fatalf("%s: request entities %+v", tt.src, rs)
+		}
+	}
+}

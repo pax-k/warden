@@ -90,6 +90,17 @@ const (
 type Entity struct {
 	Kind  string `json:"kind"`
 	Value string `json:"value"`
+	// At dates the entity. For a file or dir: the upload that tied the
+	// file to the key (the requester's last upload POST before it was
+	// written); zero for a tie through a later request for the file. The
+	// newest upload tie holds the file and its folder. For crashed: when the
+	// process started, from the fault's own uptime; zero when the log has
+	// none, and then the crash links nothing.
+	At time.Time `json:"at,omitzero"`
+	// Until is when a crashed process ended.
+	Until time.Time `json:"until,omitzero"`
+	// Hash is a flagged file's SHA-256 (file and dir).
+	Hash string `json:"hash,omitempty"`
 }
 
 // Link records why a signal with another key joined an incident: the
@@ -103,6 +114,10 @@ type Link struct {
 	Value  string    `json:"value"`
 	// Anchor is the rule of the incident's signal that held the entity.
 	Anchor string `json:"anchor"`
+	// Reason says why the entity points at this incident: the requester
+	// tie it follows, or the process lifetime that places a crashed pid
+	// with the exec that held it.
+	Reason string `json:"reason,omitempty"`
 }
 
 // MaxIncidentLinks bounds Incident.Links.

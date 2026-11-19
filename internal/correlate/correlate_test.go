@@ -1,6 +1,8 @@
 package correlate
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,7 +102,12 @@ func TestLinks(t *testing.T) {
 		return sig("sh", "exec-service-shell", "user:www-data|exe:/usr/bin/dash", at,
 			ent(model.EntityPID, "1172", model.EntityPPID, "1171", model.EntityCwd, cwd, model.EntityExe, "/usr/bin/dash"))
 	}
-	crash := sig("cr", "service-crash-loop", "comm:php-fpm", 3*time.Minute, ent(model.EntityCrashed, "1100", model.EntityCrashed, "1171"))
+	// Workers 1100 and 1171 started ten minutes before the upload and
+	// crashed at 3m: 1171 was alive when the shell ran under it at 1m.
+	crashed := func(pid string, from, to time.Duration) model.Entity {
+		return model.Entity{Kind: model.EntityCrashed, Value: pid, At: t0.Add(from), Until: t0.Add(to)}
+	}
+	crash := sig("cr", "service-crash-loop", "comm:php-fpm", 3*time.Minute, []model.Entity{crashed("1100", -10*time.Minute, 3*time.Minute), crashed("1171", -10*time.Minute, 3*time.Minute)})
 
 	tests := []struct {
 		name    string
@@ -119,12 +126,18 @@ func TestLinks(t *testing.T) {
 			"src_ip:203.0.113.7", "file"},
 		{"the crash of the shell's parent joins through the shell", []model.Signal{upload, shell(time.Minute, "/var/www/html/uploads")}, false, crash, "src_ip:203.0.113.7", "pid"},
 		{"a crash of other processes stays apart", []model.Signal{upload, shell(time.Minute, "/var/www/html/uploads")}, false,
-			sig("cr", "service-crash-loop", "comm:php-fpm", 3*time.Minute, ent(model.EntityCrashed, "999")), "comm:php-fpm", ""},
+			sig("cr", "service-crash-loop", "comm:php-fpm", 3*time.Minute, []model.Entity{crashed("999", -10*time.Minute, 3*time.Minute)}), "comm:php-fpm", ""},
+		{"a reused pid that started after the exec: no link", []model.Signal{upload, shell(time.Minute, "/var/www/html/uploads")}, false,
+			sig("cr", "service-crash-loop", "comm:php-fpm", 20*time.Minute, []model.Entity{crashed("1171", 10*time.Minute, 20*time.Minute)}), "comm:php-fpm", ""},
+		{"a pid that crashed before the exec: no link", []model.Signal{upload, shell(time.Minute, "/var/www/html/uploads")}, false,
+			sig("cr", "service-crash-loop", "comm:php-fpm", 3*time.Minute, []model.Entity{crashed("1171", -10*time.Minute, -time.Minute)}), "comm:php-fpm", ""},
+		{"a crash with no start time: no link", []model.Signal{upload, shell(time.Minute, "/var/www/html/uploads")}, false,
+			sig("cr", "service-crash-loop", "comm:php-fpm", 3*time.Minute, ent(model.EntityCrashed, "1171")), "comm:php-fpm", ""},
 		{"a shell elsewhere stays apart", []model.Signal{upload}, false, shell(time.Minute, "/srv/app"), "user:www-data|exe:/usr/bin/dash", ""},
 		{"cwd / links nothing", []model.Signal{sig("up", "upload-then-flagged", "src_ip:203.0.113.7", 0, ent(model.EntityFile, "/x.php", model.EntityDir, "/"))}, false,
 			shell(time.Minute, "/"), "user:www-data|exe:/usr/bin/dash", ""},
 		{"pid 1 links nothing", []model.Signal{sig("a", "exec-service-shell", "user:a", 0, ent(model.EntityPPID, "1"))}, false,
-			sig("cr", "service-crash-loop", "comm:x", time.Minute, ent(model.EntityCrashed, "1")), "comm:x", ""},
+			sig("cr", "service-crash-loop", "comm:x", time.Minute, []model.Entity{crashed("1", -time.Hour, time.Minute)}), "comm:x", ""},
 		{"too late: own incident", []model.Signal{upload}, false, shell(2*time.Hour, "/var/www/html/uploads"), "user:www-data|exe:/usr/bin/dash", ""},
 		{"own open key wins over a link", []model.Signal{upload, sig("old", "exec-service-shell", "user:www-data|exe:/usr/bin/dash", 0, nil)}, false,
 			shell(time.Minute, "/var/www/html/uploads"), "user:www-data|exe:/usr/bin/dash", ""},
@@ -171,6 +184,9 @@ func TestLinks(t *testing.T) {
 			}
 			if n := len(r.Incident.Links); n == 0 || r.Incident.Links[n-1] != *r.Link {
 				t.Fatalf("incident links = %+v, want the link recorded", r.Incident.Links)
+			}
+			if r.Link.Reason == "" {
+				t.Fatalf("link %+v has no reason", r.Link)
 			}
 			if r.Incident.Signals[len(r.Incident.Signals)-1].ID != tt.add.ID {
 				t.Fatal("the linked signal is not on the incident")
@@ -220,5 +236,100 @@ func TestLinksExpire(t *testing.T) {
 	c.Expire(t0.Add(2 * time.Hour))
 	if len(c.held) != 0 || c.Open() != 0 {
 		t.Fatalf("held = %d, open = %d after expiry, want 0", len(c.held), c.Open())
+	}
+}
+
+// Two attackers upload a webshell to the same path an hour apart. Each
+// attacker's shell and crashes end in that attacker's incident: the folder
+// follows the newest upload tie, and a crashed worker only finds the exec
+// that ran while it was alive.
+func TestLinksNewestRequester(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	const (
+		file = "/var/www/html/uploads/x.php"
+		dir  = "/var/www/html/uploads"
+		a    = "src_ip:203.0.113.7"
+		b    = "src_ip:198.51.100.40"
+		hA   = "aaaa"
+		hB   = "bbbb"
+	)
+	at := func(d time.Duration) time.Time { return t0.Add(d) }
+	sig := func(rule, key string, d time.Duration, e ...model.Entity) model.Signal {
+		return model.Signal{ID: model.NewID(at(d)), RuleID: rule, Severity: model.SevHigh, Key: key, Time: at(d), Entities: e}
+	}
+	upload := func(key string, d time.Duration, hash string) model.Signal {
+		return sig("upload-then-flagged", key, d+2*time.Minute,
+			model.Entity{Kind: model.EntityFile, Value: file, At: at(d), Hash: hash}, model.Entity{Kind: model.EntityDir, Value: dir, At: at(d), Hash: hash})
+	}
+	request := func(key string, d time.Duration, hash string) model.Signal {
+		return sig("file-request-flagged", key, d,
+			model.Entity{Kind: model.EntityFile, Value: file, Hash: hash}, model.Entity{Kind: model.EntityDir, Value: dir, Hash: hash})
+	}
+	shell := func(d time.Duration, ppid string) model.Signal {
+		return sig("exec-service-shell", "user:www-data|exe:/usr/bin/dash", d,
+			model.Entity{Kind: model.EntityPPID, Value: ppid}, model.Entity{Kind: model.EntityCwd, Value: dir})
+	}
+	crash := func(d time.Duration, pid string, started time.Duration) model.Signal {
+		return sig("service-crash-loop", "comm:php-fpm", d, model.Entity{Kind: model.EntityCrashed, Value: pid, At: at(started), Until: at(d)})
+	}
+	// Attacker A: upload at 0, shell under worker 1171 at 5m, which crashes
+	// at 7m; the master respawns 1171's pid later. A keeps probing.
+	runA := []model.Signal{upload(a, 0, hA), shell(5*time.Minute, "1171"), crash(7*time.Minute, "1171", -time.Hour), sig("path-probe", a, 55*time.Minute)}
+
+	tests := []struct {
+		name    string
+		before  []model.Signal
+		restore bool
+		add     model.Signal
+		wantKey string
+		wantVia string
+	}{
+		{"A alone: the shell joins A", runA[:1], false, shell(5*time.Minute, "1171"), a, "dir"},
+		{"A alone: the crash joins A", runA[:2], false, crash(7*time.Minute, "1171", -time.Hour), a, "pid"},
+		{"B's shell an hour later joins B", append(slices.Clone(runA), upload(b, time.Hour, hB)), false, shell(time.Hour+5*time.Minute, "2171"), b, "dir"},
+		{"B's crash joins B", append(slices.Clone(runA), upload(b, time.Hour, hB), shell(time.Hour+5*time.Minute, "2171")), false,
+			crash(time.Hour+7*time.Minute, "2171", 50*time.Minute), b, "pid"},
+		{"B's worker reuses A's pid: B, not A", append(slices.Clone(runA), upload(b, time.Hour, hB), shell(time.Hour+5*time.Minute, "1171")), false,
+			crash(time.Hour+7*time.Minute, "1171", 30*time.Minute), b, "pid"},
+		{"a reused pid outside A's exec: no link", append(slices.Clone(runA), sig("path-probe", a, time.Hour)), false,
+			crash(time.Hour+7*time.Minute, "1171", 30*time.Minute), "comm:php-fpm", ""},
+		{"A requesting the file again does not take it back", append(slices.Clone(runA), upload(b, time.Hour, hB), request(a, time.Hour+3*time.Minute, hB)), false,
+			shell(time.Hour+5*time.Minute, "2171"), b, "dir"},
+		{"A's older upload signal arriving late does not take it back", append(slices.Clone(runA), upload(b, time.Hour, hB), upload(a, 0, hA)), false,
+			shell(time.Hour+5*time.Minute, "2171"), b, "dir"},
+		{"a restart keeps the newest tie", append(slices.Clone(runA), upload(b, time.Hour, hB)), true, shell(time.Hour+5*time.Minute, "2171"), b, "dir"},
+		{"B's tie, B's incident closed: own incident, never A's", append(slices.Clone(runA), upload(b, time.Hour, hB), sig("path-probe", a, 2*time.Hour), sig("path-probe", a, 3*time.Hour+30*time.Minute)), false,
+			shell(3*time.Hour+31*time.Minute, "2171"), "user:www-data|exe:/usr/bin/dash", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := New(2 * time.Hour)
+			for _, s := range tt.before {
+				c.Add(s)
+			}
+			if tt.restore {
+				old := c
+				c = New(2 * time.Hour)
+				for _, inc := range old.open {
+					c.Restore(inc)
+				}
+			}
+			r := c.Add(tt.add)
+			if r.Incident.Key != tt.wantKey {
+				t.Fatalf("joined %q, want %q (link %+v)", r.Incident.Key, tt.wantKey, r.Link)
+			}
+			if tt.wantVia == "" {
+				if r.Link != nil {
+					t.Fatalf("linked %+v, want no link", r.Link)
+				}
+				return
+			}
+			if r.Link == nil || r.Link.Via != tt.wantVia || r.Link.Reason == "" {
+				t.Fatalf("link %+v, want via %s with a reason", r.Link, tt.wantVia)
+			}
+			if tt.wantVia == "dir" && tt.wantKey == b && !strings.Contains(r.Link.Reason, hB) {
+				t.Fatalf("reason %q does not name B's upload", r.Link.Reason)
+			}
+		})
 	}
 }

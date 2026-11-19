@@ -105,9 +105,11 @@ type file struct {
 	Rules []string  `json:"rules"`
 	At    time.Time `json:"at"`
 	Event string    `json:"event"`
-	lower string    // the path in lower case, as request paths are
-	top   string    // "/<name>", when the file sits directly in a webroot
-	inDir string    // "/<folder>/<name>"
+	// SHA256 is the content hash of the last scan that flagged the file.
+	SHA256 string `json:"sha256,omitempty"`
+	lower  string // the path in lower case, as request paths are
+	top    string // "/<name>", when the file sits directly in a webroot
+	inDir  string // "/<folder>/<name>"
 }
 
 // post is one request to an upload endpoint.
@@ -249,7 +251,7 @@ func (d *Detector) flagged(e *model.Event) []model.Signal {
 		f = &file{Path: p}
 		d.add(f)
 	}
-	f.At, f.Event = e.Time, e.ID
+	f.At, f.Event, f.SHA256 = e.Time, e.ID, e.Fields[model.FieldSHA256]
 	if rule != "" && !slices.Contains(f.Rules, rule) && len(f.Rules) < 10 {
 		f.Rules = append(f.Rules, rule)
 	}
@@ -261,6 +263,7 @@ func (d *Detector) flagged(e *model.Event) []model.Signal {
 		// Each source that POSTed to an upload endpoint in the window before
 		// the file was written.
 		bySrc := map[string][]string{}
+		last := map[string]time.Time{} // each source's last upload POST: the tie's time
 		var order []string
 		for _, ps := range d.posts {
 			// The access log is written when the request ends, after the
@@ -271,13 +274,16 @@ func (d *Detector) flagged(e *model.Event) []model.Signal {
 			if bySrc[ps.SrcIP] == nil {
 				order = append(order, ps.SrcIP)
 			}
+			if ps.At.After(last[ps.SrcIP]) {
+				last[ps.SrcIP] = ps.At
+			}
 			if len(bySrc[ps.SrcIP]) < maxIDs {
 				bySrc[ps.SrcIP] = append(bySrc[ps.SrcIP], ps.Event)
 			}
 		}
 		for _, src := range order {
 			ids := append(slices.Clone(bySrc[src]), e.ID)
-			sigs = append(sigs, d.signal(RuleUploadFlagged, src, f, e.Time, ids,
+			sigs = append(sigs, d.signal(RuleUploadFlagged, src, f, last[src], e.Time, ids,
 				fmt.Sprintf("%s POSTed to an upload endpoint, then %s (written %s) matched YARA rule %s", src, p, mtime.UTC().Format(time.RFC3339), rule)))
 		}
 	}
@@ -320,7 +326,7 @@ func (d *Detector) request(e *model.Event) []model.Signal {
 			clear(d.fired)
 		}
 		d.fired[key] = e.Time
-		sigs = append(sigs, d.signal(RuleRequestFlagged, src, f, e.Time, []string{e.ID, f.Event},
+		sigs = append(sigs, d.signal(RuleRequestFlagged, src, f, time.Time{}, e.Time, []string{e.ID, f.Event},
 			fmt.Sprintf("%s requested %s, which YARA rule %s flagged", src, f.Path, strings.Join(f.Rules, ", "))))
 	}
 	d.maybeSave(now)
@@ -336,11 +342,14 @@ func statusOK(s string) bool {
 // signal is keyed on the requester. It holds the flagged file (the
 // scanner's path) and, unless it sits directly in a webroot where other
 // scripts run, its folder as entities, so a shell started there joins the
-// requester's incident (internal/correlate).
-func (d *Detector) signal(rule, src string, f *file, at time.Time, ids []string, summary string) model.Signal {
-	ents := []model.Entity{{Kind: model.EntityFile, Value: f.Path}}
+// requester's incident (internal/correlate). tie is the requester's upload
+// POST that wrote the file (zero for a request): the newest upload tie
+// holds the file and its folder, so a second attacker uploading to the same
+// path takes the link from the first.
+func (d *Detector) signal(rule, src string, f *file, tie, at time.Time, ids []string, summary string) model.Signal {
+	ents := []model.Entity{{Kind: model.EntityFile, Value: f.Path, At: tie, Hash: f.SHA256}}
 	if dir := path.Dir(f.Path); f.top == "" && dir != "/" {
-		ents = append(ents, model.Entity{Kind: model.EntityDir, Value: dir})
+		ents = append(ents, model.Entity{Kind: model.EntityDir, Value: dir, At: tie, Hash: f.SHA256})
 	}
 	labels := &model.Labels{Confidence: 3, Spoofable: 0, Attack: []string{"T1505.003"}, AttackVersion: "v19"}
 	return model.Signal{ID: model.NewID(at), Time: at, RuleID: rule, Severity: model.SevCritical, Key: "src_ip:" + src,
