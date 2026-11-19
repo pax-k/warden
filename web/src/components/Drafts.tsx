@@ -22,8 +22,50 @@ const verdictTone: Record<string, string> = {
   dryrun: "text-sev-low",
 };
 
+/** A YARA draft's clean scan: the files under scan.roots it matched. */
+function FileScan({ result }: { result: SimResult }) {
+  if (result.pending) {
+    return (
+      <p className="text-[12px] text-faint" data-testid="simulation">
+        Clean scan pending: warden-scan.service runs this YARA rule over scan.roots on its next run and
+        reports how many files it matches. warden itself never reads the files.
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-2 text-[12px]" data-testid="simulation">
+      <div className="grid grid-cols-4 gap-2">
+        <SimStat
+          label="Files matched"
+          value={result.fires}
+          sub={`of ${result.events_scanned.toLocaleString()} scanned`}
+        />
+      </div>
+      <p className="text-faint">
+        Scanned on {shortDate(result.until)}. A match on a clean site is a false positive.
+      </p>
+      {result.top_keys.length > 0 && (
+        <ul className="font-mono text-[11px] text-muted-foreground">
+          {result.top_keys.map((k) => (
+            <li key={k.key}>{k.key}</li>
+          ))}
+        </ul>
+      )}
+      {result.fires > 0 && (
+        <Warn>
+          It matches {result.fires} files on this host now. Check them before approving: on a clean site,
+          every one is a false positive.
+        </Warn>
+      )}
+    </div>
+  );
+}
+
 /** What replaying stored events through a draft rule showed. */
 export function Simulation({ result }: { result: SimResult }) {
+  if (result.scope === "files") {
+    return <FileScan result={result} />;
+  }
   const span = formatDuration((Date.parse(result.until) - Date.parse(result.since)) * 1e6);
   const broad = result.distinct_keys > 20;
   return (

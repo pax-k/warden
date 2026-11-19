@@ -54,6 +54,11 @@ type Result struct {
 	Outcomes     []Outcome `json:"outcomes"`    // first few, in time order
 	PolicyMode   string    `json:"policy_mode"` // the daemon's actual mode
 	ProposesKind string    `json:"proposes,omitempty"`
+	// Scope "files" is a YARA draft's clean scan (I8c): Events are the
+	// files read under scan.roots, Fires and TopKeys the files it matched.
+	// Pending: warden-scan.service has not run it yet.
+	Scope   string `json:"scope,omitempty" tstype:"'files'"`
+	Pending bool   `json:"pending,omitempty"`
 }
 
 // Detectors replays stored events in [since, until) through fresh,

@@ -49,4 +49,11 @@ export interface Result {
   outcomes: Outcome[]; // first few, in time order
   policy_mode: string; // the daemon's actual mode
   proposes?: string;
+  /**
+   * Scope "files" is a YARA draft's clean scan (I8c): Events are the
+   * files read under scan.roots, Fires and TopKeys the files it matched.
+   * Pending: warden-scan.service has not run it yet.
+   */
+  scope?: 'files';
+  pending?: boolean;
 }

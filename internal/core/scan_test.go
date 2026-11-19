@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -14,6 +15,8 @@ import (
 	"github.com/pax-k/warden/internal/metrics"
 	"github.com/pax-k/warden/internal/packs/section"
 	"github.com/pax-k/warden/internal/scan"
+	"github.com/pax-k/warden/internal/simulate"
+	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
 )
@@ -234,5 +237,48 @@ func TestQueueFindingsBeforeAFullRun(t *testing.T) {
 	res, err := e.RunAudit(ctx)
 	if err != nil || len(res.Findings) != 1 || res.Findings[0].CheckID != "yara:shells-php-eval:"+p {
 		t.Fatalf("audit: %+v %v", res, err)
+	}
+}
+
+// I8c: the scan job gets the pending YARA drafts and its full run's clean
+// scan lands on each draft as its simulation.
+func TestDraftCleanScanStored(t *testing.T) {
+	ctx := context.Background()
+	e, st, _ := newTestEngine(t, cfgYAML+"scan: {roots: [/var/www]}\n")
+	yamlText := "yara:\n  author: chat\n  license: MIT\n  source: |\n    rule wp_decode { strings: $a = \"base64_decode\" condition: $a }\n"
+	if err := st.SaveDraft(ctx, store.RuleDraft{ID: "01DRAFT", RuleID: "wp-decode", YAML: yamlText, By: "chat:test", Status: store.DraftPending, Created: e.clock.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	ds, err := e.PendingScanDrafts(ctx)
+	if err != nil || len(ds) != 1 || ds[0].ID != "01DRAFT" || !strings.Contains(ds[0].Source, "base64_decode") || ds[0].License != "MIT" {
+		t.Fatalf("pending: %+v %v", ds, err)
+	}
+	// A pending log-rule draft: a job's numbers must not replace its replay.
+	if err := st.SaveDraft(ctx, store.RuleDraft{ID: "01LOGDRAFT", RuleID: "log-rule", YAML: "id: log-rule\n", By: "chat:test", Status: store.DraftPending,
+		Result: json.RawMessage(`{"fires":300}`), Created: e.clock.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	rep := scan.Report{Files: 50, Scanned: 40, Cached: 10, Drafts: map[string]*scan.DraftResult{
+		"01DRAFT":    {Matched: 2, Paths: []string{"/var/www/a.php", "/etc/outside.php"}},
+		"01LOGDRAFT": {Matched: 0},
+	}}
+	if _, err := e.SubmitScan(ctx, rep); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := st.GetDraft(ctx, "01LOGDRAFT"); string(d.Result) != `{"fires":300}` {
+		t.Fatalf("a log draft's replay was replaced: %s", d.Result)
+	}
+	d, _ := st.GetDraft(ctx, "01DRAFT")
+	var res simulate.Result
+	if json.Unmarshal(d.Result, &res) != nil || res.Scope != "files" || res.Pending || res.Fires != 2 || res.Events != 50 || len(res.TopKeys) != 1 || res.TopKeys[0].Key != "/var/www/a.php" {
+		t.Fatalf("draft result: %s", d.Result)
+	}
+	// A queue run's draft numbers are not a clean scan of the roots.
+	rep.Paths, rep.Drafts = []string{"/var/www/a.php"}, map[string]*scan.DraftResult{"01DRAFT": {Matched: 9}}
+	if _, err := e.SubmitScan(ctx, rep); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ = st.GetDraft(ctx, "01DRAFT"); !strings.Contains(string(d.Result), `"fires":2`) {
+		t.Fatalf("a queue run overwrote the clean scan: %s", d.Result)
 	}
 }
