@@ -186,8 +186,11 @@ func TestScorerDefaults(t *testing.T) {
 	if s.Enabled || s.MinSeverity != model.SevLow || s.DailyBudget != 5000 || s.Timeout.String() != "5s" || s.Shadow == nil || !*s.Shadow {
 		t.Fatalf("scorer defaults: %+v", s)
 	}
-	if _, err := Parse([]byte(base + "scorer: {shadow: false}\n")); err == nil || !strings.Contains(err.Error(), "scorer.shadow") {
-		t.Fatalf("shadow: false accepted: %v", err)
+	if _, err := Parse([]byte(base + "scorer: {shadow: false}\n")); err == nil || !strings.Contains(err.Error(), "scorer.thresholds") {
+		t.Fatalf("shadow: false without thresholds accepted: %v", err)
+	}
+	if _, err := Parse([]byte(base + "scorer: {shadow: false, thresholds: /var/lib/warden/eval-thresholds.yaml}\n")); err != nil {
+		t.Fatalf("the cascade with a thresholds file: %v", err)
 	}
 	if _, err := Parse([]byte(base + "scorer: {enabled: true, module: scorer.nope}\n")); err == nil || !strings.Contains(err.Error(), "scorer") {
 		t.Fatalf("unknown scorer module: %v", err)
