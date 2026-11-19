@@ -48,7 +48,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("actuator.nftables", func() module.Module { return &Actuator{} }) }
+func init() {
+	module.Register("actuator.nftables", func() module.Module { return &Actuator{} })
+	module.DeclareSends("actuator.nftables", module.SendsNothing, "")
+}
 
 type config struct {
 	Table string `yaml:"table"`

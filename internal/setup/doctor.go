@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/pax-k/warden/internal/intel"
 	"github.com/pax-k/warden/internal/policy"
 	"github.com/pax-k/warden/modules/enricher/iplist"
+	"github.com/pax-k/warden/pkg/module"
 )
 
 // Result statuses. Only Fail makes doctor exit non-zero.
@@ -72,8 +74,70 @@ func Doctor(ctx context.Context, s System, configPath string, health HealthFunc)
 	rs = append(rs, checkFirewalls(s)...)
 	rs = append(rs, checkClock(s)...)
 	rs = append(rs, checkFeedURLs(cfg)...)
+	rs = append(rs, checkSenders(s, cfg, configPath)...)
 	rs = append(rs, checkDataFiles(s, cfg)...)
 	return rs
+}
+
+// checkSenders lists every enabled module that sends data off the host,
+// with its sends label and destination (ADR 0011).
+func checkSenders(s System, cfg *config.Config, configPath string) []Result {
+	var specs []config.ModuleSpec
+	for _, l := range [][]config.ModuleSpec{cfg.Sources, cfg.Parsers, cfg.Enrichers, cfg.Detectors, cfg.Auditors, cfg.Notifiers, cfg.Exporters, cfg.Enforcer.Actuators} {
+		specs = append(specs, l...)
+	}
+	if cfg.Analyst.Enabled {
+		specs = append(specs, cfg.Analyst.ModuleSpec)
+	}
+	if cfg.Chat.Enabled {
+		specs = append(specs, cfg.Chat.ModuleSpec)
+	}
+	var rs []Result
+	for _, sp := range specs {
+		o, ok := module.SendsOf(sp.Module)
+		if !ok {
+			rs = append(rs, Result{Warn, "sends " + sp.DisplayName(), sp.Module + " declares no sends label: what it sends off the host is unknown"})
+			continue
+		}
+		if o.Sends == module.SendsNothing {
+			continue
+		}
+		detail := fmt.Sprintf("%s data to %s", o.Sends, o.To)
+		if sp.Module == "analyst.anthropic" && !envHasKey(s, configPath, analystKeyEnv(sp)) {
+			detail += "; idle: no " + analystKeyEnv(sp) + " in the environment or warden.env, so nothing is sent"
+		}
+		rs = append(rs, Result{Info, "sends " + sp.DisplayName(), detail})
+	}
+	return rs
+}
+
+func analystKeyEnv(sp config.ModuleSpec) string {
+	var c struct {
+		APIKeyEnv string `yaml:"api_key_env"`
+	}
+	_ = sp.Cfg().Decode(&c)
+	if c.APIKeyEnv == "" {
+		return "ANTHROPIC_API_KEY"
+	}
+	return c.APIKeyEnv
+}
+
+// envHasKey reports whether key is set for the daemon: in warden.env next
+// to the config (read by warden.service), or in this environment.
+func envHasKey(s System, configPath, key string) bool {
+	if s.env(key) != "" {
+		return true
+	}
+	b, err := s.readFile(filepath.Join(filepath.Dir(configPath), "warden.env"))
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok && strings.TrimSpace(k) == key && strings.Trim(strings.TrimSpace(v), `"'`) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // checkFeedURLs warns about lists fetched over plain http: anyone on the

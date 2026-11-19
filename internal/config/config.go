@@ -174,6 +174,9 @@ type Rules struct {
 
 // Config is the whole file.
 type Config struct {
+	// Profiles are merged under this file, after the base profile (see
+	// merge.go). Only warden.yaml may name them.
+	Profiles    []string      `yaml:"profiles"`
 	Host        string        `yaml:"host"`
 	DataDir     string        `yaml:"data_dir"`
 	CtlSocket   string        `yaml:"ctl_socket"`
@@ -217,27 +220,57 @@ type Integrations struct {
 	TLSKey  string `yaml:"tls_key"`
 }
 
-// Load reads, defaults and validates a config file.
+// Load reads, defaults and validates a config file, with the profiles it
+// names and the fragments in conf.d next to it (see merge.go).
 func Load(path string) (*Config, error) {
-	b, err := os.ReadFile(path)
+	layers, err := Layers(path)
 	if err != nil {
 		return nil, err
 	}
-	return Parse(b)
+	return ParseLayers(layers)
+}
+
+// ParseLayers merges layers in order, then decodes, defaults and validates
+// the result. One layer is parsed as it is.
+func ParseLayers(layers []Layer) (*Config, error) {
+	if len(layers) == 1 {
+		return Parse(layers[0].Data)
+	}
+	m, err := Merge(layers)
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	return parseNode(m.Root)
 }
 
 // Parse decodes, defaults and validates config bytes.
 func Parse(b []byte) (*Config, error) {
-	// Fields whose zero value is a meaningful setting (severity "info" is 0)
-	// get their defaults before decoding, so an explicit value always wins.
-	c := &Config{
+	c := newConfig()
+	if err := yaml.Unmarshal(b, c); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	return c.finish()
+}
+
+func parseNode(n *yaml.Node) (*Config, error) {
+	c := newConfig()
+	if err := n.Decode(c); err != nil {
+		return nil, fmt.Errorf("config (merged): %w", err)
+	}
+	return c.finish()
+}
+
+// newConfig presets the fields whose zero value is a meaningful setting
+// (severity "info" is 0) before decoding, so an explicit value always wins.
+func newConfig() *Config {
+	return &Config{
 		Analyst:   Analyst{MinSeverity: model.SevHigh},
 		Reporting: Reporting{AlertMinSeverity: model.SevHigh},
 		Store:     Store{DropAlert: 100},
 	}
-	if err := yaml.Unmarshal(b, c); err != nil {
-		return nil, fmt.Errorf("config: %w", err)
-	}
+}
+
+func (c *Config) finish() (*Config, error) {
 	c.applyDefaults()
 	if err := c.Validate(); err != nil {
 		return nil, err

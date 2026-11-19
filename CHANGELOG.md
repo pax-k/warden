@@ -20,6 +20,19 @@ any address banned without compromising anything.
 - `notifier.sighting` stix-file rotates with `max_bytes` and `keep` (off by
   default).
 - `enricher.cdncheck` stores its refreshed copy gzip (`cdncheck.json.gz`).
+- **`warden init` profiles.** init recognises sshd, nginx, Apache, Caddy
+  and Traefik from their logs, systemd units, packages and listening ports,
+  and names a profile for each in the config (`profiles: [ssh, nginx]`), with
+  the reason as a comment. A service that runs without a readable log gets a
+  note saying what to change.
+- **Layered config.** The daemon and the enforcer merge the `base` profile,
+  the profiles `warden.yaml` names, `/etc/warden/conf.d/*.yaml`, then
+  `warden.yaml`: maps merge, later values win, lists append, `!replace`
+  replaces. `warden config explain` prints the result with the file each
+  value came from. A config without `profiles:` or `conf.d` loads as before.
+- **What leaves the host.** Every module declares what it sends off the host
+  (`nothing`, `own`, `attacker` or `host`). `warden doctor` lists the enabled
+  senders, `warden modules --sends` prints the table, and install.md has it.
 - A `store` health item shows the database size and the free space in
   `data_dir`: warn under 1 GiB, fail under 100 MiB. Metrics
   `warden_store_bytes` and `warden_data_dir_free_bytes`.
@@ -70,6 +83,16 @@ any address banned without compromising anything.
   `incidents: warn`.
 
 ### Upgrading
+- `warden init` no longer writes without `--write` (or the old `--force`).
+  Scripts that ran plain `warden init` now get the proposal on stdout.
+- `warden init` writes the Anthropic analyst **on** (ADR 0011). It sends
+  nothing until `ANTHROPIC_API_KEY` is set in `/etc/warden/warden.env`, and
+  health shows `analyst: off (no API key ...)` as information.
+  `--analyst=off` or `WARDEN_ANALYST=off` writes it off. Existing configs
+  are not touched.
+- A new config from `warden init` names profiles from
+  `/usr/share/warden/catalogue/profiles/`, so a manual install must copy
+  that directory too (docs/install.md).
 - The store migrates itself on first start (migrations 0007 to 0011: draft
   modes, outbox refs, the decision log, indexes). Drafts approved before the
   upgrade keep enforcing.

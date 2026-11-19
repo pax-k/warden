@@ -19,7 +19,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("notifier.webhook", func() module.Module { return &Notifier{} }) }
+func init() {
+	module.Register("notifier.webhook", func() module.Module { return &Notifier{} })
+	module.DeclareSends("notifier.webhook", module.SendsHost, "the webhook URL (alerts and digests)")
+}
 
 type config struct {
 	URL         string            `yaml:"url"`

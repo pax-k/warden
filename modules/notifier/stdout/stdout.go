@@ -13,7 +13,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("notifier.stdout", func() module.Module { return &Notifier{} }) }
+func init() {
+	module.Register("notifier.stdout", func() module.Module { return &Notifier{} })
+	module.DeclareSends("notifier.stdout", module.SendsNothing, "")
+}
 
 type config struct {
 	Format      string         `yaml:"format"` // text | json

@@ -13,7 +13,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("parser.sshd", func() module.Module { return &Parser{} }) }
+func init() {
+	module.Register("parser.sshd", func() module.Module { return &Parser{} })
+	module.DeclareSends("parser.sshd", module.SendsNothing, "")
+}
 
 // Parser handles records tagged "sshd" or journald records from sshd/sshd-session.
 type Parser struct {

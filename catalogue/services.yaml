@@ -1,0 +1,60 @@
+# Services `warden init` recognises, and the profile each one picks.
+# Installed to /usr/share/warden/catalogue/services.yaml and replaced on
+# upgrade. H1 (v0.6) extends this list into a service catalogue.
+#
+# init picks a service's profile when one of its logs is readable by the
+# warden user (sshd also when the journal has it). Units, packages and
+# listening ports only add to the reason init gives; when they show the
+# service but no log is readable, init prints the hint instead.
+#
+#   profile   catalogue/profiles/<profile>.yaml
+#   tag       the source tag the profile's parser reads
+#   logs      log files, tried in order; init writes a source for the first
+#             readable one
+#   json      the profile reads JSON lines; init checks the first line
+services:
+  - name: sshd
+    profile: ssh
+    tag: sshd
+    logs: [/var/log/auth.log, /var/log/secure]
+    units: [ssh.service, sshd.service]
+    packages: [openssh-server]
+    ports: [22]
+
+  - name: nginx
+    profile: nginx
+    tag: nginx
+    logs: [/var/log/nginx/access.log]
+    units: [nginx.service]
+    packages: [nginx, nginx-core, nginx-full, nginx-light, nginx-extras]
+    ports: [80, 443]
+    hint: "grant the warden user read access to /var/log/nginx/access.log (group adm)"
+
+  - name: apache
+    profile: nginx            # the combined log format, read by parser.nginx
+    tag: nginx
+    logs: [/var/log/apache2/access.log, /var/log/httpd/access_log]
+    units: [apache2.service, httpd.service]
+    packages: [apache2, httpd]
+    ports: [80, 443]
+    hint: "grant the warden user read access to the Apache access log (group adm)"
+
+  - name: caddy
+    profile: caddy
+    tag: caddy
+    json: true
+    logs: [/var/log/caddy/access.log]
+    units: [caddy.service]
+    packages: [caddy]
+    ports: [80, 443]
+    hint: "Caddy writes access logs only when asked: add `log { output file /var/log/caddy/access.log; format json }` to the site, and let the warden user read it"
+
+  - name: traefik
+    profile: traefik
+    tag: traefik
+    json: true
+    logs: [/var/log/traefik/access.log]
+    units: [traefik.service]
+    packages: [traefik]
+    ports: [80, 443]
+    hint: "set accessLog.filePath to /var/log/traefik/access.log and accessLog.format to json in Traefik's static config"

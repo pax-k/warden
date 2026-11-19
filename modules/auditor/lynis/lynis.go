@@ -17,7 +17,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("auditor.lynis", func() module.Module { return &Auditor{} }) }
+func init() {
+	module.Register("auditor.lynis", func() module.Module { return &Auditor{} })
+	module.DeclareSends("auditor.lynis", module.SendsNothing, "")
+}
 
 type config struct {
 	Report string        `yaml:"report"`

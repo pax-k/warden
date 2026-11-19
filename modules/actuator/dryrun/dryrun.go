@@ -13,7 +13,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("actuator.dryrun", func() module.Module { return New() }) }
+func init() {
+	module.Register("actuator.dryrun", func() module.Module { return New() })
+	module.DeclareSends("actuator.dryrun", module.SendsNothing, "")
+}
 
 type Actuator struct {
 	mu     sync.Mutex

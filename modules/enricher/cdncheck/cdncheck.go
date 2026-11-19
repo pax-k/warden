@@ -47,7 +47,10 @@ import (
 
 //go:generate go run gen.go
 
-func init() { module.Register("enricher.cdncheck", func() module.Module { return &Enricher{} }) }
+func init() {
+	module.Register("enricher.cdncheck", func() module.Module { return &Enricher{} })
+	module.DeclareSends("enricher.cdncheck", module.SendsOwn, "raw.githubusercontent.com (the cdncheck ranges, from warden intel update)")
+}
 
 // Pinned upstream. Bump Ref, run `go generate`, and review the diff.
 const (

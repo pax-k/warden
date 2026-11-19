@@ -18,7 +18,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("exporter.otlp", func() module.Module { return &Exporter{} }) }
+func init() {
+	module.Register("exporter.otlp", func() module.Module { return &Exporter{} })
+	module.DeclareSends("exporter.otlp", module.SendsHost, "the configured OTLP collector (OCSF incidents, actions and findings)")
+}
 
 type config struct {
 	Endpoint string            `yaml:"endpoint"` // default http://127.0.0.1:4318/v1/logs

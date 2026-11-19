@@ -16,7 +16,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("chat.anthropic", func() module.Module { return &Chat{} }) }
+func init() {
+	module.Register("chat.anthropic", func() module.Module { return &Chat{} })
+	module.DeclareSends("chat.anthropic", module.SendsHost, "the Anthropic API (what the operator asks, and the warden state the agent reads)")
+}
 
 type config struct {
 	Model     string `yaml:"model"`

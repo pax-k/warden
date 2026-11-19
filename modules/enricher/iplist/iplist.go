@@ -32,7 +32,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("enricher.iplist", func() module.Module { return &Enricher{} }) }
+func init() {
+	module.Register("enricher.iplist", func() module.Module { return &Enricher{} })
+	module.DeclareSends("enricher.iplist", module.SendsOwn, "the list publishers (from warden intel update)")
+}
 
 // DefaultDir is where `warden intel update` writes by default.
 const DefaultDir = "/var/lib/warden/intel"
