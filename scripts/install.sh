@@ -79,7 +79,7 @@ uninstall() {
       rm -f /usr/local/bin/warden /etc/systemd/system/warden.service /etc/systemd/system/warden-enforcer.service \
         /etc/systemd/system/warden-geoip.service /etc/systemd/system/warden-geoip.timer \
         /etc/systemd/system/warden-intel.service /etc/systemd/system/warden-intel.timer \
-        /etc/systemd/system/warden-firstboot.service
+        /etc/systemd/system/warden-firstboot.service /etc/systemd/system/warden-hub.service
       rm -rf /usr/local/share/warden /usr/local/share/doc/warden
       [ -d /run/systemd/system ] && systemctl daemon-reload || true
       ;;

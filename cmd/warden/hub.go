@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -10,6 +11,14 @@ import (
 
 	"github.com/pax-k/warden/internal/hub"
 )
+
+// openHubStore opens hub.db, making the data dir on a first key add.
+func openHubStore(cfg *hub.Config) (*hub.Store, error) {
+	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
+		return nil, err
+	}
+	return hub.OpenStore(cfg.DBPath())
+}
 
 func hubCmd() *cobra.Command {
 	var path string
@@ -46,7 +55,7 @@ sends nothing off its host.`,
 			if err != nil {
 				return err
 			}
-			st, err := hub.OpenStore(cfg.DBPath())
+			st, err := openHubStore(cfg)
 			if err != nil {
 				return err
 			}
@@ -71,7 +80,7 @@ sends nothing off its host.`,
 			if err != nil {
 				return err
 			}
-			st, err := hub.OpenStore(cfg.DBPath())
+			st, err := openHubStore(cfg)
 			if err != nil {
 				return err
 			}
@@ -103,7 +112,7 @@ sends nothing off its host.`,
 			if err != nil {
 				return err
 			}
-			st, err := hub.OpenStore(cfg.DBPath())
+			st, err := openHubStore(cfg)
 			if err != nil {
 				return err
 			}

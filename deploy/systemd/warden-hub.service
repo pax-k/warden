@@ -1,0 +1,39 @@
+[Unit]
+Description=warden-hub: one view of a customer's hosts
+Documentation=https://github.com/pax-k/warden/blob/main/docs/install.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=warden-hub
+Group=warden-hub
+# WARDEN_HUB_TOKEN (the fleet API's operator token)
+EnvironmentFile=-/etc/warden/hub.env
+ExecStart=/usr/local/bin/warden hub serve --hub-config /etc/warden/hub.yaml
+Restart=on-failure
+RestartSec=5
+StateDirectory=warden-hub
+StateDirectoryMode=0750
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/warden-hub
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
