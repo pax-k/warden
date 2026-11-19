@@ -1172,6 +1172,45 @@ with the `bans:read` scope may read it too) and `GET /metrics`. An address
 that fails authentication 30 times in a minute is refused for the rest of
 it. Record ids are kept for a week for deduplication.
 
+### Shared bans
+
+A ban an operator approves on one host can be offered on the customer's
+other hosts. The host's key needs the `bans:read` scope, which
+`warden hub key add` gives by default with `ingest`
+(`--scopes ingest` leaves it out). On the host, add:
+
+```yaml
+hub:
+  url: https://hub.example.net:9480   # empty (the default) turns this off
+  # token_env: WARDEN_HUB_KEY          # this host's key, in warden.env
+  # pull_every: 1m                     # at least 10s
+  # ca_file: /etc/warden/hub-ca.pem
+```
+
+Every minute the host asks the hub (`GET /hub/v1/bans/stream`) what is new.
+What it gets and does:
+
+- Only bans an operator approved are shared: a ban a rule applied on its
+  own is not, so one brute force doesn't become a question on every host.
+  A ban that itself came from the hub is never shared again, and a host
+  never gets its own back.
+- Each one becomes a `block_ip` proposal `by: hub:<origin>`, with the reason
+  "approved on <origin> by <who>" and the time left at the origin, capped
+  by this host's `max_ttl`. Policy always asks for it, whatever your rules
+  say. never_touch refuses it, as do an invalid address, a ban already run
+  out, a target this host already has pending or banned, and an offer you
+  already rejected here while it lasts.
+- A pending hub proposal does not hold the address: if it attacks this host
+  too, this host's own rules decide at once.
+- An unban or expiry at the origin withdraws the proposal while it is still
+  pending, as does a ban this host makes itself on the same address. One
+  you approved stays until its own TTL; unban it here. The TTL is not
+  escalated for repeat offenders: it is the time left at the origin.
+- At most 100 hub proposals wait at once; the rest are dropped and counted.
+- The pull sends this host's key and nothing else. `warden doctor` prints a
+  `sends hub` line with the URL, and `warden ctl health` shows `hub`: `ok`,
+  or `warn` after 10 minutes of failed pulls.
+
 ## Sending warden's conclusions to a SIEM
 
 Exporters ship **incidents, actions and audit findings** (not raw log lines)

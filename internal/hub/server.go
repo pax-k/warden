@@ -100,7 +100,7 @@ type Server struct {
 
 	mu      sync.Mutex
 	buckets map[string]*bucket // per host
-	counts  map[string]uint64  // warden_hub_ingest_total{result}
+	counts  map[string]uint64  // warden_hub_ingest_total{result}, and stream_* for warden_hub_stream_total
 }
 
 type bucket struct {
@@ -123,6 +123,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /hub/v1/hosts", s.operator(s.hosts))
 	mux.HandleFunc("GET /hub/v1/incidents", s.operator(s.incidents))
 	mux.HandleFunc("GET /hub/v1/bans", s.bans)
+	mux.HandleFunc("GET /hub/v1/bans/stream", s.stream)
 	mux.HandleFunc("GET /metrics", s.operator(s.metrics))
 	return mux
 }
@@ -295,6 +296,43 @@ func (s *Server) bans(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"bans": bs})
 }
 
+// stream is a host's pull of the bans other hosts' operators approved (W2),
+// with a bans:read key. The key decides the host, as for ingest.
+func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
+	failures := "fail:" + clientAddr(r)
+	if !s.take(failures, FailuresPerMinute, false) {
+		s.count("stream_rate_limited")
+		w.Header().Set("Retry-After", "60")
+		fail(w, http.StatusTooManyRequests, "too many failed authentications from this address")
+		return
+	}
+	host, err := s.st.Authenticate(r.Context(), bearer(r), ScopeBansRead)
+	if err != nil {
+		s.take(failures, FailuresPerMinute, true)
+		s.count("stream_unauthorized")
+		fail(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	if !s.allow(host) {
+		s.count("stream_rate_limited")
+		w.Header().Set("Retry-After", "1")
+		fail(w, http.StatusTooManyRequests, fmt.Sprintf("over %d requests a minute", RatePerMinute))
+		return
+	}
+	ans, err := s.st.Stream(r.Context(), host, r.URL.Query().Get("startup") == "true", s.clock.Now())
+	if err != nil {
+		s.count("stream_error")
+		s.log.Error("hub: bans stream", "host", host, "err", err)
+		fail(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	s.mu.Lock()
+	s.counts["stream_new"] += uint64(len(ans.New))
+	s.counts["stream_deleted"] += uint64(len(ans.Deleted))
+	s.mu.Unlock()
+	writeJSON(w, http.StatusOK, ans)
+}
+
 // metrics is the Prometheus text, with the operator token (a local proxy
 // would make every caller look like loopback).
 func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
@@ -307,7 +345,15 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 	fmt.Fprintln(w, "# TYPE warden_hub_ingest_total counter")
 	for _, k := range keys {
-		fmt.Fprintf(w, "warden_hub_ingest_total{result=%q} %d\n", k, s.counts[k])
+		if !strings.HasPrefix(k, "stream_") {
+			fmt.Fprintf(w, "warden_hub_ingest_total{result=%q} %d\n", k, s.counts[k])
+		}
+	}
+	fmt.Fprintln(w, "# TYPE warden_hub_stream_total counter")
+	for _, k := range keys {
+		if r, ok := strings.CutPrefix(k, "stream_"); ok {
+			fmt.Fprintf(w, "warden_hub_stream_total{result=%q} %d\n", r, s.counts[k])
+		}
 	}
 	s.mu.Unlock()
 }

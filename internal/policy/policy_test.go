@@ -88,11 +88,24 @@ func TestChatProposalsNeverAuto(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := model.Proposal{Kind: model.ActBlockIP, Target: "198.51.100.7", TTL: time.Hour}
-	for by, want := range map[string]model.Verdict{"rule:x": model.VerdictAuto, "chat:anthropic": model.VerdictAsk, "analyst:anthropic": model.VerdictAsk, "agent:investigate": model.VerdictAsk} {
+	for by, want := range map[string]model.Verdict{"rule:x": model.VerdictAuto, "chat:anthropic": model.VerdictAsk, "analyst:anthropic": model.VerdictAsk, "agent:investigate": model.VerdictAsk, "hub:web1": model.VerdictAsk} {
 		p.By = by
 		if d := c.Decide(p, State{}); d.Verdict != want {
 			t.Errorf("by=%s: verdict %s, want %s (%s)", by, d.Verdict, want, d.Reason)
 		}
+	}
+	// A hub ban keeps its time left: no escalation, only the max_ttl cap.
+	p.By, p.TTL = "hub:web1", 10*time.Minute
+	if d := c.Decide(p, State{Offenses: 2}); d.TTL != 10*time.Minute {
+		t.Errorf("hub ttl %s, want 10m", d.TTL)
+	}
+	p.TTL = time.Hour
+	// A rule that names hub: proposals still asks (W2, ADR 0013).
+	h := Config{Mode: ModeEnforce, Rules: []Rule{{Match: Match{By: "hub:web1"}, Decide: model.VerdictAuto}}}
+	h.ApplyDefaults()
+	p.By = "hub:web1"
+	if d := h.Decide(p, State{}); d.Verdict != model.VerdictAsk {
+		t.Errorf("hub rule: verdict %s (%s)", d.Verdict, d.Reason)
 	}
 }
 
