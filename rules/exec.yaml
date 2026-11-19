@@ -3,7 +3,9 @@
 # execve records; the documented audit rule (deploy/audit/warden-exec.rules)
 # records execs by service users with the key warden-exec, so these rules
 # look only at that key. There is no source address, so they alert and never
-# propose a ban. Each program a user starts is its own incident.
+# propose a ban. Each program a user starts is its own incident, unless it
+# ran in the folder of a file detector.filetraffic tied to a requester: then
+# it joins that requester's incident (internal/correlate).
 rules:
   - id: exec-service-shell
     description: A service user started a shell

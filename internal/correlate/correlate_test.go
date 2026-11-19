@@ -81,3 +81,110 @@ func TestRestore(t *testing.T) {
 		})
 	}
 }
+
+func TestLinks(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	ent := func(kv ...string) []model.Entity {
+		var out []model.Entity
+		for i := 0; i+1 < len(kv); i += 2 {
+			out = append(out, model.Entity{Kind: kv[i], Value: kv[i+1]})
+		}
+		return out
+	}
+	sig := func(id, rule, key string, at time.Duration, e []model.Entity) model.Signal {
+		return model.Signal{ID: id, RuleID: rule, Severity: model.SevHigh, Key: key, Time: t0.Add(at), Entities: e}
+	}
+	const shellFile = "/var/www/html/uploads/x.php"
+	upload := sig("up", "upload-then-flagged", "src_ip:203.0.113.7", 0, ent(model.EntityFile, shellFile))
+	shell := func(at time.Duration, cwd string) model.Signal {
+		return sig("sh", "exec-service-shell", "user:www-data|exe:/usr/bin/dash", at,
+			ent(model.EntityPID, "1172", model.EntityPPID, "1171", model.EntityCwd, cwd, model.EntityExe, "/usr/bin/dash"))
+	}
+	crash := sig("cr", "service-crash-loop", "comm:php-fpm", 3*time.Minute, ent(model.EntityCrashed, "1100", model.EntityCrashed, "1171"))
+
+	tests := []struct {
+		name    string
+		before  []model.Signal
+		restore bool // reload the incidents before the last signal, as at a restart
+		add     model.Signal
+		wantKey string // the key of the incident the last signal ends in
+		wantVia string // "" = not linked
+	}{
+		{"shell in the flagged file's folder joins the requester", []model.Signal{upload}, false, shell(time.Minute, "/var/www/html/uploads"), "src_ip:203.0.113.7", "dir"},
+		{"an unflagged program from /tmp stays apart", []model.Signal{upload}, false,
+			sig("tmp", "exec-service-tmp", "user:www-data|exe:/tmp/x", time.Minute, ent(model.EntityExe, "/tmp/x", model.EntityCwd, "/")),
+			"user:www-data|exe:/tmp/x", ""},
+		{"a held file path found by exe", []model.Signal{sig("up", "upload-then-flagged", "src_ip:203.0.113.7", 0, ent(model.EntityFile, "/tmp/x"))}, false,
+			sig("tmp", "exec-service-tmp", "user:www-data|exe:/tmp/x", time.Minute, ent(model.EntityExe, "/tmp/x")),
+			"src_ip:203.0.113.7", "file"},
+		{"the crash of the shell's parent joins through the shell", []model.Signal{upload, shell(time.Minute, "/var/www/html/uploads")}, false, crash, "src_ip:203.0.113.7", "pid"},
+		{"a crash of other processes stays apart", []model.Signal{upload, shell(time.Minute, "/var/www/html/uploads")}, false,
+			sig("cr", "service-crash-loop", "comm:php-fpm", 3*time.Minute, ent(model.EntityCrashed, "999")), "comm:php-fpm", ""},
+		{"a shell elsewhere stays apart", []model.Signal{upload}, false, shell(time.Minute, "/srv/app"), "user:www-data|exe:/usr/bin/dash", ""},
+		{"cwd / links nothing", []model.Signal{sig("up", "upload-then-flagged", "src_ip:203.0.113.7", 0, ent(model.EntityFile, "/x.php"))}, false,
+			shell(time.Minute, "/"), "user:www-data|exe:/usr/bin/dash", ""},
+		{"pid 1 links nothing", []model.Signal{sig("a", "exec-service-shell", "user:a", 0, ent(model.EntityPPID, "1"))}, false,
+			sig("cr", "service-crash-loop", "comm:x", time.Minute, ent(model.EntityCrashed, "1")), "comm:x", ""},
+		{"too late: own incident", []model.Signal{upload}, false, shell(2*time.Hour, "/var/www/html/uploads"), "user:www-data|exe:/usr/bin/dash", ""},
+		{"own open key wins over a link", []model.Signal{upload, sig("old", "exec-service-shell", "user:www-data|exe:/usr/bin/dash", 0, nil)}, false,
+			shell(time.Minute, "/var/www/html/uploads"), "user:www-data|exe:/usr/bin/dash", ""},
+		{"two requesters hold the folder: no link", []model.Signal{upload, sig("up2", "upload-then-flagged", "src_ip:198.51.100.9", 0, ent(model.EntityFile, "/var/www/html/uploads/y.php"))}, false,
+			shell(time.Minute, "/var/www/html/uploads"), "user:www-data|exe:/usr/bin/dash", ""},
+		{"a second requester of the flagged file keeps its own incident", []model.Signal{upload}, false,
+			sig("req", "file-request-flagged", "src_ip:198.51.100.9", time.Minute, ent(model.EntityFile, shellFile)), "src_ip:198.51.100.9", ""},
+		{"an address inside a key links nothing", []model.Signal{upload}, false,
+			sig("k", "exec-service-shell", "user:www-data|src_ip:203.0.113.7", time.Minute, nil), "user:www-data|src_ip:203.0.113.7", ""},
+		{"execs from one worker keep their own incidents", []model.Signal{shell(0, "/srv/app")}, false,
+			sig("curl", "exec-service-downloader", "user:www-data|exe:/usr/bin/curl", time.Minute, ent(model.EntityPPID, "1171", model.EntityCwd, "/srv/app")),
+			"user:www-data|exe:/usr/bin/curl", ""},
+		{"links survive a restart", []model.Signal{upload, shell(time.Minute, "/var/www/html/uploads")}, true, crash, "src_ip:203.0.113.7", "pid"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := New(time.Hour)
+			for _, s := range tt.before {
+				c.Add(s)
+			}
+			if tt.restore {
+				old := c
+				c = New(time.Hour)
+				for _, inc := range old.open {
+					c.Restore(inc)
+				}
+			}
+			r := c.Add(tt.add)
+			if r.Incident.Key != tt.wantKey {
+				t.Fatalf("joined %q, want %q", r.Incident.Key, tt.wantKey)
+			}
+			if tt.wantVia == "" {
+				if r.Link != nil {
+					t.Fatalf("linked via %s, want no link", r.Link.Via)
+				}
+				return
+			}
+			if r.Link == nil || r.Link.Via != tt.wantVia || r.Link.Key != tt.add.Key || r.Link.Rule != tt.add.RuleID {
+				t.Fatalf("link = %+v, want via %s", r.Link, tt.wantVia)
+			}
+			if n := len(r.Incident.Links); n == 0 || r.Incident.Links[n-1] != *r.Link {
+				t.Fatalf("incident links = %+v, want the link recorded", r.Incident.Links)
+			}
+			if r.Incident.Signals[len(r.Incident.Signals)-1].ID != tt.add.ID {
+				t.Fatal("the linked signal is not on the incident")
+			}
+		})
+	}
+}
+
+func TestLinksExpire(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c := New(time.Hour)
+	c.Add(model.Signal{ID: "a", RuleID: "upload-then-flagged", Key: "src_ip:203.0.113.7", Time: t0,
+		Entities: []model.Entity{{Kind: model.EntityFile, Value: "/var/www/html/uploads/x.php"}}})
+	if len(c.held) != 2 {
+		t.Fatalf("held = %d, want the file and its folder", len(c.held))
+	}
+	c.Expire(t0.Add(2 * time.Hour))
+	if len(c.held) != 0 || c.Open() != 0 {
+		t.Fatalf("held = %d, open = %d after expiry, want 0", len(c.held), c.Open())
+	}
+}

@@ -186,7 +186,51 @@ export interface Signal {
   event_ids?: string[];
   proposes?: Proposal[];
   labels?: Labels;
+  /**
+   * Entities are concrete things the signal is about besides its key,
+   * which warden derived itself: a file the scanner flagged and a
+   * detector tied to the key, or a process id the kernel recorded. The
+   * correlator joins a signal to an open incident with another key when
+   * they share one (see internal/correlate). Never parsed from a key.
+   */
+  entities?: Entity[];
 }
+export const EntityFile = "file"; // a flagged file tied to the key (detector.filetraffic)
+export const EntityPID = "pid"; // a process the signal's exec started
+export const EntityPPID = "ppid"; // the process that ran the signal's exec
+export const EntityCwd = "cwd"; // the exec's working directory: finds the folder of a held file
+export const EntityExe = "exe"; // the exec's program: finds a held file
+export const EntityCrashed = "crashed"; // a process that crashed: finds a held pid
+/**
+ * Entity kinds. An incident holds file, pid and ppid entities (a ppid is
+ * held as a pid, a file also as its folder); a new signal finds an incident
+ * through its cwd, exe or crashed entities.
+ */
+export type Entity = typeof EntityFile | typeof EntityPID | typeof EntityPPID | typeof EntityCwd | typeof EntityExe | typeof EntityCrashed;
+/**
+ * Entity is one thing a signal is about. Value is compared whole, never
+ * split or parsed.
+ */
+/**
+ * Link records why a signal with another key joined an incident: the
+ * entity it shares with a signal already there.
+ */
+export interface Link {
+  time: string /* RFC3339 */;
+  signal: string; // the joining signal's id
+  rule: string;
+  key: string; // the joining signal's own key
+  via: string; // file, dir or pid
+  value: string;
+  /**
+   * Anchor is the rule of the incident's signal that held the entity.
+   */
+  anchor: string;
+}
+/**
+ * MaxIncidentLinks bounds Incident.Links.
+ */
+export const MaxIncidentLinks = 50;
 /**
  * Labels describe how much a rule's signal can be trusted and what it is
  * about. They travel from rule to signal, proposal, incident and evidence,
@@ -251,6 +295,11 @@ export interface Incident {
    * MaxIncidentContainers.
    */
   containers?: string[];
+  /**
+   * Links say why signals with other keys joined, at most
+   * MaxIncidentLinks of them.
+   */
+  links?: Link[];
 }
 /**
  * MaxIncidentContainers bounds Incident.Containers.
