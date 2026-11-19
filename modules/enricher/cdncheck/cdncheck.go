@@ -281,15 +281,48 @@ func (s Source) Update(ctx context.Context, client *http.Client, now time.Time) 
 	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
 		return intel.Result{}, err
 	}
-	if err := intel.WriteAtomic(dataPath(s.Dir), out); err != nil {
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	if _, err := zw.Write(out); err != nil {
 		return intel.Result{}, err
 	}
+	if err := zw.Close(); err != nil {
+		return intel.Result{}, err
+	}
+	if err := intel.WriteAtomic(dataPath(s.Dir), gz.Bytes()); err != nil {
+		return intel.Result{}, err
+	}
+	_ = os.Remove(legacyPath(s.Dir)) // the uncompressed copy written before v0.4
 	sum := sha256.Sum256(out)
 	err = intel.WriteMeta(s.Dir, intel.Meta{Name: SourceName, URL: s.URL, Updated: now.UTC(), Prefixes: t.prefixes, SHA256: hex.EncodeToString(sum[:])})
 	return intel.Result{Count: t.prefixes, Unit: "prefixes"}, err
 }
 
-func dataPath(dir string) string { return filepath.Join(dir, SourceName+".json") }
+// dataPath is the refreshed copy, stored gzip like the embedded one (about
+// a tenth of the size). legacyPath is where v0.3 wrote it uncompressed.
+func dataPath(dir string) string   { return filepath.Join(dir, SourceName+".json.gz") }
+func legacyPath(dir string) string { return filepath.Join(dir, SourceName+".json") }
+
+// readCopy reads the refreshed copy, falling back to an uncompressed one
+// left by v0.3.
+func readCopy(dir string) ([]byte, error) {
+	f, err := os.Open(dataPath(dir))
+	if errors.Is(err, os.ErrNotExist) {
+		return os.ReadFile(legacyPath(dir))
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, err
+	}
+	return io.ReadAll(io.LimitReader(zr, maxCopy))
+}
+
+// maxCopy bounds the decompressed copy (the upstream file is a few MB).
+const maxCopy = 256 << 20
 
 // Enricher implements module.Enricher and module.Runner.
 type Enricher struct {
@@ -346,7 +379,7 @@ func (e *Enricher) reload() error {
 	if !ok || !m.Updated.After(cur.fetched) {
 		return nil
 	}
-	b, err := os.ReadFile(dataPath(e.cfg.Dir))
+	b, err := readCopy(e.cfg.Dir)
 	if err == nil {
 		var snap Snapshot
 		if err = json.Unmarshal(b, &snap); err == nil {

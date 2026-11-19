@@ -246,6 +246,10 @@ chat:
 # address, counts, times and rule ids leave the host. Add under notifiers:
 #   - module: notifier.sighting
 #     config: { target: misp, url: "https://misp.example", key_env: MISP_KEY }
+#   - module: notifier.sighting
+#     name: stix
+#     # max_bytes rotates the file (path.1 … path.<keep>); 0, the default, never rotates
+#     config: { target: stix-file, path: /var/lib/warden/sightings.jsonl, max_bytes: 67108864, keep: 3 }
 
 # Ship incidents, actions and audit findings to a SIEM as OCSF records
 # (exporter.otlp, exporter.http with json_lines | splunk_hec | elastic_bulk,
