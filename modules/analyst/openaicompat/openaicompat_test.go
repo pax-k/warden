@@ -3,6 +3,7 @@ package openaicompat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -71,5 +72,94 @@ func TestToolLoop(t *testing.T) {
 	}
 	if as.Model != "test" || as.ModelVersion != "test-2026-11-01" {
 		t.Fatalf("model = %q version = %q, want the configured id and the served model", as.Model, as.ModelVersion)
+	}
+}
+
+func provision(t *testing.T, cfg string) *Analyst {
+	t.Helper()
+	var n yaml.Node
+	if err := yaml.Unmarshal([]byte(cfg), &n); err != nil {
+		t.Fatal(err)
+	}
+	a := &Analyst{}
+	if err := a.Provision(context.Background(), module.Deps{}, n.Content[0]); err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// The analyst stops on a cut-off answer and on a refusal instead of acting
+// on them, sums usage over turns, sends its sampling settings and keeps to
+// max_turns.
+func TestStopsAndUsage(t *testing.T) {
+	queryCall := map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"id": "c1", "type": "function",
+		"function": map[string]any{"name": "query_events", "arguments": `{}`}}}}
+	submit, _ := json.Marshal(map[string]any{"verdict": "benign", "confidence": 0.6, "summary": "Scanner noise."})
+	submitCall := map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"id": "c2", "type": "function",
+		"function": map[string]any{"name": "submit_assessment", "arguments": string(submit)}}}}
+	half := map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"id": "c3", "type": "function",
+		"function": map[string]any{"name": "submit_assessment", "arguments": `{"verdict":"mal`}}}}
+	for _, tc := range []struct {
+		name    string
+		cfg     string
+		answers []map[string]any // message + finish_reason per turn
+		wantErr error
+		turns   int
+	}{
+		{"usage summed", "", []map[string]any{{"m": queryCall, "f": "tool_calls"}, {"m": submitCall, "f": "tool_calls"}}, nil, 2},
+		{"cut off", "", []map[string]any{{"m": half, "f": "length"}}, ErrTruncated, 1},
+		{"refusal field", "", []map[string]any{{"m": map[string]any{"role": "assistant", "refusal": "I can't help with that."}, "f": "stop"}}, ErrRefused, 1},
+		{"content filter", "", []map[string]any{{"m": map[string]any{"role": "assistant"}, "f": "content_filter"}}, ErrRefused, 1},
+		{"turn cap", "max_turns: 2\n", []map[string]any{{"m": queryCall, "f": "tool_calls"}, {"m": queryCall, "f": "tool_calls"}, {"m": submitCall, "f": "tool_calls"}}, errTurns, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			turn := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req map[string]any
+				_ = json.NewDecoder(r.Body).Decode(&req)
+				if req["max_tokens"] != float64(2048) || req["temperature"] != 0.2 {
+					t.Errorf("sampling settings not sent: max_tokens=%v temperature=%v", req["max_tokens"], req["temperature"])
+				}
+				a := tc.answers[min(turn, len(tc.answers)-1)]
+				turn++
+				_ = json.NewEncoder(w).Encode(map[string]any{"model": "m", "usage": map[string]any{"prompt_tokens": 100, "completion_tokens": 10},
+					"choices": []any{map[string]any{"message": a["m"], "finish_reason": a["f"]}}})
+			}))
+			defer srv.Close()
+			a := provision(t, "base_url: "+srv.URL+"\nmodel: m\nmax_tokens: 2048\ntemperature: 0.2\n"+tc.cfg)
+			as, err := a.Assess(context.Background(), &model.Incident{ID: "i", Key: "src_ip:198.51.100.88"}, &fakeTB{})
+			switch {
+			case tc.wantErr == errTurns:
+				if err == nil || !strings.Contains(err.Error(), "after 2 turns") {
+					t.Fatalf("err %v, want the turn cap", err)
+				}
+			case tc.wantErr != nil:
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("err %v, want %v", err, tc.wantErr)
+				}
+			default:
+				if err != nil {
+					t.Fatal(err)
+				}
+				if as.TokensIn != 200 || as.TokensOut != 20 {
+					t.Fatalf("usage %d/%d, want 200/20", as.TokensIn, as.TokensOut)
+				}
+			}
+			if turn != tc.turns {
+				t.Fatalf("%d calls, want %d", turn, tc.turns)
+			}
+		})
+	}
+}
+
+var errTurns = errors.New("turn cap")
+
+func TestConfigBounds(t *testing.T) {
+	for _, cfg := range []string{"model: m\nmax_turns: 33\n", "model: m\nmax_tokens: -1\n", "model: m\ntemperature: 3\n"} {
+		var n yaml.Node
+		_ = yaml.Unmarshal([]byte(cfg), &n)
+		if err := (&Analyst{}).Provision(context.Background(), module.Deps{}, n.Content[0]); err == nil {
+			t.Errorf("%q: accepted", cfg)
+		}
 	}
 }
