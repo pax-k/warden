@@ -87,7 +87,7 @@ type Engine struct {
 	analyst  *analystRunner
 	// analystIdle says why an enabled analyst is not running ("no API key").
 	analystIdle string
-	bus      *Bus
+	bus         *Bus
 	// extra holds detectors added at runtime (approved rule drafts). It is
 	// replaced wholesale, never mutated, so the hot path reads it lock-free.
 	extra atomic.Pointer[[]namedDetector]

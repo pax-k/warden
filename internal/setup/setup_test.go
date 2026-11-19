@@ -18,6 +18,7 @@ import (
 	"github.com/pax-k/warden/pkg/model"
 
 	_ "github.com/pax-k/warden/modules/actuator/dryrun"
+	_ "github.com/pax-k/warden/modules/analyst/anthropic"
 	_ "github.com/pax-k/warden/modules/auditor/listeners"
 	_ "github.com/pax-k/warden/modules/auditor/sshd"
 	_ "github.com/pax-k/warden/modules/auditor/suid"
@@ -31,6 +32,7 @@ import (
 	_ "github.com/pax-k/warden/modules/enricher/warninglist"
 	_ "github.com/pax-k/warden/modules/notifier/stdout"
 	_ "github.com/pax-k/warden/modules/notifier/webhook"
+	_ "github.com/pax-k/warden/modules/parser/json"
 	_ "github.com/pax-k/warden/modules/parser/nginx"
 	_ "github.com/pax-k/warden/modules/parser/sshd"
 	_ "github.com/pax-k/warden/modules/source/file"
@@ -124,8 +126,11 @@ func TestDetectDebian(t *testing.T) {
 	if f.AuthLog != "/var/log/auth.log" || f.Journald {
 		t.Errorf("sshd source = %q journald=%v", f.AuthLog, f.Journald)
 	}
-	if !slices.Equal(f.WebLogs, []string{"/var/log/nginx/access.log"}) {
-		t.Errorf("web logs = %v", f.WebLogs)
+	if !slices.Equal(f.Logs, []LogSource{{"nginx", "/var/log/nginx/access.log", "nginx"}}) {
+		t.Errorf("logs = %v", f.Logs)
+	}
+	if got := ProfileNames(f); !slices.Equal(got, []string{"ssh", "nginx"}) {
+		t.Errorf("profiles = %v (%+v)", got, f.Profiles)
 	}
 	if !slices.Equal(f.Listening, []int{22}) {
 		t.Errorf("listening = %v, want [22] (loopback excluded)", f.Listening)
@@ -150,10 +155,7 @@ func TestDetectDebian(t *testing.T) {
 	s := string(out)
 	// The rendered policy: low-confidence rules ask, others (and rules
 	// without labels) auto-block.
-	cfg, err := config.Parse([]byte(strings.ReplaceAll(s, "actuator.nftables", "actuator.dryrun")))
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := merged(t, s)
 	cfg.Policy.Mode = policy.ModeEnforce
 	for conf, want := range map[int]model.Verdict{1: model.VerdictAsk, 2: model.VerdictAuto, 3: model.VerdictAuto, -1: model.VerdictAuto} {
 		p := model.Proposal{Kind: model.ActBlockIP, Target: "198.51.100.50", TTL: time.Hour, By: "rule:x"}
@@ -185,8 +187,8 @@ func TestDetectRockyFallsBackToJournal(t *testing.T) {
 	if !f.Journald || f.AuthLog != "" {
 		t.Errorf("want journald, got auth=%q journald=%v", f.AuthLog, f.Journald)
 	}
-	if len(f.WebLogs) != 0 {
-		t.Errorf("unreadable httpd log included: %v", f.WebLogs)
+	if len(f.Logs) != 0 {
+		t.Errorf("unreadable httpd log included: %v", f.Logs)
 	}
 	if len(f.Notes) != 2 {
 		t.Errorf("want notes about secure and httpd, got %q", f.Notes)
@@ -201,6 +203,21 @@ func TestDetectRockyFallsBackToJournal(t *testing.T) {
 	if !strings.Contains(string(out), "module: source.journald") || strings.Contains(string(out), "notifier.webhook") {
 		t.Errorf("unexpected config:\n%s", out)
 	}
+}
+
+// merged parses a rendered config with the profiles it names.
+func merged(t *testing.T, s string) *config.Config {
+	t.Helper()
+	b := []byte(strings.ReplaceAll(s, "actuator.nftables", "actuator.dryrun"))
+	ls, err := config.ProfileLayers(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.ParseLayers(append(ls, config.Layer{Source: "warden.yaml", Data: b}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
 }
 
 func TestNeverTouchRejectsEverything(t *testing.T) {
@@ -331,5 +348,145 @@ enforcer: { actuators: [ { module: actuator.dryrun } ] }
 		if strings.HasPrefix(r.Check, "sends ") && r.Check != "sends hook" {
 			t.Errorf("a module that sends nothing is listed: %v", r)
 		}
+	}
+}
+
+func TestDetectServices(t *testing.T) {
+	caddyLine := `{"level":"info","ts":1763546400.25,"logger":"http.log.access","request":{"remote_ip":"203.0.113.7","uri":"/"},"status":200}` + "\n"
+	tests := []struct {
+		name     string
+		setup    func(h *fakeHost)
+		profiles []string
+		logs     []LogSource
+		reason   string // in some profile reason
+		note     string // in some note
+	}{
+		{"ssh only",
+			func(h *fakeHost) { h.file("/var/log/auth.log", 0o640, "") },
+			[]string{"ssh"}, nil, "sshd: reads /var/log/auth.log", ""},
+		{"nginx and apache share a profile",
+			func(h *fakeHost) {
+				h.file("/var/log/nginx/access.log", 0o640, "")
+				h.file("/var/log/apache2/access.log", 0o640, "")
+				h.cmds["systemctl list-units --type=service --state=active --no-legend --plain"] = "nginx.service loaded active running nginx\napache2.service loaded active running Apache\n"
+			},
+			[]string{"nginx"},
+			[]LogSource{{"nginx", "/var/log/nginx/access.log", "nginx"}, {"apache", "/var/log/apache2/access.log", "nginx"}},
+			"apache: reads /var/log/apache2/access.log; unit apache2.service is active", ""},
+		{"caddy with a JSON log, its unit, package and ports",
+			func(h *fakeHost) {
+				h.file("/var/log/caddy/access.log", 0o640, caddyLine)
+				h.file("/proc/net/tcp", 0o644, "  sl  local_address rem_address   st\n   0: 00000000:01BB 00000000:0000 0A\n")
+				h.cmds["systemctl list-units --type=service --state=active --no-legend --plain"] = "caddy.service loaded active running Caddy\n"
+				h.cmds["dpkg-query -W -f=${Package} ${Status}\n"] = "caddy install ok installed\nnginx deinstall ok config-files\n"
+			},
+			[]string{"caddy"}, []LogSource{{"caddy", "/var/log/caddy/access.log", "caddy"}},
+			"caddy: reads /var/log/caddy/access.log; unit caddy.service is active; package caddy is installed; listening on 443", ""},
+		{"caddy running without an access log",
+			func(h *fakeHost) {
+				h.cmds["systemctl list-units --type=service --state=active --no-legend --plain"] = "caddy.service loaded active running Caddy\n"
+			},
+			nil, nil, "", "caddy runs here (unit caddy.service is active) but no access log was found; Caddy writes access logs only when asked"},
+		{"an rpm package counts",
+			func(h *fakeHost) { h.cmds["rpm -qa --qf %{NAME}\n"] = "nginx\n" },
+			nil, nil, "", "nginx runs here (package nginx is installed)"},
+		{"traefik in the common log format",
+			func(h *fakeHost) {
+				h.file("/var/log/traefik/access.log", 0o640, `198.51.100.1 - - [18/Nov/2026:10:00:00 +0000] "GET / HTTP/1.1" 200 5`+"\n")
+			},
+			nil, nil, "", "traefik: /var/log/traefik/access.log is not JSON lines, so the traefik profile is left out: set accessLog.filePath"},
+		{"an unreadable log",
+			func(h *fakeHost) { h.file("/var/log/nginx/access.log", 0o600, "") },
+			nil, nil, "", "nginx: /var/log/nginx/access.log exists but is not readable by the warden user"},
+		{"a port alone is not evidence",
+			func(h *fakeHost) {
+				h.file("/proc/net/tcp", 0o644, "  sl  local_address rem_address   st\n   0: 00000000:0050 00000000:0000 0A\n")
+			},
+			nil, nil, "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHost(t, "Debian")
+			tt.setup(h)
+			f, err := Detect(h.sys(), Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			var reasons []string
+			for _, p := range f.Profiles {
+				if p.Profile != "ssh" || len(tt.profiles) > 0 && tt.profiles[0] == "ssh" {
+					got = append(got, p.Profile)
+				}
+				reasons = append(reasons, p.Reasons...)
+			}
+			if !slices.Equal(got, tt.profiles) {
+				t.Errorf("profiles %v, want %v", got, tt.profiles)
+			}
+			if !slices.Equal(f.Logs, tt.logs) {
+				t.Errorf("logs %v, want %v", f.Logs, tt.logs)
+			}
+			if tt.reason != "" && !slices.ContainsFunc(reasons, func(r string) bool { return r == tt.reason }) {
+				t.Errorf("no reason %q in %q", tt.reason, reasons)
+			}
+			if tt.note != "" && !slices.ContainsFunc(f.Notes, func(n string) bool { return strings.HasPrefix(n, tt.note) }) {
+				t.Errorf("no note %q in %q", tt.note, f.Notes)
+			}
+			if tt.note == "" && slices.ContainsFunc(f.Notes, func(n string) bool { return strings.Contains(n, "runs here") }) {
+				t.Errorf("unexpected note: %q", f.Notes)
+			}
+			out, err := Render(f, Options{}, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			merged(t, string(out))
+		})
+	}
+}
+
+// Every profile at once still validates: no two give a module the same name.
+func TestRenderEveryProfile(t *testing.T) {
+	f := Facts{AuthLog: "/var/log/auth.log", RulesDir: "/usr/share/warden/rules"}
+	for _, p := range []string{"ssh", "nginx", "caddy", "traefik"} {
+		f.Profiles = append(f.Profiles, Pick{Profile: p, Reasons: []string{p + ": test"}})
+	}
+	f.Logs = []LogSource{{"nginx", "/var/log/nginx/access.log", "nginx"}, {"caddy", "/var/log/caddy/access.log", "caddy"}, {"traefik", "/var/log/traefik/access.log", "traefik"}}
+	out, err := Render(f, Options{}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := merged(t, string(out))
+	var parsers []string
+	for _, p := range cfg.Parsers {
+		parsers = append(parsers, p.DisplayName())
+	}
+	if !slices.Equal(parsers, []string{"parser.sshd", "parser.nginx", "caddy", "traefik"}) {
+		t.Errorf("parsers %v", parsers)
+	}
+	if !strings.Contains(string(out), "profiles: [ssh, nginx, caddy, traefik]") || !strings.Contains(string(out), "#   caddy: caddy: test.") {
+		t.Errorf("profiles or reasons missing:\n%s", out)
+	}
+	if cfg.Policy.Mode != policy.ModeDryRun || len(cfg.Enrichers) != 4 || len(cfg.Notifiers) != 1 {
+		t.Errorf("base profile not merged: mode %s, %d enrichers, %d notifiers", cfg.Policy.Mode, len(cfg.Enrichers), len(cfg.Notifiers))
+	}
+}
+
+func TestRenderAnalyst(t *testing.T) {
+	f := Facts{RulesDir: "/etc/warden/rules"}
+	for opt, want := range map[string]bool{"": true, "anthropic": true, "off": false} {
+		out, err := Render(f, Options{Analyst: opt}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := merged(t, string(out))
+		if cfg.Analyst.Enabled != want || cfg.Analyst.Module != "analyst.anthropic" {
+			t.Errorf("--analyst=%q: enabled %v module %s", opt, cfg.Analyst.Enabled, cfg.Analyst.Module)
+		}
+		if !strings.Contains(string(out), "profiles: [base]") {
+			t.Errorf("no detected profile should name base alone:\n%s", out)
+		}
+	}
+	if _, err := Render(f, Options{Analyst: "openai"}, time.Now()); err == nil {
+		t.Error("--analyst=openai accepted")
 	}
 }

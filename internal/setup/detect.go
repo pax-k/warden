@@ -19,14 +19,15 @@ import (
 
 // Facts is what Detect found on the host: enough to write a config.
 type Facts struct {
-	OS         string   // PRETTY_NAME from os-release
-	AuthLog    string   // file to tail for sshd; "" with Journald
-	Journald   bool     // read sshd from the journal instead
-	WebLogs    []string // access logs in combined format (nginx, Apache)
-	NeverTouch []Seed   // addresses that must never be banned
-	Listening  []int    // TCP ports listening on non-loopback addresses
-	RulesDir   string   // where the shipped rules are
-	Notes      []string // things the operator should know
+	OS         string      // PRETTY_NAME from os-release
+	AuthLog    string      // file to tail for sshd; "" with Journald
+	Journald   bool        // read sshd from the journal instead
+	Logs       []LogSource // other service logs (nginx, Apache, Caddy, Traefik)
+	Profiles   []Pick      // the profiles warden.yaml names, with reasons
+	NeverTouch []Seed      // addresses that must never be banned
+	Listening  []int       // TCP ports listening on non-loopback addresses
+	RulesDir   string      // where the shipped rules are
+	Notes      []string    // things the operator should know
 
 	Platform inventory.Platform // what kind of host this is
 	NetNS    Probe              // whether this is the namespace traffic arrives in
@@ -48,6 +49,7 @@ type Options struct {
 	Web        bool     // enable the dashboard on 127.0.0.1:9478
 	Webhook    string   // webhook format (slack, discord, json); "" disables
 	Target     string   // deployment target from catalogue/targets.yaml; "" or "auto" detects it
+	Analyst    string   // "anthropic" (the default, ADR 0011) or "off"
 }
 
 // Private ranges are never touched on any host, as in the example config.
@@ -62,9 +64,6 @@ var privateRanges = []Seed{
 
 // authLogs are tried in order: Debian/Ubuntu, then RHEL-family.
 var authLogs = []string{"/var/log/auth.log", "/var/log/secure"}
-
-// webLogs are the stock access-log locations of nginx and Apache.
-var webLogs = []string{"/var/log/nginx/access.log", "/var/log/apache2/access.log", "/var/log/httpd/access_log"}
 
 // Detect fingerprints the host.
 func Detect(s System, o Options) (Facts, error) {
@@ -108,17 +107,6 @@ func Detect(s System, o Options) (Facts, error) {
 		}
 	}
 
-	for _, p := range webLogs {
-		r, ok := s.readableBy(p, acct)
-		switch {
-		case !ok:
-		case r:
-			f.WebLogs = append(f.WebLogs, p)
-		default:
-			f.Notes = append(f.Notes, fmt.Sprintf("%s exists but is not readable by the warden user; left out", p))
-		}
-	}
-
 	if err := pickTarget(s, o.Target, &f); err != nil {
 		return f, err
 	}
@@ -129,6 +117,7 @@ func Detect(s System, o Options) (Facts, error) {
 	f.NeverTouch = seeds
 	f.Notes = append(f.Notes, notes...)
 	f.Listening = listening(s)
+	detectServices(s, acct, &f)
 
 	f.RulesDir = "/etc/warden/rules"
 	for _, d := range []string{"/usr/share/warden/rules", "/usr/local/share/warden/rules"} {

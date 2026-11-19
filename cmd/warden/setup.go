@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,7 +26,9 @@ func envDefault(k string) string { return os.Getenv(k) }
 
 func initCmd(cfgPath *string) *cobra.Command {
 	var (
-		print, force bool
+		print, write bool
+		force        bool
+		analyst      string
 		neverTouch   []string
 		web          bool
 		webhookURL   string
@@ -34,13 +37,19 @@ func initCmd(cfgPath *string) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "init",
-		Short: "Detect this host and write a safe config (always dry-run)",
-		Long: `init looks at this host and writes /etc/warden/warden.yaml: which logs to
-read (auth.log, secure or the journal; nginx and Apache), the rules, and a
-never-touch list seeded with private ranges, this host's own addresses, its
-gateways and everyone logged in now, so you cannot ban yourself.
+		Short: "Detect this host and propose a safe config (always dry-run)",
+		Long: `init looks at this host and proposes /etc/warden/warden.yaml: the profiles
+for the services it finds (ssh, nginx or Apache, Caddy, Traefik; from their
+logs, systemd units, packages and listening ports), with the reason for
+each, and a never-touch list seeded with private ranges, this host's own
+addresses, its gateways and everyone logged in now, so you cannot ban
+yourself.
 
-The policy is always dry-run. init never overwrites a config without --force.
+It prints the proposal. --write writes it; an existing config is first
+copied to warden.yaml.bak-<time>. The policy is always dry-run.
+
+The Anthropic analyst is written on, and stays idle until ANTHROPIC_API_KEY
+is set in /etc/warden/warden.env (ADR 0011). --analyst=off writes it off.
 
 --target picks the deployment target from
 /usr/share/warden/catalogue/targets.yaml: host, docker, kubernetes-ingress,
@@ -53,14 +62,15 @@ Every flag has an environment variable, for unattended installs:
   WARDEN_WEB=1            enable the dashboard on 127.0.0.1:9478
   WARDEN_WEBHOOK_URL      alerts to a webhook (stored in warden.env)
   WARDEN_WEBHOOK_FORMAT   slack, discord or json (default: from the URL)
-  WARDEN_TARGET           deployment target (default: auto)`,
+  WARDEN_TARGET           deployment target (default: auto)
+  WARDEN_ANALYST          anthropic (default) or off`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			sys := setup.Host()
 			if webhookFmt == "" && webhookURL != "" {
 				webhookFmt = guessWebhookFormat(webhookURL)
 			}
-			opts := setup.Options{NeverTouch: neverTouch, Web: web, Webhook: webhookFmt, Target: target}
+			opts := setup.Options{NeverTouch: neverTouch, Web: web, Webhook: webhookFmt, Target: target, Analyst: analyst}
 			facts, err := setup.Detect(sys, opts)
 			if err != nil {
 				return err
@@ -70,14 +80,20 @@ Every flag has an environment variable, for unattended installs:
 			if err != nil {
 				return err
 			}
-			if print {
-				_, err := cmd.OutOrStdout().Write(out)
-				return err
+			write = write || force // --force is the old name of --write
+			if print || !write {
+				if _, err := cmd.OutOrStdout().Write(out); err != nil {
+					return err
+				}
+				if !print {
+					printProposal(cmd, *cfgPath, facts)
+				}
+				return nil
 			}
 			if sys.UID != 0 {
-				return errors.New("init writes to /etc/warden: run it as root, or use --print")
+				return errors.New("init --write writes to /etc/warden: run it as root, or leave out --write to see the proposal")
 			}
-			backup, err := setup.WriteConfig(sys, *cfgPath, out, force, now)
+			backup, err := setup.WriteConfig(sys, *cfgPath, out, true, now)
 			if err != nil {
 				return err
 			}
@@ -103,8 +119,11 @@ Every flag has an environment variable, for unattended installs:
 		},
 	}
 	f := cmd.Flags()
-	f.BoolVar(&print, "print", false, "print the config instead of writing it")
-	f.BoolVar(&force, "force", false, "replace an existing config (the old one is kept as a backup)")
+	f.BoolVar(&write, "write", false, "write the config (an existing one is kept as a backup)")
+	f.BoolVar(&print, "print", false, "print only the config, without the summary")
+	f.BoolVar(&force, "force", false, "the old name of --write")
+	_ = f.MarkHidden("force")
+	f.StringVar(&analyst, "analyst", orDefault(envDefault("WARDEN_ANALYST"), "anthropic"), "anthropic (on, idle until ANTHROPIC_API_KEY is set) or off")
 	f.StringSliceVar(&neverTouch, "never-touch", splitList(envDefault("WARDEN_NEVER_TOUCH")), "extra addresses or CIDRs to protect")
 	f.BoolVar(&web, "web", envDefault("WARDEN_WEB") == "1", "enable the dashboard on 127.0.0.1:9478 and generate a login token")
 	f.StringVar(&webhookURL, "webhook-url", envDefault("WARDEN_WEBHOOK_URL"), "send alerts to this webhook (stored in warden.env, not the config)")
@@ -113,9 +132,11 @@ Every flag has an environment variable, for unattended installs:
 	return cmd
 }
 
-func orAuto(s string) string {
+func orAuto(s string) string { return orDefault(s, "auto") }
+
+func orDefault(s, def string) string {
 	if s == "" {
-		return "auto"
+		return def
 	}
 	return s
 }
@@ -151,9 +172,10 @@ func printInitSummary(cmd *cobra.Command, path, backup, envFile string, f setup.
 	case f.AuthLog != "":
 		fmt.Fprintln(w, "  ssh logins:", f.AuthLog)
 	}
-	for _, p := range f.WebLogs {
-		fmt.Fprintln(w, "  web log:   ", p)
+	for _, l := range f.Logs {
+		fmt.Fprintf(w, "  %-11s %s\n", l.Name+":", l.Path)
 	}
+	printProfiles(w, f)
 	fmt.Fprintln(w, "  never touch:")
 	for _, s := range f.NeverTouch {
 		fmt.Fprintf(w, "    %-22s %s\n", s.Prefix, s.Why)
@@ -165,6 +187,31 @@ func printInitSummary(cmd *cobra.Command, path, backup, envFile string, f setup.
 		fmt.Fprintf(w, "dashboard login token (stored in %s, shown once):\n  %s\n", envFile, token)
 	}
 	fmt.Fprintln(w, "next: systemctl restart warden-enforcer warden && warden doctor")
+}
+
+func printProfiles(w io.Writer, f setup.Facts) {
+	names := []string{"base"}
+	for _, p := range f.Profiles {
+		names = append(names, p.Profile)
+	}
+	fmt.Fprintln(w, "  profiles:  ", strings.Join(names, ", "))
+	for _, p := range f.Profiles {
+		for _, r := range p.Reasons {
+			fmt.Fprintf(w, "    %-8s %s\n", p.Profile, r)
+		}
+	}
+}
+
+// printProposal explains the printed config on stderr, so stdout stays a
+// config that can be redirected to a file.
+func printProposal(cmd *cobra.Command, path string, f setup.Facts) {
+	w := cmd.ErrOrStderr()
+	fmt.Fprintln(w, "\nproposed config above (policy: dry-run, nothing is blocked)")
+	printProfiles(w, f)
+	for _, n := range f.Notes {
+		fmt.Fprintln(w, "  note:", n)
+	}
+	fmt.Fprintf(w, "write it with: warden init --write (an existing %s is kept as a backup)\n", path)
 }
 
 func doctorCmd(cfgPath *string) *cobra.Command {

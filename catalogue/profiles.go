@@ -21,22 +21,27 @@ var servicesYAML []byte
 
 var profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
+// Dirs are where the catalogue is installed: packages, then install.sh.
+var Dirs = []string{Dir, "/usr/local/share/warden/catalogue"}
+
 // Profile returns a config profile's YAML from the installed catalogue
-// (Dir/profiles/<name>.yaml), else the copy built into the binary, and says
+// (<dir>/profiles/<name>.yaml), else the copy built into the binary, and says
 // which it read.
 func Profile(name string) (data []byte, source string, err error) {
 	if !profileName.MatchString(name) {
 		return nil, "", fmt.Errorf("profile names are lowercase letters, digits and dashes")
 	}
-	p := filepath.Join(Dir, "profiles", name+".yaml")
-	b, err := os.ReadFile(p)
-	if err == nil {
-		return b, p, nil
+	for _, d := range Dirs {
+		p := filepath.Join(d, "profiles", name+".yaml")
+		b, err := os.ReadFile(p)
+		if err == nil {
+			return b, p, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, "", err
+		}
 	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return nil, "", err
-	}
-	b, err = profileFS.ReadFile("profiles/" + name + ".yaml")
+	b, err := profileFS.ReadFile("profiles/" + name + ".yaml")
 	if err != nil {
 		return nil, "", fmt.Errorf("no such profile (known: %s)", strings.Join(ProfileNames(), ", "))
 	}

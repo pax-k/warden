@@ -51,17 +51,9 @@ func Layers(path string) ([]Layer, error) {
 		return nil, err
 	}
 	main := Layer{Source: path, Data: b}
-	profiles, err := profileNames(b)
+	out, err := ProfileLayers(b)
 	if err != nil {
 		return nil, fmt.Errorf("config %s: %w", path, err)
-	}
-	var out []Layer
-	for _, p := range profiles {
-		data, src, err := ProfileFunc(p)
-		if err != nil {
-			return nil, fmt.Errorf("config %s: profile %q: %w", path, p, err)
-		}
-		out = append(out, Layer{Source: "profile " + p + " (" + src + ")", Data: data})
 	}
 	frags, err := confFragments(ConfDir(path))
 	if err != nil {
@@ -69,6 +61,23 @@ func Layers(path string) ([]Layer, error) {
 	}
 	out = append(out, frags...)
 	return append(out, main), nil
+}
+
+// ProfileLayers returns the profiles a warden.yaml names, base first.
+func ProfileLayers(b []byte) ([]Layer, error) {
+	profiles, err := profileNames(b)
+	if err != nil {
+		return nil, err
+	}
+	var out []Layer
+	for _, p := range profiles {
+		data, src, err := ProfileFunc(p)
+		if err != nil {
+			return nil, fmt.Errorf("profile %q: %w", p, err)
+		}
+		out = append(out, Layer{Source: "profile " + p + " (" + src + ")", Data: data})
+	}
+	return out, nil
 }
 
 // profileNames is base plus the profiles the file names, in order, each
