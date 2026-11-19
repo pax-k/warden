@@ -17,6 +17,7 @@ import (
 	_ "github.com/pax-k/warden/modules/chat/offline"
 	_ "github.com/pax-k/warden/modules/chat/openaicompat"
 	_ "github.com/pax-k/warden/modules/detector/baseline"
+	_ "github.com/pax-k/warden/modules/detector/filetraffic"
 	_ "github.com/pax-k/warden/modules/detector/pathprobe"
 	_ "github.com/pax-k/warden/modules/detector/threshold"
 	_ "github.com/pax-k/warden/modules/enricher/cdncheck"
