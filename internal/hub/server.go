@@ -402,8 +402,12 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 }
 
-// Serve runs the hub until ctx is cancelled.
-func Serve(ctx context.Context, cfg *Config, log *slog.Logger) error {
+// Serve runs the hub until ctx is cancelled. c is its clock (nil: the real
+// one; a fixed one serves replayed demo data, whose bans are in the past).
+func Serve(ctx context.Context, cfg *Config, log *slog.Logger, c clock.Clock) error {
+	if c == nil {
+		c = clock.Real{}
+	}
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return err
 	}
@@ -416,7 +420,7 @@ func Serve(ctx context.Context, cfg *Config, log *slog.Logger) error {
 	if token == "" {
 		log.Warn("hub: no operator token: the fleet API answers 401 until " + cfg.TokenEnv + " is set")
 	}
-	hs := NewServer(cfg, st, log, clock.Real{}, token)
+	hs := NewServer(cfg, st, log, c, token)
 	if err := hs.EnableDashboard(); err != nil {
 		log.Warn("hub: no fleet dashboard", "err", err)
 	}

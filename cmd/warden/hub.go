@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/pax-k/warden/internal/hub"
+	"github.com/pax-k/warden/pkg/clock"
 )
 
 // openHubStore opens hub.db, making the data dir on a first key add.
@@ -26,13 +27,15 @@ func hubCmd() *cobra.Command {
 	c := &cobra.Command{Use: "hub", Short: "warden-hub: one view of a customer's hosts (incidents, actions, bans)"}
 	c.PersistentFlags().StringVar(&path, "hub-config", "/etc/warden/hub.yaml", "hub config")
 	load := func() (*hub.Config, error) { return hub.LoadConfig(path) }
-	c.AddCommand(&cobra.Command{
+	var now string
+	serve := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the hub (warden-hub.service)",
 		Long: `serve runs the hub: hosts push their incidents and actions to
 POST /hub/v1/ingest with exporter.http and a host key; the fleet API
-(GET /hub/v1/hosts, /incidents, /bans) answers with the operator token from
-token_env. It listens on loopback unless tls_cert and tls_key are set, and
+(GET /hub/v1/hosts, /incidents, /bans, /fleet) answers with the operator
+token from token_env, and the same token logs in to the fleet dashboard on
+the same address (a build with the UI embedded). It listens on loopback unless tls_cert and tls_key are set, and
 sends nothing off its host.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -42,9 +45,20 @@ sends nothing off its host.`,
 			}
 			ctx, cancel := signalContext()
 			defer cancel()
-			return hub.Serve(ctx, cfg, newLogger("info"))
+			var clk clock.Clock
+			if now != "" {
+				t, err := time.Parse(time.RFC3339, now)
+				if err != nil {
+					return fmt.Errorf("--now: %w", err)
+				}
+				clk = clock.NewFake(t)
+			}
+			return hub.Serve(ctx, cfg, newLogger("info"), clk)
 		},
-	})
+	}
+	serve.Flags().StringVar(&now, "now", "", "serve as if it were this time (RFC3339), for replayed demo data")
+	_ = serve.Flags().MarkHidden("now")
+	c.AddCommand(serve)
 	key := &cobra.Command{Use: "key", Short: "Host keys: one per host; the key decides the host"}
 	var scopes []string
 	add := &cobra.Command{

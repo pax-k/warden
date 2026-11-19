@@ -69,6 +69,9 @@ export const useBans = () => useQuery({ queryKey: ["bans"], queryFn: api.bans, r
 
 export const useFindings = () => useQuery({ queryKey: ["findings"], queryFn: api.findings });
 
+/** The hub's fleet view (hub mode only). */
+export const useFleet = () => useQuery({ queryKey: ["fleet"], queryFn: api.fleet, refetchInterval: 30_000 });
+
 /** Per-component health; refreshed by "health" stream updates and every 30s. */
 export const useHealth = () =>
   useQuery({ queryKey: ["health"], queryFn: () => api.health(), refetchInterval: 30_000 });
