@@ -45,6 +45,9 @@ const (
 	maxAnswer = 4 << 20
 )
 
+// withdrawnAt starts the decision reason of a withdrawn hub proposal.
+const withdrawnAt = "withdrawn at "
+
 // Engine is what the client needs from the daemon.
 type Engine interface {
 	Propose(ctx context.Context, p model.Proposal, incidentID string) (store.ActionRow, error)
@@ -205,7 +208,7 @@ func (c *Client) apply(ctx context.Context, ans hub.StreamAnswer) {
 			c.refuse("never_touch", sh, "")
 			continue
 		}
-		if dup, err := c.handled(ctx, addr.String()); err != nil || dup {
+		if dup, err := c.handled(ctx, addr.String(), sh.Origin, now); err != nil || dup {
 			c.refuse("duplicate", sh, fmt.Sprint(err))
 			continue
 		}
@@ -245,7 +248,7 @@ func (c *Client) withdraw(ctx context.Context, sh hub.Shared) {
 		if r.By != "hub:"+sh.Origin {
 			continue
 		}
-		if _, err := c.eng.Withdraw(ctx, r.ID, "withdrawn at "+sh.Origin); err != nil && !errors.Is(err, core.ErrNotPending) {
+		if _, err := c.eng.Withdraw(ctx, r.ID, withdrawnAt+sh.Origin); err != nil && !errors.Is(err, core.ErrNotPending) {
 			c.log.Error("hub: withdraw", "action", r.ID, "err", err)
 			continue
 		}
@@ -255,12 +258,26 @@ func (c *Client) withdraw(ctx context.Context, sh hub.Shared) {
 }
 
 // handled reports whether the target already has a pending or applied ban
-// here (after a snapshot the hub re-sends what this host already has).
-func (c *Client) handled(ctx context.Context, target string) (bool, error) {
+// here, or whether this host's operator or policy already turned this
+// origin's offer down while it lasts: a snapshot (after a restart here, or
+// a restored hub) re-sends what this host has already seen. A withdrawn
+// offer doesn't count, so a ban the origin makes again is offered again.
+func (c *Client) handled(ctx context.Context, target, origin string, now time.Time) (bool, error) {
 	for _, st := range []model.ActionStatus{model.ActionPending, model.ActionApplied} {
 		rows, err := c.acts.ActionsFor(ctx, model.ActBlockIP, target, st)
 		if err != nil || len(rows) > 0 {
 			return true, err
+		}
+	}
+	for _, st := range []model.ActionStatus{model.ActionRejected, model.ActionDenied} {
+		rows, err := c.acts.ActionsFor(ctx, model.ActBlockIP, target, st)
+		if err != nil {
+			return true, err
+		}
+		for _, r := range rows {
+			if r.By == "hub:"+origin && r.Created.Add(r.TTL).After(now) && !strings.HasPrefix(r.Decision, withdrawnAt) {
+				return true, nil
+			}
 		}
 	}
 	return false, nil

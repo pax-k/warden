@@ -27,7 +27,8 @@ import (
 	_ "github.com/pax-k/warden/modules/parser/sshd"
 )
 
-var t0 = time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
+// The engine stamps actions with the real clock, so the client starts there too.
+var t0 = time.Now().UTC().Truncate(time.Second)
 
 const daemonYAML = `
 host: web2
@@ -195,6 +196,18 @@ func TestPull(t *testing.T) {
 	}
 	if p := f.pending(t); len(p) != 1 || m.Get(`warden_hub_bans_refused_total{reason="duplicate"}`) != 1 {
 		t.Fatalf("snapshot dedup: %+v", p)
+	}
+	// The operator rejects it; a later snapshot (a restart here) doesn't
+	// ask again. The withdrawn one, banned again at web1, is offered again.
+	if _, err := f.eng.Reject(ctx, f.pending(t)["198.51.100.2"].ID); err != nil {
+		t.Fatal(err)
+	}
+	f.hub.script(hub.StreamAnswer{Snapshot: true, New: []hub.Shared{ban("web1", "198.51.100.2", time.Hour), ban("web1", "198.51.100.1", time.Hour)}})
+	if err := f.c.Pull(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if p := f.pending(t); len(p) != 1 || p["198.51.100.1"].By != "hub:web1" || m.Get(`warden_hub_bans_refused_total{reason="duplicate"}`) != 2 {
+		t.Fatalf("after reject and re-ban: %+v", p)
 	}
 	f.hub.mu.Lock()
 	startup := f.hub.startup

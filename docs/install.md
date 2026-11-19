@@ -1120,7 +1120,8 @@ What it gets and does:
   "approved on <origin> by <who>" and the time left at the origin, capped
   by this host's `max_ttl`. Policy always asks for it, whatever your rules
   say. never_touch refuses it, as do an invalid address, a ban already run
-  out and a target this host already has pending or banned.
+  out, a target this host already has pending or banned, and an offer you
+  already rejected here while it lasts.
 - A pending hub proposal does not hold the address: if it attacks this host
   too, this host's own rules decide at once.
 - An unban or expiry at the origin withdraws the proposal while it is still
