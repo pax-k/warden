@@ -131,7 +131,7 @@ sshd idents (add `sshd-auth` for OpenSSH 10,
 | Audit baselines: SUID allowlist, sysctl checks, sshd checks and their severities | `modules/auditor/{suid,sysctl,sshd}` | Config can only skip checks today, not add them |
 | Sigma field mapping and logsource routing | [sigma.go:34-44,499-509](../internal/packs/gen/sigma/sigma.go) | `--mapping` already merges over it |
 | Nuclei denylist, common files, payload regex | [nuclei.go:166-183](../internal/packs/gen/nuclei/nuclei.go) | The regex misses URL-encoded payloads (`..%2fetc%2fpasswd` survives in `packs/nuclei-cves.yaml`) |
-| `warden init` log probe paths | [detect.go:53-57](../internal/setup/detect.go) | Misses vhost logs, Caddy and Traefik |
+| `warden init` log probe paths | [catalogue/services.yaml](../catalogue/services.yaml) (R6) | Caddy and Traefik added in R6; still misses vhost logs |
 | UA classes in operator packs | [packs.go:128](../internal/packs/packs.go) | Rejected today |
 | Path-probe labels (confidence 2, T1595.003) | [pathprobe.go:331](../modules/detector/pathprobe/pathprobe.go) | Should be pack metadata |
 | List names globbed in `rules/intel.yaml` | rules/intel.yaml:11 | Match on `intel.confidence >= 3` instead |

@@ -18,7 +18,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("auditor.listeners", func() module.Module { return &Auditor{} }) }
+func init() {
+	module.Register("auditor.listeners", func() module.Module { return &Auditor{} })
+	module.DeclareSends("auditor.listeners", module.SendsNothing, "")
+}
 
 type config struct {
 	Expected []int  `yaml:"expected"` // e.g. [22, 80, 443]

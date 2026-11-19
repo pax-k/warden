@@ -13,17 +13,24 @@ import (
 )
 
 // Render writes a config for the facts. The policy is always dry-run: no
-// generated config blocks anything until the operator says so.
+// generated config blocks anything until the operator says so. The config
+// names the detected profiles; Render validates it merged with them.
 func Render(f Facts, o Options, now time.Time) ([]byte, error) {
 	if o.Webhook != "" && o.Webhook != "slack" && o.Webhook != "discord" && o.Webhook != "json" {
 		return nil, fmt.Errorf("webhook format %q: use slack, discord or json", o.Webhook)
 	}
+	switch o.Analyst {
+	case "", "anthropic", "off":
+	default:
+		return nil, fmt.Errorf("analyst %q: use anthropic or off", o.Analyst)
+	}
 	var b bytes.Buffer
 	err := tmpl.Execute(&b, struct {
-		F   Facts
-		O   Options
-		Now string
-	}{f, o, now.UTC().Format(time.RFC3339)})
+		F        Facts
+		O        Options
+		Now      string
+		Profiles []string
+	}{f, o, now.UTC().Format(time.RFC3339), ProfileNames(f)})
 	if err != nil {
 		return nil, err
 	}
@@ -32,7 +39,11 @@ func Render(f Facts, o Options, now time.Time) ([]byte, error) {
 		// Built for another OS (tests on macOS): validate everything else.
 		check = bytes.Replace(check, []byte("module: actuator.nftables"), []byte("module: actuator.dryrun"), 1)
 	}
-	cfg, err := config.Parse(check)
+	layers, err := config.ProfileLayers(check)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := config.ParseLayers(append(layers, config.Layer{Source: "warden.yaml", Data: check}))
 	if err != nil {
 		return nil, fmt.Errorf("generated config does not validate (a bug in warden init): %w", err)
 	}
@@ -42,8 +53,22 @@ func Render(f Facts, o Options, now time.Time) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
+// ProfileNames are the profiles a config for f names: the detected ones,
+// or base alone when none was found.
+func ProfileNames(f Facts) []string {
+	var out []string
+	for _, p := range f.Profiles {
+		out = append(out, p.Profile)
+	}
+	if len(out) == 0 {
+		out = []string{config.BaseProfile}
+	}
+	return out
+}
+
 var tmpl = template.Must(template.New("warden.yaml").Funcs(template.FuncMap{
-	"q": func(s string) string { b, _ := json.Marshal(s); return string(b) },
+	"q":    func(s string) string { b, _ := json.Marshal(s); return string(b) },
+	"join": strings.Join,
 	"ports": func(ps []int) string {
 		s := make([]string, len(ps))
 		for i, p := range ps {
@@ -62,7 +87,7 @@ var tmpl = template.Must(template.New("warden.yaml").Funcs(template.FuncMap{
 		}, s)
 	},
 }).Parse(`# warden configuration, written by "warden init" on {{.Now}}
-# for {{if .F.OS}}{{.F.OS}}{{else}}this host{{end}}. Edit freely: init never overwrites it without --force.
+# for {{if .F.OS}}{{.F.OS}}{{else}}this host{{end}}. Edit freely: init --write keeps the old file as a backup.
 {{- if .F.Target.Name}}
 # Platform: {{.F.Platform.Kind}}{{if .F.Platform.Detail}} ({{comment .F.Platform.Detail}}){{end}}. Target: {{.F.Target.Name}} (warden init --target).
 {{- end}}
@@ -73,14 +98,17 @@ var tmpl = template.Must(template.New("warden.yaml").Funcs(template.FuncMap{
 # NOTE: {{comment .}}
 {{- end}}
 
-host: ""                       # defaults to the hostname
-data_dir: /var/lib/warden
-ctl_socket: /run/wardend/ctl.sock
-log_level: info
+# Profiles: base and the ones below are merged under this file (maps merge,
+# lists append, a value tagged !replace replaces). Override them here or in
+# /etc/warden/conf.d/*.yaml. "warden config explain" shows the result and
+# where each value comes from. Profiles live in
+# /usr/share/warden/catalogue/profiles/.
+{{- range .F.Profiles}}
+#   {{.Profile}}, because{{range $i, $r := .Reasons}}{{if $i}} and{{end}} {{comment $r}}{{end}}.
+{{- end}}
+profiles: [{{join .Profiles ", "}}]
 
-pipeline:
-  queue_size: 10000
-  retention: 168h
+host: ""                       # defaults to the hostname
 
 sources:
 {{- if .F.Journald}}
@@ -93,54 +121,19 @@ sources:
     tag: sshd
     config: { path: {{q .F.AuthLog}} }
 {{- end}}
-{{- range $i, $p := .F.WebLogs}}
-  - name: web{{if $i}}{{$i}}{{end}}
+{{- range .F.Logs}}
+  - name: {{.Name}}
     module: source.file
-    tag: nginx                 # combined log format (nginx and Apache)
-    config: { path: {{q $p}} }
+    tag: {{.Tag}}
+    config: { path: {{q .Path}} }
 {{- end}}
-{{- if and (not .F.Journald) (not .F.AuthLog) (not .F.WebLogs)}} []
+{{- if and (not .F.Journald) (not .F.AuthLog) (not .F.Logs)}} []
 {{- end}}
-
-parsers:
-  - module: parser.sshd
-  - module: parser.nginx
-
-rules:
-  # your own packs, and packs shipped with warden (nuclei-cves: CVE probe
-  # paths); new packs start in monitor mode
-  dirs: [/etc/warden/rules.d, /usr/share/warden/packs]
-  on_error: keep
-
-enrichers:
-  # Country and network owner; run "warden geoip update" once, then monthly
-  # (warden-geoip.timer). IP geolocation by DB-IP (https://db-ip.com), CC BY 4.0.
-  - module: enricher.geoip
-  # CDNs, search crawlers and research scanners (bundled MISP warninglists,
-  # CC0): policy asks before automatically blocking them.
-  - module: enricher.warninglist
-  # CDN, WAF and cloud ranges (ProjectDiscovery cdncheck, MIT; bundled, kept
-  # current by warden-intel.timer): never ban a CDN or WAF edge.
-  - module: enricher.cdncheck
-  # Known exploited CVEs (CISA KEV) and EPSS scores for CVE-labelled
-  # incidents and the policy kev match; data from warden-intel.timer.
-  - module: enricher.cve
-  # IP reputation lists, off by default. Enable, then "warden intel update"
-  # and: systemctl enable --now warden-intel.timer
-  # - module: enricher.iplist
-  #   config: { lists: [spamhaus-drop, spamhaus-drop-v6, feodo] }
 
 detectors:
   - module: detector.threshold
     config:
       rule_files: [{{q (print .F.RulesDir "/*.yaml")}}]
-  - module: detector.pathprobe
-    config:
-      threshold: 3
-      window: 10m
-
-correlation:
-  window: 1h
 
 policy:
   # dryrun records what warden would block and blocks nothing. Review
@@ -151,10 +144,6 @@ policy:
 {{- range .F.NeverTouch}}
     - {{printf "%-24s" .Prefix.String}} # {{comment .Why}}
 {{- end}}
-  rate_limit: { max_actions: 60, per: 1h }
-  max_ttl: 168h
-  escalation:
-    block_ip: [1h, 24h, 168h]
   rules:
     # Rules that label themselves low confidence (a 4xx flood is often a
     # broken site or a crawler) ask first; the others block for up to 24h.
@@ -164,12 +153,8 @@ policy:
       decide: auto
     - match: { kind: block_ip, by: "analyst:*" }
       decide: ask
-  default: ask
 
 enforcer:
-  socket: /run/warden/enforcer.sock
-  socket_group: warden
-  on_unreachable: queue
   actuators:
 {{- if .F.NoEnforce}}
     # detection only: {{comment .F.NoEnforce}}
@@ -179,39 +164,32 @@ enforcer:
 {{- end}}
 
 analyst:
-  enabled: false               # see the example config to enable Claude or a local model
+{{- if eq .O.Analyst "off"}}
+  enabled: false               # warden init --analyst=off; see the example config to enable it
+{{- else}}
+  # On, and idle until ANTHROPIC_API_KEY is set in /etc/warden/warden.env:
+  # without a key nothing is sent. With one, the evidence of incidents at
+  # high or above (the attacker's address and sanitised log text) goes to
+  # Anthropic; see "What leaves the host" in the install guide. Its
+  # proposals always ask first. warden init --analyst=off writes it off.
+  enabled: true
+{{- end}}
   module: analyst.anthropic
   config:
     model: claude-opus-5-5
     api_key_env: ANTHROPIC_API_KEY
 
 auditors:
-  - module: auditor.sshd
   - module: auditor.listeners
     config: { expected: {{ports .F.Listening}} }   # what was listening when init ran
-  - module: auditor.sysctl
-  - module: auditor.suid
-  - module: auditor.updates
-audit:
-  every: 24h
+{{- if .O.Webhook}}
 
 notifiers:
-  - module: notifier.stdout    # the journal: journalctl -u warden
-{{- if .O.Webhook}}
   - module: notifier.webhook
     config: { url_env: WARDEN_WEBHOOK_URL, format: {{.O.Webhook}}, min_severity: high }   # URL in /etc/warden/warden.env
 {{- end}}
-reporting:
-  alert_min_severity: high
-  digest_every: 24h
-
-metrics:
-  listen: 127.0.0.1:9477
 
 web:
   listen: {{if .O.Web}}127.0.0.1:9478{{else}}""{{end}}   # loopback only: ssh -L 9478:127.0.0.1:9478 <host>
   token_env: WARDEN_WEB_TOKEN  # in /etc/warden/warden.env
-
-chat:
-  enabled: false
 `))

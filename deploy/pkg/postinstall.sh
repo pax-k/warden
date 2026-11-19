@@ -24,7 +24,7 @@ getent passwd warden >/dev/null ||
 install -d -m 0755 /etc/warden /etc/warden/rules.d
 
 if [ ! -e /etc/warden/warden.yaml ]; then
-  "$bin" init ||
+  "$bin" init --write ||
     echo "warden: init failed; write /etc/warden/warden.yaml (see /usr/share/doc/warden/warden.example.yaml), then: systemctl start warden-enforcer warden" >&2
 fi
 

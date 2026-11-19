@@ -1,0 +1,5 @@
+# Profile "nginx": access logs in the combined format (nginx and Apache),
+# read from sources tagged nginx. Path probes come from detector.pathprobe
+# and the http rules.
+parsers:
+  - module: parser.nginx

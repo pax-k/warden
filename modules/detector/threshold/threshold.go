@@ -38,7 +38,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("detector.threshold", func() module.Module { return &Detector{} }) }
+func init() {
+	module.Register("detector.threshold", func() module.Module { return &Detector{} })
+	module.DeclareSends("detector.threshold", module.SendsNothing, "")
+}
 
 // Rule types.
 const (

@@ -1,5 +1,12 @@
 # warden configuration. Copy to /etc/warden/warden.yaml and adjust.
 # Validate with: warden check -c /etc/warden/warden.yaml
+#
+# This file is complete on its own. `warden init` writes a shorter one that
+# names profiles instead (profiles: [ssh, nginx]); they are merged under it,
+# after the base profile, from /usr/share/warden/catalogue/profiles/. Files
+# in /etc/warden/conf.d/*.yaml are merged after the profiles and before this
+# file: maps merge, later values win, lists append, and a value tagged
+# !replace replaces. `warden config explain` shows the merged result.
 
 host: ""                       # defaults to hostname
 data_dir: /var/lib/warden

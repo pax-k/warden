@@ -17,7 +17,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("chat.offline", func() module.Module { return &Chat{} }) }
+func init() {
+	module.Register("chat.offline", func() module.Module { return &Chat{} })
+	module.DeclareSends("chat.offline", module.SendsNothing, "")
+}
 
 // Chat is the scripted provider.
 type Chat struct{}

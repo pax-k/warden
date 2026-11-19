@@ -27,7 +27,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("notifier.sighting", func() module.Module { return &Notifier{} }) }
+func init() {
+	module.Register("notifier.sighting", func() module.Module { return &Notifier{} })
+	module.DeclareSends("notifier.sighting", module.SendsAttacker, "the configured MISP or STIX target (addresses, counts, times, rule ids)")
+}
 
 type config struct {
 	Target      string         `yaml:"target"` // misp | stix-file

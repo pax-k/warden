@@ -131,18 +131,26 @@ Every failure path gets a metric and shows on the dashboard health tile.
 
 ## R6: fingerprinting and profiles
 
-- `warden init` inspects the host: listeners (existing auditor), systemd
-  units, known log paths, installed packages. It picks profiles such as
-  `base`, `ssh`, `nginx`, `php`, `wordpress`, `node`, `postgres`, `docker`.
-- A profile is a config fragment: sources, parsers, detectors and the packs to
-  turn on.
-- Merge order `base → detected profiles → /etc/warden/conf.d/* → warden.yaml`.
-  Maps merge deep; later scalars win; lists append; `!replace` on a key
-  replaces instead of appending. Same code for profiles and `conf.d`.
-- Output is a proposed `warden.yaml` plus an explanation of why each profile was
-  picked. It writes only with `--write`, never overwrites without a backup,
-  and always starts in `mode: dryrun`.
-- `warden config explain` prints the merged config with the source of each value.
+Built in v0.4 (#19). What shipped, where it differs from the first sketch:
+
+- `warden init` reads `catalogue/services.yaml` (sshd, nginx, Apache, Caddy,
+  Traefik) and picks a profile for each service whose log the warden user
+  can read. Systemd units, packages and listening ports add to the reason; a
+  port alone is not evidence. php, wordpress, node, postgres and docker
+  profiles wait for parsers and H1's service catalogue (v0.6); postfix waits
+  for #51.
+- A profile (`catalogue/profiles/<name>.yaml`) holds parsers, detectors,
+  enrichers, auditors and pack dirs. Sources stay in `warden.yaml`, written
+  by init, because log paths differ per host; so do policy rules, whose
+  order matters and would otherwise land behind the profile's.
+- Merge order `base → profiles named in warden.yaml → /etc/warden/conf.d/* →
+  warden.yaml`. Maps merge deep; later scalars win; lists append; `!replace`
+  on a value replaces. Same code for profiles and `conf.d`, in
+  `internal/config/merge.go`, used by the daemon and the enforcer.
+- init prints the proposal with a reason for each profile; `--write` writes
+  it after a backup, always `mode: dryrun`.
+- `warden config explain` prints the merged config with the source of each
+  value.
 
 ## R7: container logs
 

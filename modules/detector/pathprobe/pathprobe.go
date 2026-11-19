@@ -16,7 +16,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("detector.pathprobe", func() module.Module { return &Detector{} }) }
+func init() {
+	module.Register("detector.pathprobe", func() module.Module { return &Detector{} })
+	module.DeclareSends("detector.pathprobe", module.SendsNothing, "")
+}
 
 // Pattern is a case-insensitive substring of the normalized path or raw URI.
 type Pattern struct {

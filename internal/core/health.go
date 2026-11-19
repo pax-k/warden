@@ -205,6 +205,9 @@ func bytesText(n uint64) string {
 
 func (e *Engine) analystHealth() HealthItem {
 	it := HealthItem{Component: "analyst", Status: HealthOff, Reason: "disabled"}
+	if e.analystIdle != "" {
+		it.Reason = e.analystIdle // information, not a warning
+	}
 	if e.analyst == nil {
 		return it
 	}

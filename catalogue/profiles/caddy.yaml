@@ -1,0 +1,24 @@
+# Profile "caddy": Caddy's JSON access log (`log { format json }`), read
+# from sources tagged caddy. It gives the same http.req events as nginx, so
+# path probes and the http rules work unchanged.
+#
+# request.remote_ip is the TCP peer. Use request.client_ip only when Caddy's
+# trusted_proxies is set, or a client can name any address in a header.
+parsers:
+  - name: caddy
+    module: parser.json
+    config:
+      tags: [caddy]
+      kind: http.req
+      match: { logger: http.log.access }
+      src_ip: request.remote_ip
+      time: ts
+      time_format: unix
+      fields:
+        method: request.method
+        uri: request.uri
+        proto: request.proto
+        status: status
+        bytes: size
+        ua: request.headers.User-Agent
+        host: request.host

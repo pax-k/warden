@@ -20,7 +20,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("analyst.openaicompat", func() module.Module { return &Analyst{} }) }
+func init() {
+	module.Register("analyst.openaicompat", func() module.Module { return &Analyst{} })
+	module.DeclareSends("analyst.openaicompat", module.SendsAttacker, "the configured base_url (incident evidence and the events the model asks for)")
+}
 
 type config struct {
 	BaseURL   string        `yaml:"base_url"` // e.g. http://127.0.0.1:11434/v1

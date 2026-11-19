@@ -1,0 +1,74 @@
+# Profile "base": merged first into every warden.yaml that names profiles.
+# Installed to /usr/share/warden/catalogue/profiles/ and replaced on upgrade.
+# Override a value in /etc/warden/conf.d/*.yaml or warden.yaml; see
+# `warden config explain` for where each value comes from.
+data_dir: /var/lib/warden
+ctl_socket: /run/wardend/ctl.sock
+log_level: info
+
+pipeline:
+  queue_size: 10000
+  retention: 168h
+
+rules:
+  # your own packs, and packs shipped with warden (nuclei-cves: CVE probe
+  # paths); new packs start in monitor mode
+  dirs: [/etc/warden/rules.d, /usr/share/warden/packs]
+  on_error: keep
+
+enrichers:
+  # Country and network owner; run "warden geoip update" once, then monthly
+  # (warden-geoip.timer). IP geolocation by DB-IP (https://db-ip.com), CC BY 4.0.
+  - module: enricher.geoip
+  # CDNs, search crawlers and research scanners (bundled MISP warninglists,
+  # CC0): policy asks before automatically blocking them.
+  - module: enricher.warninglist
+  # CDN, WAF and cloud ranges (ProjectDiscovery cdncheck, MIT; bundled, kept
+  # current by warden-intel.timer): never ban a CDN or WAF edge.
+  - module: enricher.cdncheck
+  # Known exploited CVEs (CISA KEV) and EPSS scores for CVE-labelled
+  # incidents and the policy kev match; data from warden-intel.timer.
+  - module: enricher.cve
+
+detectors:
+  # scanner paths (rule packs add their own); the threshold rules are in
+  # warden.yaml, since where they are installed differs
+  - module: detector.pathprobe
+    config:
+      threshold: 3
+      window: 10m
+
+correlation:
+  window: 1h
+
+policy:
+  mode: dryrun
+  rate_limit: { max_actions: 60, per: 1h }
+  max_ttl: 168h
+  escalation:
+    block_ip: [1h, 24h, 168h]
+  default: ask
+
+enforcer:
+  socket: /run/warden/enforcer.sock
+  socket_group: warden
+  on_unreachable: queue
+
+auditors:
+  - module: auditor.sysctl
+  - module: auditor.suid
+  - module: auditor.updates
+audit:
+  every: 24h
+
+notifiers:
+  - module: notifier.stdout    # the journal: journalctl -u warden
+reporting:
+  alert_min_severity: high
+  digest_every: 24h
+
+metrics:
+  listen: 127.0.0.1:9477
+
+chat:
+  enabled: false

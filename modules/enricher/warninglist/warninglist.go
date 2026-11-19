@@ -32,7 +32,10 @@ import (
 //go:embed lists.json
 var listsJSON []byte
 
-func init() { module.Register("enricher.warninglist", func() module.Module { return &Enricher{} }) }
+func init() {
+	module.Register("enricher.warninglist", func() module.Module { return &Enricher{} })
+	module.DeclareSends("enricher.warninglist", module.SendsNothing, "")
+}
 
 // List is one bundled warninglist.
 type List struct {
