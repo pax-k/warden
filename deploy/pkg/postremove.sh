@@ -6,8 +6,8 @@
 set -e
 if [ "$1" = purge ]; then
   rm -rf /var/lib/warden
-  rm -f /etc/warden/warden.yaml /etc/warden/warden.yaml.bak-* /etc/warden/warden.env
-  rmdir /etc/warden/rules.d /etc/warden 2>/dev/null || true
+  rm -f /etc/warden/warden.yaml /etc/warden/warden.yaml.bak-* /etc/warden/warden.env /etc/warden/init.env
+  rmdir /etc/warden/rules.d /etc/warden/conf.d /etc/warden 2>/dev/null || true
   if command -v nft >/dev/null 2>&1; then nft delete table inet warden 2>/dev/null || true; fi
 fi
 [ -d /run/systemd/system ] && systemctl daemon-reload || true

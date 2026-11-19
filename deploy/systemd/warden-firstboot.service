@@ -1,0 +1,37 @@
+[Unit]
+Description=warden: write a config on the first boot of a cloned image
+Documentation=https://github.com/pax-k/warden/blob/main/docs/rarecloud-pilot.md
+# Enabled by "warden reset --for-image" on an image; it runs once on a
+# clone's first boot, only when there is no config, then disables itself so
+# later boots don't order the services after it. Never replaces a config.
+ConditionPathExists=!/etc/warden/warden.yaml
+After=network-online.target
+Wants=network-online.target
+Before=warden-enforcer.service warden.service
+
+[Service]
+Type=oneshot
+# Settings saved by the first-boot kit (WARDEN_NEVER_TOUCH, WARDEN_TARGET, ...).
+EnvironmentFile=-/etc/warden/init.env
+ExecStart=/usr/local/bin/warden init --write --config /etc/warden/warden.yaml
+ExecStartPost=/bin/systemctl disable warden-firstboot.service
+RemainAfterExit=yes
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/warden
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+# init reads interface addresses (netlink) and asks systemd about units; it
+# sends nothing.
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
+SystemCallFilter=@system-service
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target
