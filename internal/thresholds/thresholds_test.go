@@ -10,11 +10,11 @@ import (
 
 func TestReadWrite(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "t.yaml")
-	if err := Write(p, File{ModelVersion: "jev-1.13.0", Questions: map[string]Cutoff{"intent": {Review: 0.2, Act: 0.95}}}); err != nil {
+	if err := Write(p, File{Model: "jev-1.13.0", Questions: map[string]Cutoff{"intent": {Review: 0.2, Act: 0.95}}}); err != nil {
 		t.Fatal(err)
 	}
 	f, err := Read(p)
-	if err != nil || f.Intent() != (Cutoff{0.2, 0.95}) || f.ModelVersion != "jev-1.13.0" {
+	if err != nil || f.Intent() != (Cutoff{0.2, 0.95}) || f.Model != "jev-1.13.0" {
 		t.Fatalf("%+v %v", f, err)
 	}
 	if (*File)(nil).Intent().Act != Never || (&File{}).Intent().Act != Never {

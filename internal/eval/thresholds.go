@@ -21,7 +21,7 @@ const minPerSide = 3
 // Without enough labels of a kind the cutoff stays at its default (Review
 // 0, Act Never): the LLM keeps deciding.
 func ComputeThresholds(c Candidate, now time.Time) thresholds.File {
-	t := thresholds.File{Generated: now.UTC(), By: c.By, ModelVersion: c.ModelVersion, Labels: len(c.samples),
+	t := thresholds.File{Generated: now.UTC(), By: c.By, Model: c.ModelVersion, Labels: len(c.samples),
 		Questions: map[string]thresholds.Cutoff{"intent": {Review: 0, Act: Never}},
 		Note:      "computed by warden eval on the labelled corpus; review: below it the scores may say benign; act: at or above it they may say malicious; between, the LLM decides"}
 	s := append([]Sample(nil), c.samples...)

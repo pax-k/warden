@@ -34,6 +34,7 @@ const (
 	cascadeUnsure    = "unsure"     // between review and act, or not enough evidence
 	cascadeDisagree  = "disagree"   // the scores say benign where a rule fired
 	cascadeRulesWeak = "rules_weak" // confident, but no rule of confidence 2+
+	cascadeModel     = "model"      // the file's cutoffs were measured on another model
 )
 
 func (e *Engine) cascadeOn() bool {
@@ -92,6 +93,9 @@ func (e *Engine) cascadeDecision(inc *model.Incident, stateHash string) string {
 	if sc.StateHash != stateHash {
 		return cascadeStale
 	}
+	if v := e.casc.th.ModelVersion(); v != "" && v != sc.ModelVersion {
+		return cascadeModel // rerun warden eval before the pin moves
+	}
 	p, ok := thresholds.MaliciousP(sc.Answers)
 	if !ok {
 		return cascadeNoScores
@@ -123,7 +127,8 @@ func intentAnswer(sc *model.Scores) string {
 
 // cascadeUrgency sends an incident below the alert threshold now when the
 // scorer says it is urgent (level 3) with a confidence at or above act.
-// It only brings a report forward: nothing is held back.
+// It only brings a report forward past reporting.alert_min_severity:
+// nothing is held back, and a notifier's own min_severity still applies.
 func (e *Engine) cascadeUrgency(inc model.Incident) {
 	if !e.cascadeOn() || e.casc == nil || inc.Scores == nil || inc.Severity >= e.cfg.Reporting.AlertMinSeverity {
 		return

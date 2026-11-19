@@ -46,7 +46,7 @@ func TestInvestigateCascade(t *testing.T) {
 	srv := fixtureServer(t, "investigate_1_tool.sse", "investigate_2_submit.sse")
 	p := provider(t, srv.URL)
 	th := filepath.Join(t.TempDir(), "th.yaml")
-	if err := thresholds.Write(th, thresholds.File{ModelVersion: "jev-1.13.0", Questions: map[string]thresholds.Cutoff{"intent": {Review: 0.2, Act: 0.9}}}); err != nil {
+	if err := thresholds.Write(th, thresholds.File{Model: "jev-1.13.0", Questions: map[string]thresholds.Cutoff{"intent": {Review: 0.2, Act: 0.9}}}); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir("../..")
@@ -63,8 +63,12 @@ func TestInvestigateCascade(t *testing.T) {
 			a := agent.New(ctx, e, agentCfg(), svc, "", nil)
 			inc := incidentFor(t, e, "198.51.100.23")
 			r, err := a.RunNowTrigger(ctx, agent.JobInvestigate, inc.ID, "incident")
-			if err == nil || r.Status != store.RunSkipped || !strings.Contains(r.Error, "cascade") {
+			if err != nil || r.Status != store.RunDone {
 				t.Fatalf("run %+v err %v", r, err)
+			}
+			item, err := e.Store().ItemFor(ctx, agent.JobInvestigate, inc.ID)
+			if err != nil || !strings.Contains(item.Body, "From Jev's scores") || item.RunID != r.ID {
+				t.Fatalf("a cascaded incident needs its case: %+v %v", item, err)
 			}
 			got, _ := e.Store().GetIncident(ctx, inc.ID)
 			if got.Assessment == nil || got.Assessment.By != "cascade:scorer.sure" {

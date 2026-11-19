@@ -332,8 +332,11 @@ as before: the scores unsure, saying benign where a rule fired, failing, or
 out of budget. The scores can agree with the rules; they can never be why a
 serious incident skips the LLM. An incident below
 `reporting.alert_min_severity` that the scorer rates most urgent (level 3)
-with a confidence at or above `act` is reported at once; urgency never holds
-a report back.
+with a confidence at or above `act` is reported at once (a notifier's own
+`min_severity` still applies); urgency never holds a report back. The
+cutoffs are for the model `warden eval` measured: when the scores come from
+another model version, the LLM runs until `warden eval` is rerun. `warden
+doctor` reads the file and says the cutoff in use.
 
 ```yaml
 scorer:

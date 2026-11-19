@@ -19,9 +19,10 @@ import (
 // recordedScorer answers with Jev's recorded answer for an SSH brute force
 // (testdata/jev/bruteforce-answer.json, jev-1.13.0), changed per test row.
 type recordedScorer struct {
-	mu   sync.Mutex
-	edit func(map[string]any) // changes the recorded answers; nil keeps them
-	fail error
+	mu      sync.Mutex
+	edit    func(map[string]any) // changes the recorded answers; nil keeps them
+	fail    error
+	version string // overrides the recorded model version
 }
 
 var cascScorer = &recordedScorer{}
@@ -75,6 +76,9 @@ func (r *recordedScorer) Score(context.Context, module.ScorerState) (*model.Scor
 		}
 		out = append(out, ma)
 	}
+	if r.version != "" {
+		resp.Model = r.version
+	}
 	return &model.Scores{Model: "jev-1.13.0", ModelVersion: resp.Model, QuestionsVersion: 1, Verdict: "malicious", Confidence: 1, Answers: out, Summary: "Likely credential attack (from scores)"}, nil
 }
 
@@ -106,7 +110,7 @@ analyst: {enabled: true, module: analyst.counting, min_severity: info}
 func cascadeEngine(t *testing.T, ruleConf, extra string) (*Engine, *store.Store) {
 	t.Helper()
 	th := filepath.Join(t.TempDir(), "th.yaml")
-	if err := thresholds.Write(th, thresholds.File{ModelVersion: "jev-1.13.0", Labels: 15,
+	if err := thresholds.Write(th, thresholds.File{Model: "jev-1.13.0", Labels: 15,
 		Questions: map[string]thresholds.Cutoff{"intent": {Review: 0.2, Act: 0.9}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -137,12 +141,16 @@ func TestCascadeTable(t *testing.T) {
 		{"confident but disagreeing: benign on a confidence-3 rule", "3", setIntent(map[string]any{"benign_automation": 0.95, "recon_scan": 0.05}, "benign_automation", 0.95), nil, true, cascadeDisagree},
 		{"confident, but the rule is low confidence", "1", nil, nil, true, cascadeRulesWeak},
 		{"scorer error", "3", nil, errors.New("scorer.jev: Too Many Requests, retry after 30s"), true, cascadeNoScores},
+		{"cutoffs measured on another model", "3", nil, nil, true, cascadeModel},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
 			cascScorer.mu.Lock()
-			cascScorer.edit, cascScorer.fail = tt.edit, tt.fail
+			cascScorer.edit, cascScorer.fail, cascScorer.version = tt.edit, tt.fail, ""
+			if tt.result == cascadeModel {
+				cascScorer.version = "jev-1.14.0"
+			}
 			cascScorer.mu.Unlock()
 			analystCalls = nil
 			e, st := cascadeEngine(t, tt.ruleConf, "")
@@ -173,7 +181,7 @@ func TestCascadeTable(t *testing.T) {
 func TestCascadeOffInShadow(t *testing.T) {
 	ctx := context.Background()
 	cascScorer.mu.Lock()
-	cascScorer.edit, cascScorer.fail = nil, nil
+	cascScorer.edit, cascScorer.fail, cascScorer.version = nil, nil, ""
 	cascScorer.mu.Unlock()
 	analystCalls = nil
 	e, st, _ := newTestEngine(t, strings.Replace(cascadeRules, "RULECONF", "3", 1)+"scorer: {enabled: true, module: scorer.cascade}\n")
@@ -205,7 +213,7 @@ func TestCascadeWithoutThresholds(t *testing.T) {
 func TestCascadeUrgency(t *testing.T) {
 	ctx := context.Background()
 	cascScorer.mu.Lock()
-	cascScorer.edit, cascScorer.fail = nil, nil // recorded urgency: level 3 at 0.93
+	cascScorer.edit, cascScorer.fail, cascScorer.version = nil, nil, "" // recorded urgency: level 3 at 0.93
 	cascScorer.mu.Unlock()
 	e, st := cascadeEngine(t, "3", "reporting: {alert_min_severity: critical}\n")
 	bruteforce(ctx, e, "198.51.100.93", 4) // a high incident: below critical

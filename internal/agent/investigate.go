@@ -118,7 +118,13 @@ func investigate(ctx context.Context, a *Agent, t task, r *store.AgentRun) error
 		return errUnchanged
 	}
 	if t.trigger != "manual" && a.e.Cascade(ctx, inc, ev) {
-		return errCascaded
+		// The scores were confident and agreed with the rules: the
+		// incident is assessed without the model, and gets its case.
+		fresh, err := a.e.Store().GetIncident(ctx, inc.ID)
+		if err != nil || fresh.Assessment == nil {
+			return fmt.Errorf("cascade: reading the assessment back: %w", err)
+		}
+		return caseItem(ctx, a, fresh, fresh.Assessment, r)
 	}
 	var as *model.Assessment
 	submit := chat.Tool{
@@ -145,7 +151,12 @@ func investigate(ctx context.Context, a *Agent, t task, r *store.AgentRun) error
 		a.log.Warn("agent: decision log write failed", "incident", inc.ID, "err", logErr)
 	}
 
-	// One open case per incident: a later run updates it.
+	return caseItem(ctx, a, inc, as, r)
+}
+
+// caseItem opens or updates the incident's case in the inbox: one open
+// case per incident, a later run updates it.
+func caseItem(ctx context.Context, a *Agent, inc *model.Incident, as *model.Assessment, r *store.AgentRun) error {
 	now := a.e.Now()
 	item, err := a.e.Store().ItemFor(ctx, JobInvestigate, inc.ID)
 	if errors.Is(err, store.ErrNotFound) {

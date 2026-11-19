@@ -319,7 +319,8 @@ table uses the malicious probability `warden eval` measures
 above `act` when a rule of label confidence 2+ fired and the intent is not
 `not_enough_evidence`; run on `review` or below (the scores disagree),
 between the two, without such a rule, on a scorer error, an exhausted
-budget, or scores for an older state. `warden_cascade_total{result}` counts
+budget, scores for an older state, or scores from a model version other
+than the file's. `warden_cascade_total{result}` counts
 each outcome. A skipped incident is assessed by `cascade:<scorer>` from the
 scores (verdict, confidence, the templated summary), through the same
 decision log and report path as the analyst. Urgency level 3 at `act`

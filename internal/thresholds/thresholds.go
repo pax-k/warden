@@ -22,7 +22,7 @@ const Never = 1.01
 type File struct {
 	Generated    time.Time         `yaml:"generated"`
 	By           string            `yaml:"by"`
-	ModelVersion string            `yaml:"model_version"`
+	Model        string            `yaml:"model_version"`
 	Labels       int               `yaml:"labels"`
 	Questions    map[string]Cutoff `yaml:"questions"`
 	Note         string            `yaml:"note"`
@@ -45,6 +45,14 @@ func (f *File) Intent() Cutoff {
 		return c
 	}
 	return Cutoff{Review: 0, Act: Never}
+}
+
+// ModelVersion is the model the cutoffs were measured on; "" for none.
+func (f *File) ModelVersion() string {
+	if f == nil {
+		return ""
+	}
+	return f.Model
 }
 
 // Read loads a thresholds file.
@@ -71,7 +79,7 @@ func Write(path string, f File) error {
 	if err != nil {
 		return err
 	}
-	head := fmt.Sprintf("# warden eval thresholds for %s (%s), read by the cascade (scorer.shadow: false).\n", f.ModelVersion, f.By)
+	head := fmt.Sprintf("# warden eval thresholds for %s (%s), read by the cascade (scorer.shadow: false).\n", f.Model, f.By)
 	return os.WriteFile(path, append([]byte(head), b...), 0o644)
 }
 
