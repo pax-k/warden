@@ -995,8 +995,11 @@ collector.
 
 New detection can ship as a file instead of a release. A rule pack is one
 YAML file with a `pack:` header (id, version, description, references, mode,
-optional expiry) plus `threshold:` rules and `pathprobe:` patterns; see
+optional expiry) plus sections: `threshold:` rules, `pathprobe:` patterns and
+`ua_classes:` (User-Agent classes that come before the built-in ones, for
+example your own monitoring); see
 [packs/examples/example-cms-cve.yaml](../packs/examples/example-cms-cve.yaml).
+A key no engine knows is refused as an unknown section.
 
 ```bash
 sudo install -d -m 0755 /etc/warden/rules.d

@@ -19,8 +19,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/pax-k/warden/internal/correlate"
-	"github.com/pax-k/warden/modules/detector/pathprobe"
-	"github.com/pax-k/warden/modules/detector/threshold"
+	"github.com/pax-k/warden/internal/packs/section"
 	"github.com/pax-k/warden/pkg/clock"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
@@ -147,14 +146,31 @@ func FixtureParsers(ctx context.Context, clk clock.Clock) ([]module.Parser, erro
 }
 
 // fixtureDetectors builds fresh detectors for a pack, the way the daemon
-// would run it. A built-in data pack runs inside its module.
+// would run it. A built-in data pack runs inside its module (its section's
+// BuiltinUnits).
 func fixtureDetectors(p *Pack) ([]module.Detector, error) {
-	if p.Builtin && p.UsedBy == "detector.pathprobe" {
-		d, err := pathprobe.New(pathprobe.RuleID, p.PathProbe, pathprobe.Options{})
-		if err != nil {
-			return nil, err
+	if p.Builtin {
+		var out []module.Detector
+		for _, s := range p.Sections {
+			sec, _ := section.Lookup(s.Name)
+			if sec.BuiltinUnits == nil {
+				continue
+			}
+			units, err := sec.BuiltinUnits(s.Rules)
+			if err != nil {
+				return nil, err
+			}
+			for _, u := range units {
+				d, err := u.Build()
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, d)
+			}
 		}
-		return []module.Detector{d}, nil
+		if len(out) > 0 {
+			return out, nil
+		}
 	}
 	pds, err := compile(p, nil, nil)
 	if err != nil {
@@ -353,23 +369,29 @@ func fixtureLines(p *Pack, f *Fixture) ([]string, error) {
 }
 
 // ParseRuleFile reads a plain rule file ({rules: [...], tests: [...]}, the
-// rule_files of detector.threshold) as a pack, so its tests can run too.
+// rule_files of detector.threshold) as a pack with a threshold section, so
+// its tests can run too.
 func ParseRuleFile(b []byte, source string) (*Pack, error) {
 	var rf struct {
-		Rules []threshold.Rule `yaml:"rules"`
-		Tests []Fixture        `yaml:"tests"`
+		Rules yaml.Node `yaml:"rules"`
+		Tests []Fixture `yaml:"tests"`
 	}
 	if err := yaml.Unmarshal(b, &rf); err != nil {
 		return nil, fmt.Errorf("%s: %w", source, err)
 	}
-	if len(rf.Rules) == 0 {
+	if rf.Rules.Kind == 0 || len(rf.Rules.Content) == 0 {
 		return nil, fmt.Errorf("%s: no rules", source)
 	}
-	if err := threshold.ValidateRules(rf.Rules); err != nil {
+	sec, ok := section.Lookup("threshold")
+	if !ok {
+		return nil, fmt.Errorf("%s: the threshold section is not registered (built without detector.threshold?)", source)
+	}
+	rules, err := sec.Decode(&rf.Rules)
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w", source, err)
 	}
 	base := strings.TrimSuffix(filepath.Base(source), filepath.Ext(source))
-	p := &Pack{Meta: Meta{ID: "rules." + base, Version: 1, Mode: ModeEnforce}, Threshold: rf.Rules, Tests: rf.Tests, Source: source}
+	p := &Pack{Meta: Meta{ID: "rules." + base, Version: 1, Mode: ModeEnforce}, Sections: []Section{{Name: "threshold", Rules: rules}}, Tests: rf.Tests, Source: source}
 	for i := range p.Tests {
 		if err := p.Tests[i].validate(i); err != nil {
 			return nil, fmt.Errorf("%s: %w", source, err)

@@ -1,0 +1,126 @@
+// Package section is the registry of rule pack sections (G6a): each
+// top-level key of a pack other than `pack:` and `tests:` belongs to an
+// engine that registered it (threshold, pathprobe, ua_classes, and later
+// YARA, attribution, shape, exec). internal/packs loads, validates,
+// compiles, tests and backtests packs through this registry and imports no
+// concrete detector or parser; the engines register from their own
+// packages.
+package section
+
+import (
+	"bytes"
+	"fmt"
+	"slices"
+	"sort"
+	"sync"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/pax-k/warden/pkg/module"
+)
+
+// Unit is one detector a section compiles for a pack.
+type Unit struct {
+	// Name is the detector's name within the pack ("pack:<id>/<name>").
+	Name string
+	// Def is the definition the detector is built from: a reload reuses a
+	// detector (and keeps its window state) when its Def is unchanged.
+	Def any
+	// Build makes a fresh detector.
+	Build func() (module.Detector, error)
+}
+
+// Rules is one section of one pack, decoded and validated.
+type Rules interface {
+	// Len is how many entries the section holds (a pack with none in any
+	// section is refused).
+	Len() int
+	// RuleIDs are the rule ids the section adds to a pack, which must not
+	// clash with any other rule.
+	RuleIDs(packID string) []string
+	// Units are the detectors it compiles to; data sections have none.
+	Units(packID string) ([]Unit, error)
+}
+
+// Section is one registered section kind.
+type Section struct {
+	// Name is the top-level YAML key.
+	Name string
+	// Decode reads and validates the section's node.
+	Decode func(n *yaml.Node) (Rules, error)
+	// Builtin, when set, is a data pack shipped in the binary for this
+	// section, read by UsedBy (a module id).
+	Builtin []byte
+	UsedBy  string
+	// BuiltinUnits, when set, are the detectors the built-in pack runs as
+	// inside its module (its fixtures run through them).
+	BuiltinUnits func(r Rules) ([]Unit, error)
+	// Install, for data sections, hands the section's content from every
+	// active pack (built-in first) to the module that uses it.
+	Install func(all []Rules) error
+}
+
+var (
+	mu       sync.RWMutex
+	sections = map[string]Section{}
+)
+
+// Register adds a section. It panics on a bad or duplicate registration,
+// which is a build bug (registration runs in init).
+func Register(s Section) {
+	mu.Lock()
+	defer mu.Unlock()
+	switch {
+	case s.Name == "" || s.Name == "pack" || s.Name == "tests" || s.Decode == nil:
+		panic(fmt.Sprintf("section: bad registration %q", s.Name))
+	case sections[s.Name].Name != "":
+		panic(fmt.Sprintf("section: %q registered twice", s.Name))
+	}
+	sections[s.Name] = s
+}
+
+// Lookup returns a registered section.
+func Lookup(name string) (Section, bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+	s, ok := sections[name]
+	return s, ok
+}
+
+// Names lists the registered sections, sorted.
+func Names() []string {
+	mu.RLock()
+	defer mu.RUnlock()
+	out := make([]string, 0, len(sections))
+	for n := range sections {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Unregister removes a section (tests only).
+func Unregister(name string) {
+	mu.Lock()
+	defer mu.Unlock()
+	delete(sections, name)
+}
+
+// Strict decodes n into out and refuses unknown fields, so a typo in a
+// pack fails it instead of silently dropping a rule.
+func Strict(n *yaml.Node, out any) error {
+	b, err := yaml.Marshal(n)
+	if err != nil {
+		return err
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	if err := dec.Decode(out); err != nil {
+		// The decoder's line numbers count from the section's start.
+		return fmt.Errorf("in the section starting at line %d: %w", n.Line, err)
+	}
+	return nil
+}
+
+// Known reports whether name is a registered section (for error messages).
+func Known(name string) bool { return slices.Contains(Names(), name) }

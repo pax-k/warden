@@ -11,6 +11,7 @@ import (
 	_ "embed"
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	"gopkg.in/yaml.v3"
 )
@@ -87,7 +88,17 @@ func (c *Classifier) Classify(ua string) string {
 	return Other
 }
 
-var std = New(nil)
+// std is the shared classifier: operator packs' classes first (G6a), then
+// the built-in table. Swapped whole on a pack reload.
+var std atomic.Pointer[Classifier]
 
-// Classify uses the default table.
-func Classify(ua string) string { return std.Classify(ua) }
+func init() { std.Store(New(nil)) }
+
+// Classify uses the shared table.
+func Classify(ua string) string { return std.Load().Classify(ua) }
+
+// SetPackClasses puts operator packs' classes ahead of the built-in table
+// (nil goes back to the built-in table alone).
+func SetPackClasses(cs []Class) {
+	std.Store(New(append(append([]Class{}, cs...), Default...)))
+}

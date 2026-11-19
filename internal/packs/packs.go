@@ -19,6 +19,8 @@
 //	pathprobe:                 # detector.pathprobe patterns, scored per pack
 //	  - { contains: "{{constructor", weight: 3 }
 //
+// Every other top-level key is a section registered by the engine it belongs
+// to (internal/packs/section): threshold, pathprobe and ua_classes today.
 // Each pack is validated on its own: an error or an id clash fails that pack
 // only. Packs in monitor mode decide as usual but never execute (policy turns
 // their verdicts into dry runs). Built-in packs are data read by modules
@@ -41,9 +43,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/pax-k/warden/internal/core"
-	"github.com/pax-k/warden/modules/detector/pathprobe"
-	"github.com/pax-k/warden/modules/detector/threshold"
-	"github.com/pax-k/warden/modules/parser/uaclass"
+	"github.com/pax-k/warden/internal/packs/section"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
 )
@@ -66,11 +66,10 @@ type Meta struct {
 
 // Pack is one parsed rule pack.
 type Pack struct {
-	Meta      Meta                `yaml:"pack"`
-	Threshold []threshold.Rule    `yaml:"threshold"`
-	PathProbe []pathprobe.Pattern `yaml:"pathprobe"`
-	UAClasses []uaclass.Class     `yaml:"ua_classes"` // built-in packs only
-	Tests     []Fixture           `yaml:"tests"`      // samples the pack must handle as expected
+	Meta  Meta      `yaml:"pack"`
+	Tests []Fixture `yaml:"tests"` // samples the pack must handle as expected
+	// Sections are the pack's registered sections, in the pack's order.
+	Sections []Section `yaml:"-"`
 
 	Source  string    `yaml:"-"`
 	Builtin bool      `yaml:"-"`
@@ -79,26 +78,80 @@ type Pack struct {
 	expires time.Time // zero: never
 }
 
+// Section is one section of a pack.
+type Section struct {
+	Name  string
+	Rules section.Rules
+}
+
+// Section returns the pack's section by name, or nil.
+func (p *Pack) Section(name string) section.Rules {
+	for _, s := range p.Sections {
+		if s.Name == name {
+			return s.Rules
+		}
+	}
+	return nil
+}
+
 var idRE = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,62}[a-z0-9]$`)
 
-// PathProbeRuleID is the rule id of a pack's path-probe section.
-func PathProbeRuleID(packID string) string { return packID + "-path-probe" }
-
 // Parse decodes and validates one pack. Unknown fields are errors, so typos
-// don't silently disable a rule.
+// don't silently disable a rule; a top-level key no engine registered is an
+// unknown section.
 func Parse(b []byte, source string, builtin bool) (*Pack, error) {
+	var doc struct {
+		Meta  Meta                 `yaml:"pack"`
+		Tests []Fixture            `yaml:"tests"`
+		Rest  map[string]yaml.Node `yaml:",inline"`
+	}
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
-	p := &Pack{}
-	if err := dec.Decode(p); err != nil {
+	if err := dec.Decode(&doc); err != nil {
 		return nil, fmt.Errorf("%s: %w", source, err)
 	}
+	p := &Pack{Meta: doc.Meta, Tests: doc.Tests}
 	sum := sha256.Sum256(b)
 	p.Source, p.Builtin, p.Hash = source, builtin, hex.EncodeToString(sum[:])
+	for _, name := range keyOrder(b, doc.Rest) {
+		sec, ok := section.Lookup(name)
+		if !ok {
+			return nil, fmt.Errorf("%s: unknown section %q (sections: pack, tests, %s)", source, name, strings.Join(section.Names(), ", "))
+		}
+		n := doc.Rest[name]
+		r, err := sec.Decode(&n)
+		if err != nil {
+			return nil, fmt.Errorf("%s: pack %s: %s: %w", source, p.Meta.ID, name, err)
+		}
+		p.Sections = append(p.Sections, Section{Name: name, Rules: r})
+	}
 	if err := p.validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", source, err)
 	}
 	return p, nil
+}
+
+// keyOrder lists the section keys in the order the pack writes them, so its
+// rules list in that order too.
+func keyOrder(b []byte, rest map[string]yaml.Node) []string {
+	var root yaml.Node
+	var out []string
+	if yaml.Unmarshal(b, &root) == nil && len(root.Content) == 1 && root.Content[0].Kind == yaml.MappingNode {
+		m := root.Content[0]
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if _, ok := rest[m.Content[i].Value]; ok {
+				out = append(out, m.Content[i].Value)
+			}
+		}
+	}
+	if len(out) != len(rest) { // cannot happen for a document that decoded; keep every key
+		out = out[:0]
+		for k := range rest {
+			out = append(out, k)
+		}
+		sort.Strings(out)
+	}
+	return out
 }
 
 func (p *Pack) validate() error {
@@ -125,17 +178,12 @@ func (p *Pack) validate() error {
 		}
 		p.expires = t.AddDate(0, 0, 1) // inclusive: active through that day (UTC)
 	}
-	if len(p.UAClasses) > 0 && !p.Builtin {
-		return fmt.Errorf("pack %s: ua_classes is only supported in built-in packs", m.ID)
+	n := 0
+	for _, s := range p.Sections {
+		n += s.Rules.Len()
 	}
-	if len(p.Threshold) == 0 && len(p.PathProbe) == 0 && len(p.UAClasses) == 0 {
+	if n == 0 {
 		return fmt.Errorf("pack %s: no rules", m.ID)
-	}
-	if err := threshold.ValidateRules(p.Threshold); err != nil {
-		return fmt.Errorf("pack %s: %w", m.ID, err)
-	}
-	if err := pathprobe.ValidatePatterns(p.PathProbe); err != nil {
-		return fmt.Errorf("pack %s: %w", m.ID, err)
 	}
 	for i := range p.Tests {
 		if err := p.Tests[i].validate(i); err != nil {
@@ -148,17 +196,8 @@ func (p *Pack) validate() error {
 // RuleIDs are the ids of the pack's rules.
 func (p *Pack) RuleIDs() []string {
 	var ids []string
-	for _, r := range p.Threshold {
-		ids = append(ids, r.ID)
-	}
-	if len(p.PathProbe) > 0 {
-		ids = append(ids, PathProbeRuleID(p.Meta.ID))
-		for _, pat := range p.PathProbe {
-			if len(pat.CVE) > 0 {
-				ids = append(ids, pathprobe.AnsweredRuleID(PathProbeRuleID(p.Meta.ID)))
-				break
-			}
-		}
+	for _, s := range p.Sections {
+		ids = append(ids, s.Rules.RuleIDs(p.Meta.ID)...)
 	}
 	return ids
 }
@@ -174,22 +213,22 @@ func (p *Pack) info() core.PackInfo {
 	}
 }
 
-// Builtin returns the packs shipped in the binary. They are data read by
-// modules (UsedBy) and are not compiled into extra detectors.
+// Builtin returns the packs shipped in the binary: the data packs that
+// registered sections carry (path-probe defaults, User-Agent classes). They
+// are read by their modules (UsedBy) and are not compiled into extra
+// detectors.
 func Builtin() []*Pack {
 	var out []*Pack
-	for _, b := range []struct {
-		name, usedBy string
-		yaml         []byte
-	}{
-		{"pathprobe-defaults", "detector.pathprobe", pathprobe.PackYAML},
-		{"ua-classes", "parser.nginx", uaclass.PackYAML},
-	} {
-		p, err := Parse(b.yaml, "builtin:"+b.name, true)
+	for _, name := range section.Names() {
+		sec, _ := section.Lookup(name)
+		if sec.Builtin == nil {
+			continue
+		}
+		p, err := Parse(sec.Builtin, "builtin:"+name, true)
 		if err != nil {
 			panic(err) // covered by tests; a broken built-in pack is a build bug
 		}
-		p.UsedBy = b.usedBy
+		p.Source, p.UsedBy = "builtin:"+p.Meta.ID, sec.UsedBy
 		out = append(out, p)
 	}
 	return out
@@ -205,6 +244,8 @@ type Result struct {
 	// to its inner detector, so the next Build can reuse unchanged ones and
 	// keep their window state.
 	Cache map[string]module.Detector
+	// active are the loaded, unexpired operator packs (for data sections).
+	active []*Pack
 }
 
 // Build loads the built-in packs and every *.yaml file in dirs, validates each
@@ -285,6 +326,7 @@ func BuildReusing(dirs []string, taken map[string]string, now time.Time, cache m
 			}
 			res.Detectors = append(res.Detectors, dets...)
 			res.Info = append(res.Info, info)
+			res.active = append(res.active, p)
 		}
 	}
 	return res
@@ -299,55 +341,33 @@ func clash(p *Pack, used map[string]string) error {
 	return nil
 }
 
-// Compile turns a pack into detectors: one per threshold rule (so a reload can
-// keep the state of unchanged rules) and one for its path-probe patterns.
+// Compile turns a pack into detectors through its sections: one per
+// threshold rule (so a reload can keep the state of unchanged rules), one
+// for its path-probe patterns, and so on.
 func Compile(p *Pack) ([]core.PackDetector, error) { return compile(p, nil, nil) }
 
 func compile(p *Pack, reuse, keep map[string]module.Detector) ([]core.PackDetector, error) {
 	var out []core.PackDetector
-	add := func(name string, def any, build func() (module.Detector, error)) error {
-		key := name + "@" + defHash(def)
-		inner, ok := reuse[key]
-		if !ok {
-			d, err := build()
-			if err != nil {
-				return err
-			}
-			inner = d
-		}
-		if keep != nil {
-			keep[key] = inner
-		}
-		out = append(out, core.PackDetector{Name: name, Detector: &annotated{Detector: inner, p: p, mode: p.Meta.Mode}})
-		return nil
-	}
-	byID := map[string]threshold.Rule{}
-	for _, r := range p.Threshold {
-		byID[r.ID] = r
-	}
-	for _, r := range p.Threshold {
-		// A correlation rule carries the match-only rules it references, so
-		// editing one of those also changes its definition hash.
-		set := []threshold.Rule{r}
-		for _, ref := range r.Rules {
-			set = append(set, byID[ref])
-		}
-		id := r.ID
-		if err := add("pack:"+p.Meta.ID+"/"+r.ID, set, func() (module.Detector, error) {
-			d, err := threshold.NewDetector(set, 0)
-			if err != nil {
-				return nil, err
-			}
-			return d.ListOnly(id), nil
-		}); err != nil {
+	for _, s := range p.Sections {
+		units, err := s.Rules.Units(p.Meta.ID)
+		if err != nil {
 			return nil, err
 		}
-	}
-	if len(p.PathProbe) > 0 {
-		if err := add("pack:"+p.Meta.ID+"/path-probe", p.PathProbe, func() (module.Detector, error) {
-			return pathprobe.New(PathProbeRuleID(p.Meta.ID), p.PathProbe, pathprobe.Options{})
-		}); err != nil {
-			return nil, err
+		for _, u := range units {
+			name := "pack:" + p.Meta.ID + "/" + u.Name
+			key := name + "@" + defHash(u.Def)
+			inner, ok := reuse[key]
+			if !ok {
+				d, err := u.Build()
+				if err != nil {
+					return nil, err
+				}
+				inner = d
+			}
+			if keep != nil {
+				keep[key] = inner
+			}
+			out = append(out, core.PackDetector{Name: name, Detector: &annotated{Detector: inner, p: p, mode: p.Meta.Mode}})
 		}
 	}
 	return out, nil
@@ -391,7 +411,28 @@ func (a *annotated) Rules() []module.RuleInfo {
 func Apply(e *core.Engine, dirs []string, now time.Time) *Result {
 	res := Build(dirs, e.NonPackRuleIDs(), now)
 	e.SetPacks(res.Detectors, res.Modes, res.Info)
+	res.installData()
 	return res
+}
+
+// installData hands each data section (ua_classes) the content of the
+// active operator packs, so a reload that drops a pack drops its data too.
+func (res *Result) installData() {
+	for _, name := range section.Names() {
+		sec, _ := section.Lookup(name)
+		if sec.Install == nil {
+			continue
+		}
+		var all []section.Rules
+		for _, p := range res.active {
+			if r := p.Section(name); r != nil {
+				all = append(all, r)
+			}
+		}
+		if err := sec.Install(all); err != nil {
+			res.Errors = append(res.Errors, fmt.Errorf("section %s: %w", name, err))
+		}
+	}
 }
 
 // packOf returns the pack id of a compiled detector name ("pack:<id>/<rule>").
