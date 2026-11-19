@@ -306,9 +306,11 @@ Milestone brief (draft, not yet approved): [v0.5-mvp.md](milestones/v0.5-mvp.md)
 - **G4** (#131) LLM provider parity: `chat.openaicompat` (agent on a local
   model), one token ledger for analyst, chat, agent and scorer, a chat tool
   registry. Before A1 and J1.
-- **G6** (#134) Pack-section registry: packs, fixtures, backtest, coverage and
-  drafts for any engine. I7's YARA packs use it in v0.5; E3's `attribution:`,
-  E4b's `shape:`, I9's osquery and K4's `exec:` sections later.
+- **G6** Pack-section registry, split on 2026-11-19: **G6a** (#134, v0.5)
+  packs, fixtures, backtest and coverage for any section, which I7's YARA
+  packs use; **G6b** (#195, v0.5, after G6a) drafts for any section and a `Condition`
+  interface, which H6 uses. E3's `attribution:`, E4b's `shape:`, I9's osquery
+  and K4's `exec:` sections come later.
   [Extensibility map](extensibility-map.md#g6-pack-section-registry).
 - **P1** (#5) `detector.baseline`: per-minute series per key, per account and
   host-wide; per-account profile (usual sources, hours). Prediction behind a

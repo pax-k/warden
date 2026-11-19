@@ -235,7 +235,7 @@ These limits are the safety model; making them configurable would weaken it.
 | G5 store role interfaces (landed, #143) | [#132](https://github.com/pax-k/warden/issues/132) | v0.4 Production on RareCloud | P0c decision log (#3), J1, A1 |
 | G10 one source for release facts (Debian and Ubuntu) | [#133](https://github.com/pax-k/warden/issues/133) | v0.4 Production on RareCloud | distribution plan D0 |
 | G10b the RHEL family in the lab and smoke | [#175](https://github.com/pax-k/warden/issues/175) | v0.6 Coverage and posture | Rocky, AlmaLinux and CentOS Stream in the lab; G7b (#174) |
-| G6 pack-section registry | [#134](https://github.com/pax-k/warden/issues/134) | v0.5 MVP | I7 YARA packs (#52); then I9 osquery pack (#54), runtime-exploits E3 `attribution:` (#122) and E4b `shape:` (#123) sections, K4 `exec:` (#92) |
+| G6 pack-section registry | [#134](https://github.com/pax-k/warden/issues/134) (G6a), [#195](https://github.com/pax-k/warden/issues/195) (G6b) | v0.5 MVP | I7 YARA packs (#52); then I9 osquery pack (#54), runtime-exploits E3 `attribution:` (#122) and E4b `shape:` (#123) sections, K4 `exec:` (#92) |
 | G7a Ubuntu CVE data and `CVESource` | [#135](https://github.com/pax-k/warden/issues/135) | v0.4 Production on RareCloud | I13's Ubuntu leftover; A4 retro-hunt (#110) |
 | G7b the `pkgmgr` interface | [#174](https://github.com/pax-k/warden/issues/174) | v0.6 Coverage and posture | G10b (#175) |
 | G8 action-kind registry and composite actuators | [#136](https://github.com/pax-k/warden/issues/136) | v0.9 Kernel and prevention | `source.ebpf` actuators (#58), R9 deny-map (#22); needs an ADR |
@@ -317,7 +317,11 @@ ua_classes become registered sections; fixtures, backtest, coverage (through
 `RuleLister`) and drafts work for any section; `internal/packs` and
 `internal/drafts` stop importing concrete detectors; `ua_classes` in operator
 packs; a `Condition` interface with `lang:` on threshold rules (expr stays the
-default). In v0.5 because I7's YARA packs need it; the runtime-exploits plan
+default). Split on 2026-11-19: G6a (#134, v0.5) is the registry and
+packs, fixtures, backtest and coverage through it (what I7's YARA packs
+need); G6b (#195, v0.5, after G6a) is drafts for any section and the
+`Condition` interface (H6's drafted parsers need it). In v0.5 because I7's
+YARA packs need it; the runtime-exploits plan
 adds two more sections in v0.7: `attribution:` (E3, #122) and `shape:` (E4b,
 #123). Land G6 before E3, so those are registered sections instead of two more
 special cases.
