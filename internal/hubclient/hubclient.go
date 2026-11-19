@@ -315,13 +315,16 @@ func validOrigin(s string) bool {
 	return s != "" && len(s) <= 128 && !strings.ContainsAny(s, " \t\n/")
 }
 
-// clean bounds the approver, which another host wrote.
+// clean keeps the approver, which another host wrote, to an actor's
+// characters (ctl:alice, web:bob@example.com) and 100 bytes, since it ends
+// up in a reason the operator, the dashboard and the chat agent read.
 func clean(s string) string {
 	s = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
-			return -1
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', strings.ContainsRune(":._@-+", r):
+			return r
 		}
-		return r
+		return -1
 	}, s)
 	if len(s) > 100 {
 		s = s[:100]
