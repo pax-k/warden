@@ -311,6 +311,13 @@ export interface Action {
   status: 'pending' | 'queued' | 'applied' | 'dryrun' | 'denied' | 'rejected' | 'reverted' | 'expired' | 'failed';
   created: string /* RFC3339 */;
   set?: SetSpec;
+  /**
+   * ApprovedBy and ApprovedAt say who approved a pending action and when
+   * (P0d's actor). They travel with the published action to exporters,
+   * so a hub sees which bans an operator approved.
+   */
+  approved_by?: string;
+  approved_at?: string /* RFC3339 */;
 }
 /**
  * Receipt records an applied action and how to undo it.

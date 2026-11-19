@@ -19,6 +19,7 @@ import (
 	"github.com/pax-k/warden/internal/chat"
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/core"
+	"github.com/pax-k/warden/internal/drafts"
 	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/pkg/model"
 )
@@ -28,6 +29,7 @@ const (
 	JobInvestigate = "investigate"
 	JobBriefing    = "briefing"
 	JobCompromise  = "compromise"
+	JobReview      = "review" // false-positive review (A3a)
 )
 
 // job describes one kind of work: its priority (higher runs first) and its
@@ -44,6 +46,7 @@ var jobs = map[string]job{
 	// Compromise follow-up runs first and keeps a reserve of its own.
 	JobCompromise:  {name: JobCompromise, priority: 90, share: 0.3, run: compromise},
 	JobInvestigate: {name: JobInvestigate, priority: 50, share: 0.8, run: investigate},
+	JobReview:      {name: JobReview, priority: 30, share: 0.2, run: review},
 	JobBriefing:    {name: JobBriefing, priority: 20, share: 0.2, run: brief},
 }
 
@@ -105,6 +108,20 @@ func New(ctx context.Context, e *core.Engine, cfg config.Agent, svc *chat.Servic
 	e.RegisterHealth("agent", a.health)
 	if a.active() {
 		e.SetBriefer(a.briefer)
+		e.SetFeedbackHook(func(_ model.ReportKind, acts []model.Action) {
+			for _, act := range acts {
+				if reviewable(act) {
+					a.enqueue(task{job: JobReview, ref: act.ID, trigger: "feedback"})
+					return // one review per decision
+				}
+			}
+		})
+		if svc != nil {
+			// The review queues rule drafts; the agent has its own drafts
+			// service over the same store (no Load: approved drafts are
+			// the dashboard's).
+			svc.SetDrafts(drafts.New(e, "", log))
+		}
 		e.SetSignalHook(func(id, _ string, sig model.Signal) {
 			if compromiseSignal(sig) {
 				a.enqueue(task{job: JobCompromise, ref: id, trigger: "signal:" + sig.RuleID})

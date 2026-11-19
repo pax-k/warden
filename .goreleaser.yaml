@@ -20,6 +20,7 @@ archives:
       - LICENSE
       - docs/*
       - deploy/warden.example.yaml   # deploy/**/* skips files directly in deploy/
+      - deploy/hub.example.yaml
       - deploy/**/*
       - rules/*
       - packs/*.yaml     # shipped packs (nuclei-cves, yara-webshells)
@@ -72,6 +73,10 @@ nfpms:
         dst: /usr/lib/systemd/system/warden-scan.timer
       - src: build/pkg/systemd/warden-firstboot.service
         dst: /usr/lib/systemd/system/warden-firstboot.service
+      - src: build/pkg/systemd/warden-hub.service
+        dst: /usr/lib/systemd/system/warden-hub.service
+      - src: deploy/hub.example.yaml
+        dst: /usr/share/doc/warden/hub.example.yaml
       - src: rules/*.yaml
         dst: /usr/share/warden/rules/
       - src: packs/*.yaml

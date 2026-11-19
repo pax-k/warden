@@ -7,6 +7,8 @@ package http
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,6 +34,9 @@ type config struct {
 	Index      string            `yaml:"index"`       // elastic_bulk index (default warden-ocsf); splunk index
 	Headers    map[string]string `yaml:"headers"`
 	Timeout    time.Duration     `yaml:"timeout"`
+	// CAFile pins the server's CA (a warden-hub with its own certificate):
+	// only certificates it signed are accepted. Empty uses the system roots.
+	CAFile string `yaml:"ca_file"`
 }
 
 // Exporter implements module.Exporter.
@@ -67,7 +72,22 @@ func (x *Exporter) Provision(_ context.Context, d module.Deps, c module.Config) 
 	if cfg.TokenEnv != "" && os.Getenv(cfg.TokenEnv) == "" {
 		return fmt.Errorf("exporter.http: token_env %s is not set", cfg.TokenEnv)
 	}
-	x.cfg, x.client, x.host = cfg, &http.Client{Timeout: cfg.Timeout}, d.Host
+	client := &http.Client{Timeout: cfg.Timeout}
+	if cfg.CAFile != "" {
+		pem, err := os.ReadFile(cfg.CAFile)
+		if err != nil {
+			return fmt.Errorf("exporter.http: ca_file: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return fmt.Errorf("exporter.http: ca_file %s holds no PEM certificate", cfg.CAFile)
+		}
+		if !strings.HasPrefix(cfg.URL, "https://") {
+			return errors.New("exporter.http: ca_file needs an https:// url")
+		}
+		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}
+	}
+	x.cfg, x.client, x.host = cfg, client, d.Host
 	return nil
 }
 

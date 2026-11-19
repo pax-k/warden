@@ -247,6 +247,11 @@ type Action struct {
 	Status     ActionStatus  `json:"status" tstype:"'pending' | 'queued' | 'applied' | 'dryrun' | 'denied' | 'rejected' | 'reverted' | 'expired' | 'failed'"`
 	Created    time.Time     `json:"created"`
 	Set        *SetSpec      `json:"set,omitempty"`
+	// ApprovedBy and ApprovedAt say who approved a pending action and when
+	// (P0d's actor). They travel with the published action to exporters,
+	// so a hub sees which bans an operator approved.
+	ApprovedBy string     `json:"approved_by,omitempty"`
+	ApprovedAt *time.Time `json:"approved_at,omitempty"`
 }
 
 // Receipt records an applied action and how to undo it.

@@ -40,6 +40,7 @@ component as ok, warn, fail or off.
 | **An agent cap is reached** (a fourth follow-up on a case or one past depth 2, an auditor run twice within an hour, more open agent watches than `agent.max_watches`) | The tool call is refused with the reason, and the run goes on without it. | `agent.max_watches` (the follow-up and audit limits are fixed) | `warden_agent_followups_refused_total{reason}`, `warden_agent_audits_refused_total`, `warden_agent_watches_refused_total` | (none) |
 | **More urgent items than `agent.urgent_per_day`** | Past the cap, urgent items stay urgent in the inbox but are not sent to the notifiers until the next UTC day. | `agent.urgent_per_day` (default 5) | `warden_agent_urgent_sent_total`, `warden_agent_urgent_suppressed_total` | (none) |
 | **The Compromise follow-up's model call fails** | The urgent item is stored anyway, with what warden did (the watch, the sshd audit) and a note to check the account by hand. | `agent.timeout` | `warden_agent_runs_total{job="compromise",status="failed"}` | `agent: warn` while runs fail |
+| **The false-positive review answers with an allowlist** (or a never_touch entry, an exception, disabling the rule) | The answer is refused and the model is told to narrow the rule; if it gives no narrower rule, an FYI says so. Nothing about protection changes. | (none) | `warden_agent_review_refused_total` | (none) |
 | **An agent watch reaches its TTL** | It stops and stays listed as disabled; the operator can switch it on again. | (fixed: 7 days, 30 at most) | `warden_watches_expired_total` | (none) |
 | **The agent's queue is full** (more than 256 waiting) | New work is dropped and counted; a later escalation of the same incident queues it again. | `agent.max_concurrent` | `warden_agent_dropped_total{job}` | (none) |
 | **The agent's provider has no key or fails to start** | No job runs, and the analyst keeps assessing incidents as configured; the daemon starts as usual. | `agent.module`, its `api_key_env` | (none) | `agent: off` with "not configured: …" |
@@ -72,5 +73,21 @@ component as ok, warn, fail or off.
 | **A built-in source dies or changes format upstream** | The weekly `sources` workflow (`scripts/check-sources.sh`) downloads every built-in source without a key and checks it parses and is above a floor; on failure it opens an issue in this repository. Operators keep their last good copy until `max_age`. | (maintainers) | (none) | (none) |
 | **Integration client misbehaves** (wrong key, revoked key, too many requests) | `401` / `403` for a bad key or a missing scope; `429` past a burst of 30 requests, then 5 a second per key; bodies over 64 KiB are refused. A finding that arrives while the event queue is full or the pipeline is stopped is refused with `503`; the sender should retry. | `integrations.listen` | (logged per use) | (none) |
 | **GeoIP databases missing or broken** | Enrichment and the dashboard map stay off until the files exist; a broken update keeps the previous database. The enricher and the dashboard share one copy of the databases when they read the same files. | (none) | (logged) | (none) |
+
+## warden-hub
+
+The hub (`warden hub serve`, W1) is a separate server. Hosts send to it with
+`exporter.http`, whose outbox keeps every record until the hub takes it, so
+none of these failures loses data on a host.
+
+| Failure | Behaviour | Setting | Metric (on the hub, `/metrics` with the operator token) | Seen as |
+|---|---|---|---|---|
+| **A bad, revoked or under-scoped key** | `401`; the host's outbox retries and its `export` health item warns. | `warden hub key add\|revoke` | `warden_hub_ingest_total{result="unauthorized"}` | the host's `export` health |
+| **Bad keys from one address** (30 failed authentications in a minute) | `429` for that address for the rest of the minute; other addresses are unaffected. | (hardcoded) | `{result="rate_limited"}` | (none) |
+| **A host sends too fast** (over 120 requests a minute) | `429` with `Retry-After`; the outbox retries. | (hardcoded) | `{result="rate_limited"}` | the host's `export` health |
+| **A batch is too big or malformed** (body over 4 MiB, a line over 64 KiB, a line that isn't a JSON record with `metadata.uid`) | `400`; the whole batch is refused, nothing of it stored. | (hardcoded) | `{result="too_large"\|"malformed"}` | the host's `export` health |
+| **The hub can't write hub.db** (disk full, locked) | `500`; the outbox retries. | `data_dir` | `{result="store_error"}` | the hub's journal |
+| **A batch is sent again** (the outbox retried after a lost reply) | Stored once: records are deduplicated on (host, record id). | (none) | `{result="duplicate"}` | (none) |
+| **The fleet API without the operator token** | `401`; ingest is unaffected. | `token_env` | (none) | the hub logs a warning at start when the token is unset |
 
 Alerts go to the configured notifiers at most once per 15 minutes per kind.

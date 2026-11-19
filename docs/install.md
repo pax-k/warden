@@ -80,6 +80,8 @@ sudo dnf install ./warden_0.3.0_linux_amd64.rpm
 | `/etc/warden/warden.env` | secrets (API key, webhook URL, dashboard token), mode 0600 |
 | `/etc/warden/init.env` | settings the first-boot kit saved for clones (`WARDEN_NEVER_TOUCH`, ...) |
 | `/var/lib/warden/host-id` | this host's generated id, made on the daemon's first start |
+| `/usr/lib/systemd/system/warden-hub.service` | the hub (`warden hub serve`), not enabled by the package; its user `warden-hub` is created |
+| `/usr/share/doc/warden/hub.example.yaml` | the hub's config, to copy to `/etc/warden/hub.yaml` |
 | `/usr/lib/systemd/system/warden-firstboot.service` | enabled by `warden reset --for-image`: writes a config with `init --write` on a clone's first boot, then disables itself |
 | `/usr/share/doc/warden/warden.example.yaml` | every option, commented |
 
@@ -376,7 +378,9 @@ sudo install -m 0644 packs/*.yaml /usr/share/warden/packs/   # shipped packs (nu
 sudo install -d -m 0755 /usr/share/warden/catalogue /usr/share/warden/catalogue/profiles
 sudo install -m 0644 catalogue/*.yaml /usr/share/warden/catalogue/   # targets and services for warden init
 sudo install -m 0644 catalogue/profiles/*.yaml /usr/share/warden/catalogue/profiles/   # config profiles
-sudo install -m 0644 deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/   # includes warden-firstboot and the timers
+sudo install -m 0644 deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/   # includes warden-firstboot, warden-hub and the timers
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin warden-hub   # only for the hub
+sudo install -m 0644 deploy/hub.example.yaml /usr/share/doc/warden/          # the hub's example config
 sudo warden init --write                     # or copy and edit deploy/warden.example.yaml
 ```
 
@@ -591,6 +595,12 @@ and the steps. Agent jobs can also schedule follow-ups on their own cases
 add notes and mark a case urgent. Urgent items reach your notifiers at most
 `agent.urgent_per_day` times a day (default 5). The agent's watches expire
 after 7 days and are capped by `agent.max_watches` (default 10).
+
+When you reject a rule's proposal or unban an address a rule banned, the
+agent reviews the rule and drafts a **narrower rule**, with its simulation
+over your stored events, under Suggestions in the Inbox. You approve it on
+the Rules page like any draft. It never suggests an allowlist, a never_touch
+entry or disabling the rule. An answer that does is refused.
 
 `warden ctl health` shows `agent: off (not configured: …)` when the level is
 proactive but the provider has no key, and warns when its token budget is used
@@ -1055,6 +1065,58 @@ policy:
     - match: { kind: block_ip, by: "soar:soar-playbooks", max_ttl: 24h }
       decide: auto
 ```
+
+## warden-hub: one view of several hosts
+
+`warden hub serve` (the same binary) collects one customer's hosts'
+incidents and actions, pushed with the `exporter.http` they already have,
+and shows them through a small fleet API. It runs as its own unprivileged
+user (`warden-hub`), keeps its own `hub.db`, sends nothing off its host and
+has no privilege on the hosts ([ADR 0013](adr/0013-thin-hub.md)).
+
+On the hub machine:
+
+```bash
+sudo install -m 0644 /usr/share/doc/warden/hub.example.yaml /etc/warden/hub.yaml   # edit customer, listen, TLS
+echo "WARDEN_HUB_TOKEN=$(openssl rand -hex 24)" | sudo tee /etc/warden/hub.env >/dev/null; sudo chmod 600 /etc/warden/hub.env
+sudo systemctl enable --now warden-hub          # creates /var/lib/warden-hub
+sudo -u warden-hub warden hub key add web1     # prints the key once; repeat per host
+```
+
+It listens on `127.0.0.1:9480`; any other address needs `tls_cert` and
+`tls_key`, since host keys travel in headers. On each host, put the key in
+`/etc/warden/warden.env` as `WARDEN_HUB_KEY=...` and add:
+
+```yaml
+exporters:
+  - module: exporter.http
+    config: { url: https://hub.example.net:9480/hub/v1/ingest, token_env: WARDEN_HUB_KEY }
+    # with a hub certificate your own CA signed: ca_file: /etc/warden/hub-ca.pem
+```
+
+`ca_file` pins the CA: the exporter then trusts only certificates it
+signed, not the system roots.
+
+What the hub keeps and enforces:
+
+- The key decides the host: a record naming another host is stored under
+  the key's own. `warden hub key list` and `key revoke HOST` manage keys;
+  a revoked host's data stays.
+- Only incident and action records are kept (findings and the rest are
+  counted and dropped). Each record is stored once, so the outbox's retries
+  change nothing. Bodies are capped at 4 MiB, lines at 64 KiB, and each
+  key at 120 requests a minute.
+- Exported actions carry `approved_by` and `approved_at` when an operator
+  approved them.
+
+The fleet API, with `Authorization: Bearer <WARDEN_HUB_TOKEN>`:
+`GET /hub/v1/hosts` (each host with first and last seen and its open
+incidents), `GET /hub/v1/incidents[?host=web1&limit=500]` (newest first, at
+most 1,000; `more` says whether the list was cut), `GET /hub/v1/bans`
+(applied `block_ip` actions still in force, from every host; a host key
+with the `bans:read` scope may read it too) and `GET /metrics`. An address
+that fails authentication 30 times in a minute is refused for the rest of
+it. Record ids are kept for a week for deduplication.
 
 ## Sending warden's conclusions to a SIEM
 

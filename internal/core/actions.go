@@ -245,6 +245,7 @@ func (e *Engine) Approve(ctx context.Context, id string) (model.Action, error) {
 	}
 	key := activeKey(a.Kind, a.Target)
 	reason := "approved by " + Actor(ctx)
+	a.ApprovedBy, a.ApprovedAt = Actor(ctx), &now
 	var rec *model.Receipt
 	if dryrun {
 		a.Status = model.ActionDryRun
@@ -307,6 +308,9 @@ func (e *Engine) Reject(ctx context.Context, id string) (model.Action, error) {
 	}
 	e.publish(UpdateAction, a)
 	e.rep.Send(report.Feedback(e.cfg.Host, model.ReportRejected, []model.Action{a}, e.clock.Now()))
+	if e.feedbackHook != nil {
+		e.feedbackHook(model.ReportRejected, []model.Action{a})
+	}
 	return a, nil
 }
 
@@ -339,6 +343,9 @@ func (e *Engine) Unban(ctx context.Context, target string) (int, error) {
 	}
 	if len(reverted) > 0 {
 		e.rep.Send(report.Feedback(e.cfg.Host, model.ReportUnbanned, reverted, e.clock.Now()))
+		if e.feedbackHook != nil {
+			e.feedbackHook(model.ReportUnbanned, reverted)
+		}
 	}
 	e.mu.Lock()
 	delete(e.active, activeKey(model.ActBlockIP, target))
