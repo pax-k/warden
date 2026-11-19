@@ -49,7 +49,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | `parser.sshd` | Hardcoded | Regexes compiled in Go ([sshd.go:90-97](../modules/parser/sshd/sshd.go)) | Port to a generic parser's YAML pattern set (M) |
 | `parser.nginx` | Hardcoded | Combined/common format only, fixed time layout ([nginx.go:49-51](../modules/parser/nginx/nginx.go)) | Configurable `log_format` compiled to a regex (M) |
 | Generic regex / JSON parser | **Missing** | Every new format (Caddy, Traefik JSON, Postfix, auditd, Docker, Falco) needs Go code | `parser.regex` / `parser.json`: named captures or JSON paths mapped onto Event (M) |
-| `uaclass` | Hardcoded data | Embedded table; operator packs cannot set `ua_classes` ([packs.go:128](../internal/packs/packs.go)) | Allow it in operator packs or parser config (S) |
+| `uaclass` | Pluggable data (G6a) | The built-in table, plus `ua_classes` from operator packs, which come first ([uaclass/pack.go](../modules/parser/uaclass/pack.go)) | — |
 | Event kinds and fields | Hardcoded | 5 kinds ([model.go:24-30](../pkg/model/model.go)); `integration.finding` is defined in core ([keys.go:35](../internal/core/keys.go)); field names are bare strings in enrichers, evidence, the chat prompt, rules YAML and the web UI | Field/kind registry in `pkg/model`, exported to TS through tygo (M) |
 
 ### Detection and rules
@@ -59,7 +59,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | `detector.threshold` engine | Configurable rules, hardcoded engine | Rule types switched in Go; fixed `when` environment ([threshold.go:44-50,495-516](../modules/detector/threshold/threshold.go)) | — |
 | expr-lang/expr | Hardcoded | `*vm.Program` stored in Rule ([threshold.go:113,149,448,525](../modules/detector/threshold/threshold.go)); the Sigma generator emits expr text ([sigma.go:519-525](../internal/packs/gen/sigma/sigma.go)) | `Condition` interface plus `lang:` on rules, so CEL or others can sit beside expr (M) |
 | `detector.pathprobe` | Mixed | `http.req` only; fixed path/uri/status fields; key is src_ip; ATT&CK label fixed ([pathprobe.go:183,206-228,331](../modules/detector/pathprobe/pathprobe.go)) | Config keys `kind`, `fields`, `key`, `labels` (S) |
-| Rule packs | **Hardcoded section set** | `Pack` has only `threshold`, `pathprobe`, `ua_classes`, and unknown fields are errors; compile is wired to those two detectors ([packs.go:44-46,68-74,306-353](../internal/packs/packs.go)) | `RegisterSection(name, decode, validate, compile)`, so native Sigma or CEL packs plug in (M) |
+| Rule packs | Pluggable (G6a) | Sections register from their own packages (`internal/packs/section`: threshold, pathprobe, ua_classes); `internal/packs` loads, compiles, tests, backtests and lists coverage through the registry and imports no concrete detector; unknown keys are unknown sections | A new engine (YARA, attribution, shape, exec) is one `section.Register` |
 | Drafts (chat and UI) | Hardcoded | Threshold rules only, `block_ip` only ([drafts/service.go:60-76](../internal/drafts/service.go), [sim.go:63-77](../internal/drafts/sim.go)) | Follows the section registry (S) |
 | Pack fixtures | Mixed | Parsers are provisioned with `EmptyConfig`, so a config-driven parser can't be fixture-tested ([fixtures.go:90-113](../internal/packs/fixtures.go)) | Fixtures carry parser config (S) |
 | rulestest coverage | Hardcoded | Switches on `"detector.threshold"` ([rulestest/fixtures.go:111](../internal/rulestest/fixtures.go)) | Use `RuleLister` (S) |
@@ -323,7 +323,9 @@ packs; a `Condition` interface with `lang:` on threshold rules (expr stays the
 default). Split on 2026-11-19: G6a (#134, v0.5) is the registry and
 packs, fixtures, backtest and coverage through it (what I7's YARA packs
 need); G6b (#195, v0.5, after G6a) is drafts for any section and the
-`Condition` interface (H6's drafted parsers need it). In v0.5 because I7's
+`Condition` interface (H6's drafted parsers need it). G6a done (2026-11-19): the
+registry is `internal/packs/section`; the replay simulator moved to
+`internal/simulate`, so `internal/packs` no longer depends on drafts. In v0.5 because I7's
 YARA packs need it; the runtime-exploits plan
 adds two more sections in v0.7: `attribution:` (E3, #122) and `shape:` (E4b,
 #123). Land G6 before E3, so those are registered sections instead of two more

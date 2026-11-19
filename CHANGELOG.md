@@ -6,6 +6,11 @@ Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
 ### Added
+- Rule pack sections are a registry: `threshold`, `pathprobe` and
+  `ua_classes` register from their own engines, and fixtures, backtests and
+  coverage work for any section. A key no engine knows fails the pack as an
+  unknown section. Operator packs may now carry `ua_classes:`, which come
+  before the built-in User-Agent classes.
 - Agent and chat tools computed in code: `timeline`, `related_keys`,
   `evidence`, `rule_stats`, `retro_hunt` (a CVE, a path fragment or a feed),
   `simulate_rule` (replays a candidate rule without saving it), and `scores`
