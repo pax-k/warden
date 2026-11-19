@@ -16,6 +16,7 @@ import (
 	"github.com/pax-k/warden/internal/evidence"
 	"github.com/pax-k/warden/internal/policy"
 	"github.com/pax-k/warden/internal/report"
+	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
 )
@@ -35,6 +36,8 @@ type analystRunner struct {
 	mu       sync.Mutex
 	lastErr  string          // last failed call, cleared by a success
 	errSince time.Time       // when calls started failing
+	logErr   string          // last failed decision-log write, cleared by a success
+	logSince time.Time       // when decision-log writes started failing
 	queued   map[string]bool // incident IDs queued or in flight
 	day      string
 	used     int
@@ -184,9 +187,35 @@ func (r *analystRunner) handle(ctx context.Context, id string) {
 	e.mu.Unlock()
 	// Analyst proposals are always "ask", so this is empty unless policy
 	// changes; kept so an automatic decision is never left unapplied.
+	r.logDecision(ctx, inc.ID, as, acts)
 	acts = e.applyAll(ctx, acts, autos)
 	e.publish(UpdateIncident, snap)
 	e.rep.Send(report.Incident(e.cfg.Host, &snap, acts))
+}
+
+// logDecision writes the assessment to the decision log. A failed write is
+// logged, counted and shown in health; the assessment itself still stands.
+func (r *analystRunner) logDecision(ctx context.Context, incidentID string, as *model.Assessment, acts []model.Action) {
+	e := r.e
+	d := store.DecisionRecord{ID: model.NewID(as.Time), IncidentID: incidentID, Time: as.Time, By: as.By,
+		Model: as.Model, ModelVersion: as.ModelVersion, EvidenceHash: as.EvidenceHash,
+		Verdict: as.Verdict, Confidence: as.Confidence, Answers: as.Answers, ActionIDs: []string{}}
+	for _, a := range acts {
+		d.ActionIDs = append(d.ActionIDs, a.ID)
+	}
+	err := e.store.SaveDecision(ctx, d)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err != nil {
+		e.log.Error("decision log: write failed", "incident", incidentID, "err", err)
+		e.Metrics.Inc("warden_decision_log_errors_total")
+		if r.logErr == "" {
+			r.logSince = time.Now()
+		}
+		r.logErr = err.Error()
+		return
+	}
+	r.logErr = ""
 }
 
 var validVerdicts = map[string]bool{"malicious": true, "suspicious": true, "benign": true, "unknown": true}
@@ -238,6 +267,17 @@ func truncRunes(s string, n int) string {
 	return s[:n]
 }
 
+// maxAnswers bounds the typed answers kept from one assessment.
+const maxAnswers = 10
+
+// clamp01 bounds a model-written probability to [0, 1]; NaN becomes 0.
+func clamp01(p float64) float64 {
+	if math.IsNaN(p) {
+		return 0
+	}
+	return math.Max(0, math.Min(1, p))
+}
+
 // sanitizeAssessment enforces the output contract regardless of what the model
 // returned: known verdict, bounded confidence and text, at most a few
 // block_ip proposals, all attributed to the analyst (so policy forces "ask").
@@ -247,11 +287,24 @@ func sanitizeAssessment(a *model.Assessment, by string, now time.Time) {
 	if !validVerdicts[a.Verdict] {
 		a.Verdict = "unknown"
 	}
-	if math.IsNaN(a.Confidence) {
-		a.Confidence = 0
-	}
-	a.Confidence = math.Max(0, math.Min(1, a.Confidence))
+	a.Confidence = clamp01(a.Confidence)
 	a.Summary = truncRunes(a.Summary, 4000)
+	a.Model, a.ModelVersion = truncRunes(a.Model, 200), truncRunes(a.ModelVersion, 200)
+	var answers []model.Answer
+	for _, ans := range a.Answers {
+		if len(answers) >= maxAnswers || ans.Question == "" {
+			continue
+		}
+		ans.Question, ans.Answer = truncRunes(ans.Question, 100), truncRunes(ans.Answer, 200)
+		ans.Probability = clamp01(ans.Probability)
+		answers = append(answers, ans)
+	}
+	if len(answers) == 0 {
+		// Until typed questions exist (decision-models Phase 3), the verdict
+		// and its confidence are the one answer.
+		answers = []model.Answer{{Question: "verdict", Answer: a.Verdict, Probability: a.Confidence}}
+	}
+	a.Answers = answers
 	var ps []model.Proposal
 	for _, p := range a.Proposals {
 		if p.Kind != model.ActBlockIP || len(ps) >= maxAnalystProposals {
@@ -349,6 +402,9 @@ func (r *analystRunner) health() HealthItem {
 		it.Status, it.Reason, it.Since = HealthWarn, "calls failing: "+r.lastErr, &since
 	case r.day == time.Now().UTC().Format("2006-01-02") && r.used >= r.e.cfg.Analyst.DailyBudget:
 		it.Status, it.Reason = HealthWarn, fmt.Sprintf("daily budget of %d calls used up; incidents are not assessed until tomorrow (UTC)", r.e.cfg.Analyst.DailyBudget)
+	case r.logErr != "":
+		since := r.logSince
+		it.Status, it.Reason, it.Since = HealthWarn, "decision log writes failing: "+r.logErr, &since
 	}
 	return it
 }

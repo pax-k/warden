@@ -79,6 +79,19 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 		}
 		write(w, out, nil)
 	})
+	// The decision log (P0c): each analyst assessment with its model,
+	// evidence hash, answers and the labels operators gave it.
+	mux.HandleFunc("GET /v1/decision-log", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		f := store.DecisionFilter{IncidentID: q.Get("incident"), By: q.Get("by"), Limit: limit(r)}
+		var err error
+		if f.Since, err = parseTime(q.Get("since"), e.Now(), time.Time{}); err != nil {
+			badRequest(w, err)
+			return
+		}
+		v, err := st.FindDecisions(r.Context(), f)
+		write(w, emptyIfNil(v), err)
+	})
 	mux.HandleFunc("GET /v1/actions", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		v, err := st.FindActions(r.Context(), store.ActionFilter{Status: model.ActionStatus(q.Get("status")),

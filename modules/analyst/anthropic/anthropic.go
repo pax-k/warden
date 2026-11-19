@@ -123,6 +123,7 @@ func (a *Analyst) Assess(ctx context.Context, inc *model.Incident, tb module.Too
 					results = append(results, sdk.NewBetaToolResultBlock(tu.ID, err.Error(), true))
 					continue
 				}
+				as.Model, as.ModelVersion = a.cfg.Model, string(resp.Model)
 				return as, nil
 			}
 			out, err := triage.RunTool(ctx, tb, tu.Name, raw)
