@@ -44,6 +44,17 @@ type BacktestSummary struct {
 	WouldAsk   int       `json:"would_ask"`
 	WouldDeny  int       `json:"would_deny"` // refused, e.g. never_touch: a sign the pack is too broad
 	Error      string    `json:"error,omitempty"`
+
+	// A YARA pack's backtest (I7b), from the first full scan after this
+	// version loaded: hits on the clean copies (scan.clean_roots) and on
+	// files unchanged since the run before, both likely false positives.
+	Kind          string         `json:"kind,omitempty"` // "yara"; empty for a log replay
+	CleanRoots    []string       `json:"clean_roots,omitempty"`
+	CleanFiles    int            `json:"clean_files,omitempty"`
+	CleanHits     int            `json:"clean_hits,omitempty"`
+	UnchangedHits int            `json:"unchanged_hits,omitempty"`
+	RuleHits      map[string]int `json:"rule_hits,omitempty"` // per rule id, both kinds
+	Samples       []string       `json:"samples,omitempty"`   // up to 5 paths that hit
 }
 
 // PackDetector is a compiled detector from a rule pack.
@@ -76,10 +87,19 @@ func (e *Engine) SetPacks(dets []PackDetector, modes map[string]string, info []P
 
 // Packs lists the rule packs and their state.
 func (e *Engine) Packs() []PackInfo {
-	if p := e.packInfo.Load(); p != nil {
-		return append([]PackInfo(nil), *p...)
+	p := e.packInfo.Load()
+	if p == nil {
+		return nil
 	}
-	return nil
+	out := append([]PackInfo(nil), *p...)
+	for i := range out {
+		if out[i].Backtest == nil {
+			if bt, ok := e.yaraBacktest(out[i].ID, out[i].Hash); ok {
+				out[i].Backtest = &bt
+			}
+		}
+	}
+	return out
 }
 
 // ruleInMonitor reports whether a proposal comes from a rule in monitor mode:

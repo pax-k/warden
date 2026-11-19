@@ -294,6 +294,14 @@ func (r *Reloader) Register(st store.RuleReloads) func(*http.ServeMux) {
 			}
 			bt, ok := r.loadBacktest(req.Context(), req.PathValue("id"))
 			if !ok {
+				// A YARA pack's backtest is the scan job's (I7b); the
+				// engine keeps it.
+				for _, in := range r.e.Packs() {
+					if in.ID == req.PathValue("id") && in.Backtest != nil && in.Backtest.Kind == "yara" {
+						writeJSON(w, http.StatusOK, storedBacktest{Summary: *in.Backtest})
+						return
+					}
+				}
 				writeJSON(w, http.StatusNotFound, map[string]string{"error": "no backtest for this pack yet"})
 				return
 			}

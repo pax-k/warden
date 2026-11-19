@@ -54,6 +54,9 @@ type Report struct {
 	// pack is backtested on (I7b). Its hits are false positives, never
 	// findings.
 	Clean *CleanRun `json:"clean,omitempty"`
+	// Previous is set when the job had the previous run's cache, so
+	// Hit.Unchanged means something.
+	Previous bool `json:"previous_run,omitempty"`
 }
 
 // DraftResult is one draft's clean scan: how many files it matched, and
@@ -217,6 +220,7 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 	rep := Report{Started: clk.Now(), Roots: o.Roots, Hits: []Hit{}}
 	deadline := rep.Started.Add(o.Budget)
 	old, prevRun := loadCache(o.CachePath, rulesKey(packs))
+	rep.Previous = prevRun != nil
 	next := &cache{Rules: old.Rules, Files: map[string]cacheEntry{}}
 	seen := map[string]bool{}
 	for _, p := range packs {
