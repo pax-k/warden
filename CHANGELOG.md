@@ -8,6 +8,13 @@
   incidents, bans in force and the shared bans waiting there, with a link
   to its own dashboard (`dashboards:` in `hub.yaml`). Read only. Also
   `GET /hub/v1/fleet`.
+- YARA rule drafts (I8c): the chat agent and the Rules page can draft one
+  YARA rule. The nightly `warden-scan.service` runs pending drafts over
+  `scan.roots` as a clean scan; the draft shows how many files it would
+  match (never findings). Approving one writes a pack of its own in
+  monitor to `data_dir/packs.d`, which the daemon and `warden scan` load
+  with `rules.dirs`. The chat agent cannot approve or promote. A YARA rule
+  named like its pack gets the pack's id as its rule id.
 - Rule drafts work for any pack section that allows them, written as
   `<section>: [entry]`; a bare rule is still a threshold draft. Threshold
   rules take `lang:` for their `when:` condition (`expr`, the default); an

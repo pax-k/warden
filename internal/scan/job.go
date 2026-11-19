@@ -46,7 +46,40 @@ type Report struct {
 	// daemon's queue) instead of the roots: the daemon merges the findings
 	// for them into the last full run's.
 	Paths []string `json:"paths,omitempty"`
-	Hits  []Hit    `json:"hits"`
+	// Drafts are the pending YARA drafts this run also matched, by draft
+	// id: their clean scan (I8c). Draft hits are never findings or events.
+	Drafts map[string]*DraftResult `json:"drafts,omitempty"`
+	Hits   []Hit                   `json:"hits"`
+}
+
+// DraftResult is one draft's clean scan: how many files it matched, and
+// a few of them.
+type DraftResult struct {
+	Matched int      `json:"matched"`
+	Paths   []string `json:"paths,omitempty"`
+}
+
+// DraftPrefix marks a draft's pack in a run (DraftPack).
+const DraftPrefix = "draft:"
+
+const maxDraftPaths = 10
+
+// Draft is a pending YARA draft, as the daemon hands it to the job.
+type Draft struct {
+	ID      string `json:"id"`
+	RuleID  string `json:"rule_id"`
+	Author  string `json:"author"`
+	License string `json:"license"`
+	Source  string `json:"source"`
+}
+
+// DraftPack compiles a pending draft to run next to the packs.
+func DraftPack(d Draft) (Pack, error) {
+	_, compiled, err := Check(d.Source, d.Author, d.License)
+	if err != nil {
+		return Pack{}, err
+	}
+	return Pack{ID: DraftPrefix + d.ID, Source: d.Source, rules: compiled}, nil
 }
 
 // Hit is one file matching one rule.
@@ -159,9 +192,28 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 	old := loadCache(o.CachePath, rulesKey(packs))
 	next := &cache{Rules: old.Rules, Files: map[string]cacheEntry{}}
 	seen := map[string]bool{}
+	for _, p := range packs {
+		if id, ok := strings.CutPrefix(p.ID, DraftPrefix); ok {
+			if rep.Drafts == nil {
+				rep.Drafts = map[string]*DraftResult{}
+			}
+			rep.Drafts[id] = &DraftResult{}
+		}
+	}
 
 	addHits := func(ids []string, path string, e cacheEntry, isNew bool) {
 		for _, id := range ids {
+			if rest, ok := strings.CutPrefix(id, DraftPrefix); ok {
+				// A draft's hit counts toward its clean scan only.
+				did, _, _ := strings.Cut(rest, "-")
+				if dr := rep.Drafts[did]; dr != nil {
+					dr.Matched++
+					if len(dr.Paths) < maxDraftPaths {
+						dr.Paths = append(dr.Paths, path)
+					}
+				}
+				continue
+			}
 			if len(rep.Hits) >= MaxHits {
 				rep.DroppedHits++
 				continue

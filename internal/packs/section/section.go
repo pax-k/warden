@@ -77,6 +77,11 @@ type Draft struct {
 	// ProposesKind is the action kind the entry proposes, for the
 	// simulation's report ("" when it proposes nothing).
 	ProposesKind func(r Rules) string
+	// Data marks a data section's draft (yara, I8c): it compiles to no
+	// detector. internal/drafts stores it with a pending result that its
+	// module fills in later, and approves it as a pack of its own in
+	// monitor, named after its rule id, which the module then reads.
+	Data bool
 }
 
 // Installed is one active pack's content for a section.

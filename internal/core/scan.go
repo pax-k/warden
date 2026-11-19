@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,8 +12,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/pax-k/warden/internal/metrics"
 	"github.com/pax-k/warden/internal/scan"
+	"github.com/pax-k/warden/internal/simulate"
+	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/pkg/model"
 )
 
@@ -205,7 +210,8 @@ func (e *Engine) SubmitScan(ctx context.Context, rep scan.Report) (ScanResult, e
 		}
 	}
 	e.Metrics.Add("warden_scan_hits_dropped_total", uint64(res.Rejected+max(rep.DroppedHits, 0)))
-	rep.Hits = nil
+	drafts := rep.Drafts
+	rep.Hits, rep.Drafts = nil, nil
 	s := scanSubmission{Time: now, Report: rep, Findings: fs, Rejected: res.Rejected}
 	if len(rep.Paths) > 0 {
 		// Single paths from the queue: their findings replace those for
@@ -223,6 +229,10 @@ func (e *Engine) SubmitScan(ctx context.Context, rep scan.Report) (ScanResult, e
 		return res, err
 	}
 	e.scan.last.Store(&s)
+	if len(rep.Paths) == 0 && len(drafts) > 0 {
+		rep.Drafts = drafts
+		e.saveDraftScans(ctx, rep) // a full run: the drafts saw every file
+	}
 	res.Findings = len(fs)
 	for _, ev := range evs {
 		line, _ := json.Marshal(ev)
@@ -327,4 +337,63 @@ func findingPath(checkID string) string {
 	}
 	_, p, _ := strings.Cut(rest, ":")
 	return p
+}
+
+// PendingScanDrafts are the pending YARA drafts, for warden-scan.service to
+// run over scan.roots next to the packs (their clean scan, I8c).
+func (e *Engine) PendingScanDrafts(ctx context.Context) ([]scan.Draft, error) {
+	if e.scan == nil {
+		return nil, fmt.Errorf("%w: scan.roots is empty in the daemon's config", ErrInvalid)
+	}
+	ds, err := e.store.ListDrafts(ctx, store.DraftPending, 50)
+	if err != nil {
+		return nil, err
+	}
+	out := []scan.Draft{}
+	for _, d := range ds {
+		var doc struct {
+			Yara *struct {
+				Author  string `yaml:"author"`
+				License string `yaml:"license"`
+				Source  string `yaml:"source"`
+			} `yaml:"yara"`
+		}
+		if yaml.Unmarshal([]byte(d.YAML), &doc) != nil || doc.Yara == nil || doc.Yara.Source == "" {
+			continue
+		}
+		out = append(out, scan.Draft{ID: d.ID, RuleID: d.RuleID, Author: doc.Yara.Author, License: doc.Yara.License, Source: doc.Yara.Source})
+	}
+	return out, nil
+}
+
+// saveDraftScans stores a full run's draft clean scans on their drafts:
+// only pending YARA drafts, whatever ids the job sends (a job can lie, but
+// not about a log rule's replay).
+func (e *Engine) saveDraftScans(ctx context.Context, rep scan.Report) {
+	pending, err := e.PendingScanDrafts(ctx)
+	if err != nil {
+		e.Metrics.Inc("warden_scan_submit_errors_total")
+		return
+	}
+	yara := map[string]bool{}
+	for _, d := range pending {
+		yara[d.ID] = true
+	}
+	for id, dr := range rep.Drafts {
+		if dr == nil || !yara[id] {
+			continue
+		}
+		res := simulate.Result{Since: rep.Started, Until: rep.Finished, Events: rep.Scanned + rep.Cached, Fires: max(dr.Matched, 0),
+			Keys: max(dr.Matched, 0), TopKeys: []simulate.KeyCount{}, Outcomes: []simulate.Outcome{}, PolicyMode: e.cfg.Policy.Mode, Scope: "files"}
+		for i, p := range dr.Paths {
+			if i < 10 && scan.UnderRoot(p, e.cfg.Scan.Roots) {
+				res.TopKeys = append(res.TopKeys, simulate.KeyCount{Key: p, Fires: 1})
+			}
+		}
+		b, _ := json.Marshal(res)
+		if err := e.store.SetDraftResult(ctx, id, b); err != nil && !errors.Is(err, store.ErrNotFound) {
+			e.Metrics.Inc("warden_scan_submit_errors_total")
+			e.log.Warn("scan: saving a draft's clean scan", "draft", id, "err", err)
+		}
+	}
 }

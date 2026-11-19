@@ -415,6 +415,16 @@ user). An empty queue exits before any pack is built. Single-path reports
 carry `paths`, and the daemon merges their findings into the last full
 run's. The nightly scan and the queue runs share the cache under a `flock`.
 
+How I8c landed: G6b's drafts compile to one detector. A YARA draft is a data
+draft (`section.Draft.Data`): no detector, and a pending result
+(`simulate.Result.Scope` `files`), because the daemon never scans. The
+nightly job takes the pending drafts (`GET /v1/scan/drafts`, allowed to the
+scan user), runs them next to the packs (their pack ids are `draft:<id>`; the
+cache key includes them), and reports per-draft match counts. The daemon
+stores those on the draft. I7b's clean-snapshot backtest can replace this
+"current roots" clean scan later. Approving writes `packs.d/<rule>.yaml`; the
+pack reloader watches it.
+
 - This is something warden can do that standalone scanners cannot. `file.yara`
   events land in the same store as nginx events, so a threshold rule can say:
   - Requests to a path that a YARA rule flagged → `critical`, keyed by the

@@ -90,6 +90,15 @@ var ruleNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 // Slug is the rule-id part for a YARA rule name.
 func Slug(name string) string { return strings.ReplaceAll(strings.ToLower(name), "_", "-") }
 
+// RuleID is a YARA rule's warden rule id in a pack: <pack>-<slug>, or the
+// pack id alone for a rule named like its pack (an approved draft's pack).
+func RuleID(packID, name string) string {
+	if s := Slug(name); s != packID {
+		return packID + "-" + s
+	}
+	return packID
+}
+
 // Check parses and compiles YARA source with yargo and returns the rules'
 // metadata. It refuses what yargo cannot run: a syntax or module it lacks,
 // a construct it parses but would never match, or a regex it cannot use.
@@ -246,7 +255,7 @@ func (s *Set) Len() int { return len(s.rules) }
 func (s *Set) RuleIDs(packID string) []string {
 	ids := make([]string, len(s.rules))
 	for i, r := range s.rules {
-		ids[i] = packID + "-" + Slug(r.Name)
+		ids[i] = RuleID(packID, r.Name)
 	}
 	return ids
 }
@@ -272,7 +281,7 @@ func install(all []section.Installed) error {
 	for _, in := range all {
 		s := in.Rules.(*Set)
 		for _, r := range s.rules {
-			r.Pack, r.ID = in.PackID, in.PackID+"-"+Slug(r.Name)
+			r.Pack, r.ID = in.PackID, RuleID(in.PackID, r.Name)
 			c.rules[r.ID] = r
 		}
 		c.packs = append(c.packs, Pack{ID: in.PackID, Source: s.Source, rules: s.compiled})
@@ -326,12 +335,20 @@ func Match(packs []Pack, buf []byte, timeout time.Duration) ([]string, error) {
 			continue
 		}
 		for _, r := range m {
-			ids = append(ids, p.ID+"-"+Slug(r.Rule))
+			ids = append(ids, RuleID(p.ID, r.Rule))
 		}
 	}
 	return ids, errors.Join(errs...)
 }
 
 func init() {
-	section.Register(section.Section{Name: "yara", Decode: decode, Install: install})
+	section.Register(section.Section{Name: "yara", Decode: decode, Install: install,
+		// A draft is one YARA rule (I8c). It is checked like a pack's, and
+		// warden-scan.service runs its clean scan; the daemon never scans.
+		Draft: &section.Draft{Data: true, Validate: func(r section.Rules) error {
+			if r.Len() != 1 {
+				return fmt.Errorf("a YARA draft holds exactly one rule, found %d", r.Len())
+			}
+			return nil
+		}}})
 }

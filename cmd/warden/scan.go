@@ -88,12 +88,30 @@ their findings into the last full run's.`,
 				}
 				files = q.Paths
 			}
-			res := packs.Build(cfg.Rules.Dirs, nil, time.Now())
+			res := packs.Build(cfg.PackDirs(), nil, time.Now())
 			for _, err := range res.Errors {
 				fmt.Fprintln(cmd.ErrOrStderr(), "warning: rule pack not loaded:", err)
 			}
 			res.InstallData()
 			ps := scan.Packs()
+			if submit && !queue {
+				// The pending YARA drafts' clean scan runs with the nightly
+				// scan (I8c); their hits are counted, never findings.
+				var got struct {
+					Drafts []scan.Draft `json:"drafts"`
+				}
+				if err := ctl.NewClient(cfg.CtlSocket).DoBody(ctx, "GET", "/v1/scan/drafts", nil, nil, &got); err != nil {
+					fmt.Fprintln(cmd.ErrOrStderr(), "warning: the pending YARA drafts are not scanned this run:", err)
+				}
+				for _, d := range got.Drafts {
+					p, err := scan.DraftPack(d)
+					if err != nil {
+						fmt.Fprintf(cmd.ErrOrStderr(), "warning: draft %s does not compile: %v\n", d.ID, err)
+						continue
+					}
+					ps = append(ps, p)
+				}
+			}
 			if len(ps) == 0 {
 				fmt.Fprintln(out, "no active rule pack has a yara section (rules.dirs): nothing to match")
 				return nil
@@ -118,6 +136,9 @@ their findings into the last full run's.`,
 				var got core.ScanResult
 				if err := ctl.NewClient(cfg.CtlSocket).DoBody(ctx, "POST", "/v1/scan", nil, bytes.NewReader(body), &got); err != nil {
 					return fmt.Errorf("send to the daemon: %w", err)
+				}
+				if len(rep.Drafts) > 0 {
+					summary += fmt.Sprintf("; %d pending YARA drafts scanned", len(rep.Drafts))
 				}
 				fmt.Fprintf(out, "%s; the daemon kept %d findings, queued %d events, refused %d hits\n", summary, got.Findings, got.Events, got.Rejected)
 				return nil

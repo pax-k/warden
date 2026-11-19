@@ -314,3 +314,26 @@ func TestLock(t *testing.T) {
 		u()
 	}
 }
+
+// A pending draft runs next to the packs: its matches count toward its
+// clean scan and are never hits.
+func TestDraftCleanScan(t *testing.T) {
+	loadShipped(t)
+	root := t.TempDir()
+	for rel, body := range benign {
+		write(t, root, rel, body)
+	}
+	dp, err := scan.DraftPack(scan.Draft{ID: "01DRAFTID", Author: "chat", License: "MIT", Source: `rule wp_decode { strings: $a = "base64_decode" condition: $a }`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := scan.Run(context.Background(), scan.Options{Roots: []string{root}, MaxFileSize: 1 << 20, FileTimeout: time.Second, Budget: time.Minute},
+		append(scan.Packs(), dp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dr := rep.Drafts["01DRAFTID"]
+	if len(rep.Hits) != 0 || dr == nil || dr.Matched != 1 || len(dr.Paths) != 1 || !strings.HasSuffix(dr.Paths[0], "functions.php") {
+		t.Fatalf("report %+v, draft %+v", rep, dr)
+	}
+}

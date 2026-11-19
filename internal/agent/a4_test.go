@@ -28,7 +28,7 @@ var (
 )
 
 func (testKEV) Provision(context.Context, module.Deps, module.Config) error { return nil }
-func (testKEV) Enrich(*model.Event)                                        {}
+func (testKEV) Enrich(*model.Event)                                         {}
 func (testKEV) CVEFact(id string) (model.CVEFact, bool) {
 	kevMu.Lock()
 	defer kevMu.Unlock()
@@ -144,7 +144,7 @@ func TestPostureRanksProbedListener(t *testing.T) {
 			httpReq(e, now.Add(-time.Duration(i+1)*time.Hour), ip, "/_cat/indices", "200")
 		}
 		httpReq(e, now.Add(-time.Hour), "198.51.100.24", "/wp-content/uploads/2026/11/thumb.php", "200")
-		httpReq(e, now.Add(-time.Hour), "198.51.100.25", "/x.php", "200")         // a file at the webroot's top
+		httpReq(e, now.Add(-time.Hour), "198.51.100.25", "/x.php", "200")          // a file at the webroot's top
 		httpReq(e, now.Add(-time.Hour), "198.51.100.26", "/scripts/app.js", "200") // not a Jenkins probe
 		e.Store().Flush()
 		added := []model.Finding{

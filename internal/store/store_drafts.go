@@ -52,6 +52,20 @@ func (s *Store) SaveDraft(ctx context.Context, d RuleDraft) error {
 	return err
 }
 
+// SetDraftResult replaces a pending draft's simulation result: a YARA
+// draft's clean scan arrives from warden-scan.service after the draft was
+// created (I8c). It returns ErrNotFound unless the draft is pending.
+func (s *Store) SetDraftResult(ctx context.Context, id string, result json.RawMessage) error {
+	res, err := s.w.ExecContext(ctx, `UPDATE rule_drafts SET result=? WHERE id=? AND status=?`, string(result), id, DraftPending)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // SetDraftMode changes an approved draft's mode; it returns ErrNotFound if
 // the draft is not approved.
 func (s *Store) SetDraftMode(ctx context.Context, id, mode string) error {
