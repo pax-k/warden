@@ -88,6 +88,9 @@ func TestApproveAndUnban(t *testing.T) {
 	if err != nil || a.Status != model.ActionApplied {
 		t.Fatalf("approve: %v %+v", err, a)
 	}
+	if a.ApprovedBy == "" || a.ApprovedAt == nil {
+		t.Fatalf("approval provenance missing: %+v", a)
+	}
 	if _, ok := act.Active()["198.51.100.7"]; !ok {
 		t.Fatal("approved action not applied")
 	}
