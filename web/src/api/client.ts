@@ -1,3 +1,4 @@
+import type { Fleet } from "./gen/hub";
 import type {
   Action,
   ActionRow,
@@ -87,6 +88,8 @@ export interface Session {
   ui: boolean;
   /** The environment variable the login token comes from (web.token_env). */
   token_env?: string;
+  /** "hub" when warden-hub serves the fleet view (W3); "host" otherwise. */
+  mode?: "host" | "hub";
 }
 
 export interface EventFilter {
@@ -149,6 +152,7 @@ export const api = {
   unban: (target: string) =>
     request<{ reverted: number }>("DELETE", `/v1/bans/${encodeURIComponent(target)}`),
   findings: () => get<Findings>("/v1/findings"),
+  fleet: () => get<Fleet>("/v1/fleet"),
   runAudit: () => request<AuditResult>("POST", "/v1/audit"),
   rules: (since?: string) => get<RuleStatus[]>("/v1/rules", { since }),
   health: () => get<Health>("/v1/health"),

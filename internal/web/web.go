@@ -58,6 +58,9 @@ type Options struct {
 	Log *slog.Logger
 	// Assets overrides the embedded UI (tests).
 	Assets fs.FS
+	// Mode is what the dashboard shows: "host" (default) or "hub", the
+	// warden-hub fleet view (W3). /api/session tells the app.
+	Mode string
 }
 
 // Server is the dashboard HTTP server.
@@ -106,6 +109,9 @@ func New(opt Options) (*Server, error) {
 	if opt.Log == nil {
 		opt.Log = slog.Default()
 	}
+	if opt.Mode == "" {
+		opt.Mode = "host"
+	}
 	s := &Server{opt: opt, token: sha256.Sum256([]byte(opt.Token)), sessions: map[string]time.Time{}, now: time.Now}
 	s.assets = opt.Assets
 	if s.assets == nil {
@@ -152,7 +158,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"authenticated": s.authenticated(r), "ui": s.assets != nil, "token_env": s.opt.TokenEnv})
+		writeJSON(w, http.StatusOK, map[string]any{"authenticated": s.authenticated(r), "ui": s.assets != nil, "token_env": s.opt.TokenEnv, "mode": s.opt.Mode})
 	})
 	api := http.StripPrefix("/api", s.opt.API)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {

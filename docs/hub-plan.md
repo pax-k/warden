@@ -220,7 +220,14 @@ docs/failure-modes.md, CHANGELOG.
   dashboard. Each host row links to that host's dashboard URL, which comes
   from the hub config.
 
-Failure modes: none new (read only).
+Built (2026-11-19): the dashboard's only API is `GET /api/v1/fleet` (also
+`GET /hub/v1/fleet` with the token); the links come from `dashboards:` in
+hub.yaml; the login token is `WARDEN_HUB_TOKEN`. The e2e data is the
+exporter.http batches of two replayed hosts in `testdata/hub`, served by
+`scripts/e2e-hub.sh` with the hidden `warden hub serve --now`.
+
+Failure modes: none new (read only). A token under 16 characters: no
+dashboard, a warning in the log, the API unchanged.
 
 Tests: Vitest for the fleet table helpers; `pnpm e2e` against a hub serving
 replayed data from two hosts.
