@@ -45,6 +45,7 @@ type holder struct {
 	at   time.Time // that signal's time (for a pid: when the exec ran)
 	tie  time.Time // file and dir: the upload that tied the file; zero for a request
 	hash string    // file and dir: the content hash
+	file string    // dir: the flagged file in it that the tie is for
 }
 
 // maxHeldPerSignal bounds the entities one signal adds to the index;
@@ -198,10 +199,13 @@ func (c *Correlator) link(s model.Signal) (*model.Incident, *model.Link) {
 			} else if n == 0 {
 				continue
 			}
-			reason = fmt.Sprintf("process %s ran from %s to %s; %s held it at %s", e.Value, stamp(e.At), stamp(until(e, s)), h.rule, stamp(h.at))
+			reason = fmt.Sprintf("process %s ran from %s to %s; %s held it at %s", e.Value, stamp(e.At), stamp(until(e, s.Time)), h.rule, stamp(h.at))
 		} else {
 			var ok bool
-			if h, ok = c.held[k]; !ok || !c.live(h, s.Time) {
+			if h, ok = c.held[k]; ok && h.inc == nil && s.Time.Sub(h.at) <= c.window {
+				return nil, nil // two requesters uploaded different files there
+			}
+			if !ok || !c.live(h, s.Time) {
 				continue
 			}
 			reason = "the newest requester tie for it: " + h.key + " by " + h.rule
@@ -231,9 +235,10 @@ func (c *Correlator) link(s model.Signal) (*model.Incident, *model.Link) {
 
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
-func until(e model.Entity, s model.Signal) time.Time {
+// until is when a crashed process ended, or fallback when unknown.
+func until(e model.Entity, fallback time.Time) time.Time {
 	if e.Until.IsZero() {
-		return s.Time
+		return fallback
 	}
 	return e.Until
 }
@@ -246,7 +251,7 @@ func (c *Correlator) pidHolder(k string, e model.Entity, t time.Time) (holder, i
 	if e.At.IsZero() {
 		return holder{}, 0
 	}
-	end := until(e, model.Signal{Time: t}).Add(logSlack)
+	end := until(e, t).Add(logSlack)
 	var found holder
 	var incs []*model.Incident
 	for _, h := range c.pids[k] {
@@ -263,10 +268,19 @@ func (c *Correlator) pidHolder(k string, e model.Entity, t time.Time) (holder, i
 	return found, len(incs)
 }
 
-// hold indexes the entities s puts on inc. A file or folder another live
-// incident holds moves only to a newer upload tie. A pid keeps every exec
-// that held it; a crash picks the one its lifetime covers.
+// hold indexes the entities s puts on inc. A file, or a folder for the same
+// file, that another live incident holds moves only to a newer upload tie;
+// a folder two live incidents hold for different files links neither. A
+// pid keeps the first and the latest exec of each incident that held it; a
+// crash picks the one its lifetime covers.
 func (c *Correlator) hold(inc *model.Incident, s model.Signal) {
+	var file string
+	for _, e := range s.Entities {
+		if e.Kind == model.EntityFile {
+			file = e.Value
+			break
+		}
+	}
 	n := 0
 	for _, e := range s.Entities {
 		for _, k := range holds(e) {
@@ -274,16 +288,22 @@ func (c *Correlator) hold(inc *model.Incident, s model.Signal) {
 				continue
 			}
 			n++
-			nh := holder{inc: inc, rule: s.RuleID, key: s.Key, at: s.Time, tie: e.At, hash: e.Hash}
+			nh := holder{inc: inc, rule: s.RuleID, key: s.Key, at: s.Time, tie: e.At, hash: e.Hash, file: file}
 			if strings.HasPrefix(k, "pid:") {
-				hs := c.prune(c.pids[k])
-				if len(hs) >= maxPidHolds {
-					hs = hs[1:]
-				}
-				c.pids[k] = append(hs, nh)
+				c.holdPID(k, nh)
 				continue
 			}
-			if h, ok := c.held[k]; ok && c.live(h, s.Time) {
+			h, ok := c.held[k]
+			if ok && h.inc == nil && s.Time.Sub(h.at) <= c.window {
+				h.at = s.Time // still two requesters' folder
+				c.held[k] = h
+				continue
+			}
+			if ok && c.live(h, s.Time) && h.inc != inc && strings.HasPrefix(k, "dir:") && h.file != nh.file {
+				c.held[k] = holder{at: s.Time}
+				continue
+			}
+			if ok && c.live(h, s.Time) {
 				// The newest upload tie holds the file and its folder: a
 				// request (no tie) or an older upload never takes them, and
 				// a newer upload by another requester always does.
@@ -294,6 +314,27 @@ func (c *Correlator) hold(inc *model.Incident, s model.Signal) {
 			c.held[k] = nh
 		}
 	}
+}
+
+// holdPID adds an exec's hold on a pid. Each incident keeps its first and
+// its latest hold, so one busy incident cannot push another's out.
+func (c *Correlator) holdPID(k string, nh holder) {
+	hs := c.prune(c.pids[k])
+	var mine []int
+	for i, h := range hs {
+		if h.inc == nh.inc {
+			mine = append(mine, i)
+		}
+	}
+	if len(mine) >= 2 {
+		hs[mine[len(mine)-1]] = nh
+		c.pids[k] = hs
+		return
+	}
+	if len(hs) >= maxPidHolds {
+		hs = hs[1:]
+	}
+	c.pids[k] = append(hs, nh)
 }
 
 // prune drops holds whose incident is closed.
@@ -331,7 +372,7 @@ func (c *Correlator) Expire(now time.Time) []*model.Incident {
 		}
 	}
 	for k, h := range c.held {
-		if c.open[h.inc.Key] != h.inc {
+		if h.inc == nil && now.Sub(h.at) > c.window || h.inc != nil && c.open[h.inc.Key] != h.inc {
 			delete(c.held, k)
 		}
 	}

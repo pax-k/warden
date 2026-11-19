@@ -99,8 +99,6 @@ func (e *Engine) addEntities(s *model.Signal, ev *model.Event) {
 		for _, p := range e.crashes.of(s.EventIDs) {
 			put(p)
 		}
-		if ev.Fields[model.FieldPID] != "" {
-			put(crashed(ev))
-		}
+		put(crashed(ev))
 	}
 }

@@ -46,7 +46,6 @@ enforcer:
 
 func newTestEngine(t *testing.T, yaml string) (*Engine, *store.Store, *dryrun.Actuator) {
 	t.Helper()
-	ctx := context.Background()
 	cfg, err := config.Parse([]byte(yaml))
 	if err != nil {
 		t.Fatal(err)
@@ -56,6 +55,14 @@ func newTestEngine(t *testing.T, yaml string) (*Engine, *store.Store, *dryrun.Ac
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
+	e, act := newTestEngineOn(t, cfg, st)
+	return e, st, act
+}
+
+// newTestEngineOn starts an engine on an existing store, as after a restart.
+func newTestEngineOn(t *testing.T, cfg *config.Config, st *store.Store) (*Engine, *dryrun.Actuator) {
+	t.Helper()
+	ctx := context.Background()
 	act := dryrun.New()
 	_ = act.Provision(ctx, module.Deps{Log: slog.Default(), Clock: clock.Real{}}, module.EmptyConfig{})
 	enf, _ := enforcer.NewLocal([]module.Actuator{act}, cfg.NeverTouch(), 0, clock.Real{}, slog.Default())
@@ -63,7 +70,7 @@ func newTestEngine(t *testing.T, yaml string) (*Engine, *store.Store, *dryrun.Ac
 	if err != nil {
 		t.Fatal(err)
 	}
-	return e, st, act
+	return e, act
 }
 
 func bruteforce(ctx context.Context, e *Engine, ip string, n int) {

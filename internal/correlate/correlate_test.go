@@ -257,10 +257,11 @@ func TestLinksNewestRequester(t *testing.T) {
 	sig := func(rule, key string, d time.Duration, e ...model.Entity) model.Signal {
 		return model.Signal{ID: model.NewID(at(d)), RuleID: rule, Severity: model.SevHigh, Key: key, Time: at(d), Entities: e}
 	}
-	upload := func(key string, d time.Duration, hash string) model.Signal {
+	uploadOf := func(key, file string, d time.Duration, hash string) model.Signal {
 		return sig("upload-then-flagged", key, d+2*time.Minute,
 			model.Entity{Kind: model.EntityFile, Value: file, At: at(d), Hash: hash}, model.Entity{Kind: model.EntityDir, Value: dir, At: at(d), Hash: hash})
 	}
+	upload := func(key string, d time.Duration, hash string) model.Signal { return uploadOf(key, file, d, hash) }
 	request := func(key string, d time.Duration, hash string) model.Signal {
 		return sig("file-request-flagged", key, d,
 			model.Entity{Kind: model.EntityFile, Value: file, Hash: hash}, model.Entity{Kind: model.EntityDir, Value: dir, Hash: hash})
@@ -271,6 +272,10 @@ func TestLinksNewestRequester(t *testing.T) {
 	}
 	crash := func(d time.Duration, pid string, started time.Duration) model.Signal {
 		return sig("service-crash-loop", "comm:php-fpm", d, model.Entity{Kind: model.EntityCrashed, Value: pid, At: at(started), Until: at(d)})
+	}
+	busyB := []model.Signal{upload(b, time.Hour, hB)}
+	for i := range 20 {
+		busyB = append(busyB, shell(time.Hour+time.Duration(5+i)*time.Minute, "1171"))
 	}
 	// Attacker A: upload at 0, shell under worker 1171 at 5m, which crashes
 	// at 7m; the master respawns 1171's pid later. A keeps probing.
@@ -297,6 +302,10 @@ func TestLinksNewestRequester(t *testing.T) {
 			shell(time.Hour+5*time.Minute, "2171"), b, "dir"},
 		{"A's older upload signal arriving late does not take it back", append(slices.Clone(runA), upload(b, time.Hour, hB), upload(a, 0, hA)), false,
 			shell(time.Hour+5*time.Minute, "2171"), b, "dir"},
+		{"B uploads another file to the folder: the folder links neither", append(slices.Clone(runA), uploadOf(b, dir+"/y.php", time.Hour, hB)), false,
+			shell(time.Hour+5*time.Minute, "2171"), "user:www-data|exe:/usr/bin/dash", ""},
+		{"a busy incident does not push out another's pid hold", append(slices.Clone(runA), busyB...), false,
+			crash(time.Hour+30*time.Minute, "1171", -2*time.Hour), "comm:php-fpm", ""},
 		{"a restart keeps the newest tie", append(slices.Clone(runA), upload(b, time.Hour, hB)), true, shell(time.Hour+5*time.Minute, "2171"), b, "dir"},
 		{"B's tie, B's incident closed: own incident, never A's", append(slices.Clone(runA), upload(b, time.Hour, hB), sig("path-probe", a, 2*time.Hour), sig("path-probe", a, 3*time.Hour+30*time.Minute)), false,
 			shell(3*time.Hour+31*time.Minute, "2171"), "user:www-data|exe:/usr/bin/dash", ""},

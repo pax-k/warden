@@ -91,8 +91,8 @@ type Entity struct {
 	Kind  string `json:"kind"`
 	Value string `json:"value"`
 	// At dates the entity. For a file or dir: the upload that tied the
-	// file to the key (the requester's last upload POST before it was
-	// written); zero for a tie through a later request for the file. The
+	// file to the key (when it was written); zero for a tie through a later
+	// request for the file. The
 	// newest upload tie holds the file and its folder. For crashed: when the
 	// process started, from the fault's own uptime; zero when the log has
 	// none, and then the crash links nothing.

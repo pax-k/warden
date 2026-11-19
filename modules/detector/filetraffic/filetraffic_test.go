@@ -230,7 +230,7 @@ func TestSignalEntities(t *testing.T) {
 	}
 }
 
-// An upload signal dates its tie with the requester's last upload POST and
+// An upload signal dates its tie with the upload's write time (mtime) and
 // carries the content hash; a second upload to the same path an hour later
 // carries the newer tie, so the correlator moves the file to that requester.
 func TestUploadTie(t *testing.T) {
@@ -255,8 +255,8 @@ func TestUploadTie(t *testing.T) {
 			t.Fatalf("%s: signals %+v", tt.src, sigs)
 		}
 		for _, e := range sigs[0].Entities {
-			if !e.At.Equal(tt.post) || e.Hash != tt.hash {
-				t.Fatalf("%s: entity %+v, want tie %s and hash %s", tt.src, e, tt.post, tt.hash)
+			if !e.At.Equal(tt.post.Add(time.Second)) || e.Hash != tt.hash {
+				t.Fatalf("%s: entity %+v, want tie %s and hash %s", tt.src, e, tt.post.Add(time.Second), tt.hash)
 			}
 		}
 		// A later request for the file is no upload: no tie time.
@@ -264,5 +264,20 @@ func TestUploadTie(t *testing.T) {
 		if len(rs) != 1 || !rs[0].Entities[0].At.IsZero() || rs[0].Entities[0].Hash != tt.hash {
 			t.Fatalf("%s: request entities %+v", tt.src, rs)
 		}
+	}
+}
+
+// Two sources POSTed around one write: the one nearest the write comes
+// first, and both carry the same tie, so the correlator keeps the file with
+// that one, not with a later unrelated POST.
+func TestUploadTieNearest(t *testing.T) {
+	clk := clock.NewFake(t0)
+	d := newDetector(t, &memState{m: map[string]string{}}, clk, "")
+	d.Observe(req(t0.Add(-5*time.Minute), "198.51.100.30", "POST", "/upload.php", "200"))
+	d.Observe(req(t0, "198.51.100.20", "POST", "/upload.php", "200"))
+	d.Observe(req(t0.Add(40*time.Second), "198.51.100.30", "POST", "/upload.php", "200"))
+	sigs := d.Observe(flaggedEv(t0.Add(2*time.Minute), "/var/www/html/uploads/x.php", t0.Add(time.Second)))
+	if len(sigs) != 2 || sigs[0].Key != "src_ip:198.51.100.20" || !sigs[0].Entities[0].At.Equal(sigs[1].Entities[0].At) {
+		t.Fatalf("signals %+v", sigs)
 	}
 }

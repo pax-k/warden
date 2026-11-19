@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -13,13 +12,10 @@ import (
 	_ "github.com/pax-k/warden/modules/parser/fault"
 
 	"github.com/pax-k/warden/internal/config"
-	"github.com/pax-k/warden/internal/enforcer"
 	"github.com/pax-k/warden/internal/scan"
 	"github.com/pax-k/warden/internal/store"
-	"github.com/pax-k/warden/modules/actuator/dryrun"
 	"github.com/pax-k/warden/pkg/clock"
 	"github.com/pax-k/warden/pkg/model"
-	"github.com/pax-k/warden/pkg/module"
 )
 
 const chainCfg = `
@@ -48,21 +44,14 @@ func chainEngine(t *testing.T, t0 time.Time) (*Engine, *store.Store) {
 // it reloads the open incidents (T4).
 func chainEngineOn(t *testing.T, st *store.Store, now time.Time) (*Engine, *store.Store) {
 	t.Helper()
-	ctx := context.Background()
 	cfg, err := config.Parse([]byte(chainCfg))
 	if err != nil {
 		t.Fatal(err)
 	}
-	act := dryrun.New()
-	_ = act.Provision(ctx, module.Deps{Log: slog.Default(), Clock: clock.Real{}}, module.EmptyConfig{})
-	enf, _ := enforcer.NewLocal([]module.Actuator{act}, cfg.NeverTouch(), 0, clock.Real{}, slog.Default())
-	e, err := New(ctx, cfg, Options{Store: st, Enforcer: enf, Sources: []NamedSource{}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e, _ := newTestEngineOn(t, cfg, st)
 	e.fake = clock.NewFake(now)
 	e.clock = e.fake
-	e.restoreIncidents(ctx)
+	e.restoreIncidents(context.Background())
 	if e.corr.Open() == 0 {
 		t.Fatal("no incident restored")
 	}

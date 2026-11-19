@@ -116,9 +116,12 @@ the newest upload tie (the requester's upload POST, with the file's
 SHA-256): a second attacker uploading to the same path takes them, and a
 later request for the file never does. A crash finds an exec's pid only when
 the crashed process was alive at that exec: it started before it (from
-PHP-FPM's `after N seconds from start`) and crashed after it. A crash with no
-start time, or one whose process ran execs for two open incidents, links
-nothing. Each link records its reason. A link is recorded once per key, rule
+PHP-FPM's `after N seconds from start`) and crashed after it. PHP-FPM's
+timestamps are read in the daemon's local time zone, so a PHP-FPM that logs
+in another zone places its crashes wrong and they link nothing (or the
+wrong exec). A crash with no start time, or one whose process ran execs for
+two open incidents, links nothing; so does a folder where two requesters
+uploaded different files. Each link records its reason. A link is recorded once per key, rule
 and entity, and the first one notifies and reruns the scorer as an
 escalation would. Otherwise a signal opens its own incident.
 

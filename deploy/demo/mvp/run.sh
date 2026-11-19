@@ -72,8 +72,8 @@ fi
 
 # reset_state: stop warden on both hosts, clear its store and state (the
 # daemon's, the scan job's and, on host 2, the hub's), start it again. The
-# cascade's thresholds file is kept: it is config, and host 1's setup
-# writes it again.
+# cascade's thresholds file is kept so the daemon starts on the earlier
+# run's config; host 1's setup then replaces it.
 reset_state() {
   local clear='find /var/lib/warden /var/lib/warden-scan /var/lib/warden-hub -mindepth 1 -maxdepth 1 ! -name eval-thresholds.yaml -exec rm -rf {} + 2>/dev/null; true'
   echo "== reset: warden state on $VM1 and $VM2"
@@ -420,11 +420,14 @@ main() {
   esac
 }
 
+# A whole run starts the output afresh; setup and single steps add to it,
+# so the leak check after a step also covers the setup that sent the keys.
 OUT=build/demo-mvp/output.txt
 mkdir -p "$(dirname "$OUT")"
-main "$@" 2>&1 | tee "$OUT"
+[ "${1:-all}" = all ] && : >| "$OUT"
+main "$@" 2>&1 | tee -a "$OUT"
 rc=${PIPESTATUS[0]}
 case "${1:-all}" in
-  all | steps | [0-9]*) leak_check "$OUT" || rc=1 ;;
+  all | setup | steps | [0-9]*) leak_check "$OUT" || rc=1 ;;
 esac
 exit "$rc"

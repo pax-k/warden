@@ -16,6 +16,7 @@
 package filetraffic
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -263,7 +264,7 @@ func (d *Detector) flagged(e *model.Event) []model.Signal {
 		// Each source that POSTed to an upload endpoint in the window before
 		// the file was written.
 		bySrc := map[string][]string{}
-		last := map[string]time.Time{} // each source's last upload POST: the tie's time
+		near := map[string]time.Duration{} // each source's POST nearest the write
 		var order []string
 		for _, ps := range d.posts {
 			// The access log is written when the request ends, after the
@@ -274,16 +275,19 @@ func (d *Detector) flagged(e *model.Event) []model.Signal {
 			if bySrc[ps.SrcIP] == nil {
 				order = append(order, ps.SrcIP)
 			}
-			if ps.At.After(last[ps.SrcIP]) {
-				last[ps.SrcIP] = ps.At
+			if d := mtime.Sub(ps.At).Abs(); near[ps.SrcIP] == 0 || d < near[ps.SrcIP] {
+				near[ps.SrcIP] = max(d, 1) // 0 means unset
 			}
 			if len(bySrc[ps.SrcIP]) < maxIDs {
 				bySrc[ps.SrcIP] = append(bySrc[ps.SrcIP], ps.Event)
 			}
 		}
+		// The source whose POST came nearest the write goes first: with
+		// equal ties the correlator keeps the file with the first one.
+		slices.SortStableFunc(order, func(a, b string) int { return cmp.Compare(near[a], near[b]) })
 		for _, src := range order {
 			ids := append(slices.Clone(bySrc[src]), e.ID)
-			sigs = append(sigs, d.signal(RuleUploadFlagged, src, f, last[src], e.Time, ids,
+			sigs = append(sigs, d.signal(RuleUploadFlagged, src, f, mtime, e.Time, ids,
 				fmt.Sprintf("%s POSTed to an upload endpoint, then %s (written %s) matched YARA rule %s", src, p, mtime.UTC().Format(time.RFC3339), rule)))
 		}
 	}
@@ -342,10 +346,10 @@ func statusOK(s string) bool {
 // signal is keyed on the requester. It holds the flagged file (the
 // scanner's path) and, unless it sits directly in a webroot where other
 // scripts run, its folder as entities, so a shell started there joins the
-// requester's incident (internal/correlate). tie is the requester's upload
-// POST that wrote the file (zero for a request): the newest upload tie
-// holds the file and its folder, so a second attacker uploading to the same
-// path takes the link from the first.
+// requester's incident (internal/correlate). tie dates the upload that wrote
+// the file (its mtime; zero for a request): the newest upload tie holds the
+// file and its folder, so a second attacker uploading to the same path
+// takes the link from the first.
 func (d *Detector) signal(rule, src string, f *file, tie, at time.Time, ids []string, summary string) model.Signal {
 	ents := []model.Entity{{Kind: model.EntityFile, Value: f.Path, At: tie, Hash: f.SHA256}}
 	if dir := path.Dir(f.Path); f.top == "" && dir != "/" {
