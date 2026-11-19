@@ -547,7 +547,8 @@ rules name CVEs (the shipped `nuclei-cves` pack):
   in the release, so an update on a long-unpatched host may fix more than it
   shows. The Ubuntu feed lists every notice, but notices that match kernel
   packages by name pattern are skipped, so kernel updates show only as
-  counts.
+  counts. A feed copy older than 7 days is no longer used, so turning a feed
+  off (or a timer that stopped) can't leave findings from old data.
 
   Each of these downloads has a shrink guard: one with fewer than
   `min_ratio` (default 0.8) of the last copy's entries is refused and the

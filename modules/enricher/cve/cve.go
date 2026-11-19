@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -194,6 +195,8 @@ type Config struct {
 	MinRatio map[string]float64 `yaml:"min_ratio"`
 }
 
+var codenameRE = regexp.MustCompile(`^[a-z]{2,20}$`)
+
 // DefaultMinRatio is each source's shrink guard unless min_ratio says
 // otherwise: a catalogue that loses a fifth overnight is more likely broken.
 const DefaultMinRatio = 0.8
@@ -208,6 +211,11 @@ func ParseConfig(c module.Config) (Config, error) {
 	}
 	if cfg.Refresh < time.Hour || cfg.ReloadEvery <= 0 {
 		return cfg, errors.New("enricher.cve: refresh must be >= 1h and reload_every > 0")
+	}
+	for key, v := range map[string]string{"debian_release": cfg.DebianRelease, "ubuntu_release": cfg.UbuntuRelease} {
+		if v != "" && v != "none" && !codenameRE.MatchString(v) {
+			return cfg, fmt.Errorf("enricher.cve: %s %q is not a release codename (lowercase letters, like bookworm or noble), or none", key, v)
+		}
 	}
 	known := []string{KEVName, EPSSName, DebianName, UbuntuName}
 	for name, r := range cfg.MinRatio {

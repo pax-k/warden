@@ -38,8 +38,9 @@ func TestParseOSRelease(t *testing.T) {
 
 func TestCVESourcesPerHost(t *testing.T) {
 	dir := t.TempDir()
-	defer func(p string) { osReleasePath = p }(osReleasePath)
-	osReleasePath = filepath.Join(dir, "os-release")
+	defer func(p []string) { osReleasePaths = p }(osReleasePaths)
+	osReleasePath := filepath.Join(dir, "os-release")
+	osReleasePaths = []string{osReleasePath, filepath.Join(dir, "lib-os-release")}
 	names := func(cfg Config) string {
 		var out []string
 		for _, s := range CVESources(cfg) {
@@ -58,11 +59,15 @@ func TestCVESourcesPerHost(t *testing.T) {
 		{"ubuntu, another release", "ID=ubuntu\nVERSION_CODENAME=noble\n", Config{UbuntuRelease: "jammy"}, []string{"com.ubuntu.jammy.usn"}},
 		{"fedora", "ID=fedora\n", Config{}, nil},
 		{"no os-release, configured", "", Config{DebianRelease: "trixie", UbuntuRelease: "noble"}, []string{"debian-security@", "ubuntu-security@"}},
+		{"only /usr/lib/os-release", "lib:ID=ubuntu\nVERSION_CODENAME=noble\n", Config{}, []string{"com.ubuntu.noble.usn"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			os.Remove(osReleasePath)
-			if tt.osRelease != "" {
+			os.Remove(osReleasePaths[0])
+			os.Remove(osReleasePaths[1])
+			if lib, ok := strings.CutPrefix(tt.osRelease, "lib:"); ok {
+				os.WriteFile(osReleasePaths[1], []byte(lib), 0o644)
+			} else if tt.osRelease != "" {
 				os.WriteFile(osReleasePath, []byte(tt.osRelease), 0o644)
 			}
 			got := names(tt.cfg)
@@ -84,6 +89,9 @@ func TestMinRatioConfig(t *testing.T) {
 		"min_ratio: {nope: 0.5}":                         "unknown source",
 		"min_ratio: {first-epss: 0}":                     "min_ratio.first-epss",
 		"min_ratio: {first-epss: 1.5}":                   "min_ratio.first-epss",
+		"ubuntu_release: none":                           "",
+		"ubuntu_release: Noble":                          "ubuntu_release",
+		"debian_release: \"bookworm/../x\"":              "debian_release",
 	} {
 		var n yaml.Node
 		if err := yaml.Unmarshal([]byte(in), &n); err != nil {
@@ -95,7 +103,7 @@ func TestMinRatioConfig(t *testing.T) {
 			t.Errorf("%s: %v", in, err)
 		case wantErr != "" && (err == nil || !strings.Contains(err.Error(), wantErr)):
 			t.Errorf("%s: err %v, want %q", in, err, wantErr)
-		case wantErr == "" && (cfg.minRatio(UbuntuName) != 0.5 || cfg.minRatio(DebianName) != DefaultMinRatio):
+		case wantErr == "" && strings.HasPrefix(in, "min_ratio") && (cfg.minRatio(UbuntuName) != 0.5 || cfg.minRatio(DebianName) != DefaultMinRatio):
 			t.Errorf("%s: ratios %v", in, cfg.MinRatio)
 		}
 	}
@@ -134,4 +142,9 @@ func TestUbuntuSource(t *testing.T) {
 		t.Fatal("a truncated feed was accepted")
 	}
 	check() // the last good copy stays
+
+	// A copy older than MaxFixesAge is no longer used.
+	if db, err := load(cfg, nil, now.Add(MaxFixesAge+time.Hour)); db.HasFixes() || err == nil || !strings.Contains(err.Error(), "older than") {
+		t.Fatalf("old copy: fixes=%v err=%v", db.HasFixes(), err)
+	}
 }

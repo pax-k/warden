@@ -326,14 +326,16 @@ func Sources(cfg Config) []intel.Source {
 // the Ubuntu codename on Ubuntu and derivatives that name their base
 // (UBUNTU_CODENAME), "" elsewhere.
 func OSRelease() (id, codename, ubuntu string) {
-	b, err := os.ReadFile(osReleasePath)
-	if err != nil {
-		return "", "", ""
+	for _, p := range osReleasePaths {
+		if b, err := os.ReadFile(p); err == nil {
+			return parseOSRelease(string(b))
+		}
 	}
-	return parseOSRelease(string(b))
+	return "", "", ""
 }
 
-var osReleasePath = "/etc/os-release"
+// osReleasePaths is where os-release(5) says to look, in order.
+var osReleasePaths = []string{"/etc/os-release", "/usr/lib/os-release"}
 
 func parseOSRelease(s string) (id, codename, ubuntu string) {
 	for _, l := range strings.Split(s, "\n") {
@@ -356,17 +358,24 @@ func parseOSRelease(s string) (id, codename, ubuntu string) {
 
 // Load reads every stored copy for this host's sources: KEV, EPSS, and the
 // Debian or Ubuntu feed of the release os-release names. A missing copy is
-// simply absent; one that does not load is reported and skipped.
-func Load(dir string) (*DB, error) { return load(Config{Dir: dir}, nil) }
+// simply absent; one that does not load is reported and skipped, and so is
+// a fixes feed older than MaxFixesAge (`warden intel update` refreshes it
+// daily; an old one, say after the feed was turned off, would quietly miss
+// every newer fix).
+func Load(dir string) (*DB, error) { return load(Config{Dir: dir}, nil, time.Now()) }
 
 // LoadConfig is Load with a config's releases (debian_release,
 // ubuntu_release).
-func LoadConfig(cfg Config) (*DB, error) { return load(cfg, nil) }
+func LoadConfig(cfg Config) (*DB, error) { return load(cfg, nil, time.Now()) }
 
 // LoadFacts reads only KEV and EPSS.
-func LoadFacts(dir string) (*DB, error) { return load(Config{Dir: dir}, factSources) }
+func LoadFacts(dir string) (*DB, error) { return load(Config{Dir: dir}, factSources, time.Now()) }
 
-func load(cfg Config, only []string) (*DB, error) {
+// MaxFixesAge is how old a Debian or Ubuntu feed copy may be and still be
+// used (as lists' default max_age).
+const MaxFixesAge = 7 * 24 * time.Hour
+
+func load(cfg Config, only []string, now time.Time) (*DB, error) {
 	db := &DB{}
 	var errs []error
 	for _, s := range CVESources(cfg) {
@@ -384,6 +393,12 @@ func load(cfg Config, only []string) (*DB, error) {
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", s.Name(), err))
 			continue
+		}
+		if p.Fixes != nil {
+			if m, ok := intel.ReadMeta(cfg.Dir, s.Name()); ok && now.Sub(m.Updated) > MaxFixesAge {
+				errs = append(errs, fmt.Errorf("%s: the copy is from %s, older than %s; run warden intel update", s.Name(), m.Updated.Format(time.DateOnly), MaxFixesAge))
+				continue
+			}
 		}
 		db.parts = append(db.parts, p)
 	}
