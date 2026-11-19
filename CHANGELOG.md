@@ -6,6 +6,12 @@ Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
 ### Added
+- A `store` health item shows the database size and the free space in
+  `data_dir`: warn under 1 GiB, fail under 100 MiB. Metrics
+  `warden_store_bytes` and `warden_data_dir_free_bytes`.
+- Live-stream updates lost to a slow dashboard client and deferred pack
+  backtests are counted (`warden_live_updates_lost_total`,
+  `warden_backtests_deferred_total`).
 - `parser.json` and `parser.regex`: logs in other formats (Caddy, Traefik,
   Docker, application logs) become events from config, with no code. Both
   drop and count a line whose address does not parse
@@ -126,6 +132,13 @@ any address banned without compromising anything.
 - Store queries use their indexes; writes have their own connection;
   pruning deletes in batches; repeat incident updates are coalesced, and the
   outbox keeps one copy per incident.
+- `/v1/status` no longer scans every incident to count the open ones (25 ms
+  to 0.01 ms with 200k incidents), the chat budget check uses an index, and
+  evidence counts past incidents without decoding them.
+- Feed sync keeps each list's split around never_touch and benign ranges
+  until the list changes (64 ms to 0.1 ms per sync for a 100k-prefix list).
+- The GeoIP enricher and the dashboard share one copy of the databases in
+  memory.
 - nftables reconcile sends bans in chunks and reads them back; refreshing a
   ban is one batch.
 - New opt-in `pipeline.incident_retention` and `pipeline.action_retention`

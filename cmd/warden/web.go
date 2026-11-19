@@ -49,7 +49,7 @@ func apiHandler(ctx context.Context, cfg *config.Config, e *core.Engine, log *sl
 	}
 	var gdb geo.Lookuper
 	if len(files) > 0 {
-		set, err := geo.OpenSet(files...)
+		set, err := geo.Shared(files...) // the enricher's copy, when it reads the same files
 		switch {
 		case err != nil && set.Loaded() == 0:
 			log.Error("geoip lookups disabled", "err", err)

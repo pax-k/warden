@@ -58,6 +58,49 @@ func TestQueriesUseIndexes(t *testing.T) {
 	if p := plan(t, s, `SELECT data FROM incidents WHERE updated>=? AND key=? ORDER BY updated DESC LIMIT 5`, 0, "src_ip:198.51.100.1"); !strings.Contains(p, "incidents_key") {
 		t.Errorf("incident key plan:\n%s", p)
 	}
+	if p := plan(t, s, `SELECT COUNT(*) FROM incidents WHERE state='open'`); !strings.Contains(p, "incidents_state") {
+		t.Errorf("open incidents plan:\n%s", p)
+	}
+	if p := plan(t, s, `SELECT COALESCE(SUM(tokens_in+tokens_out),0) FROM chat_messages WHERE created>=?`, 0); !strings.Contains(p, "chat_messages_created") {
+		t.Errorf("chat tokens plan:\n%s", p)
+	}
+	if p := plan(t, s, `SELECT COUNT(*) FROM (SELECT 1 FROM incidents WHERE key=? AND id<>? LIMIT ?)`, "k", "x", 10); !strings.Contains(p, "incidents_key") {
+		t.Errorf("past incidents count plan:\n%s", p)
+	}
+}
+
+func TestCountPastIncidents(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	t0 := time.Unix(1_700_000_000, 0)
+	for i := range 5 {
+		inc := &model.Incident{ID: fmt.Sprintf("i%d", i), Key: "src_ip:198.51.100.1", Opened: t0, Updated: t0.Add(time.Duration(i) * time.Minute)}
+		if err := s.SaveIncident(ctx, inc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SaveIncident(ctx, &model.Incident{ID: "other", Key: "src_ip:198.51.100.2", Opened: t0, Updated: t0}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		exclude string
+		limit   int
+		want    int
+	}{{"i0", 1000, 4}, {"none", 1000, 5}, {"i0", 2, 2}} {
+		if n, err := s.CountPastIncidents(ctx, "src_ip:198.51.100.1", tc.exclude, tc.limit); err != nil || n != tc.want {
+			t.Errorf("exclude %s limit %d: %d, %v; want %d", tc.exclude, tc.limit, n, err, tc.want)
+		}
+	}
+}
+
+func TestSize(t *testing.T) {
+	s := openTest(t)
+	if s.Size() <= 0 {
+		t.Fatalf("size %d", s.Size())
+	}
+	if s.Dir() == "" || s.Dir() == "." {
+		t.Fatalf("dir %q", s.Dir())
+	}
 }
 
 func TestPruneBatches(t *testing.T) {

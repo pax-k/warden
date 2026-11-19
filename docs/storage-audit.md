@@ -65,7 +65,7 @@ only reads them.
 | CISA KEV | `intel/cisa-kev.json` | 32 MiB | a map |
 | FIRST EPSS | `intel/first-epss.csv.gz` | 64 MiB | a sorted slice, about 300k rows × 16 B |
 | Debian tracker | `intel/debian-security.zlib` | 64 MiB download, 256 MiB inflated | only during the daily audit |
-| GeoIP / ASN | `geoip/*.mmdb` | 512 MiB inflated | read fully into RAM on purpose, so an in-place copy cannot crash the process ([geo.go:71](../internal/geo/geo.go)). The enricher ([geoip.go:81](../modules/enricher/geoip/geoip.go)) and the dashboard ([web.go:52](../cmd/warden/web.go)) each open their own set, so the files are **in memory twice**. |
+| GeoIP / ASN | `geoip/*.mmdb` | 512 MiB inflated | read fully into RAM on purpose, so an in-place copy cannot crash the process ([geo.go:71](../internal/geo/geo.go)). The enricher ([geoip.go:81](../modules/enricher/geoip/geoip.go)) and the dashboard ([web.go:52](../cmd/warden/web.go)) each opened their own set, so the files were in memory twice. **Fixed (T1):** both use one shared set (`geo.Shared`) when they read the same files. |
 
 ## Written while running
 
@@ -178,6 +178,10 @@ replayed store.
      ([store.go:392](../internal/store/store.go)).
    - `ChatTokensSince` has no index on `created`
      ([store_chat.go:146](../internal/store/store_chat.go)).
+
+   **Fixed (T1):** evidence counts past incidents in SQL
+   (`CountPastIncidents`), and `incidents(state)` and
+   `chat_messages(created)` have indexes.
 5. **Every signal rewrites its incident.** `onSignal` saves the whole incident
    JSON (up to 200 signals) on the pipeline goroutine under the engine lock
    ([engine.go:467](../internal/core/engine.go)). It adds a second copy to the
@@ -193,6 +197,9 @@ replayed store.
    ([window.go:63,104-117](../modules/detector/internal/window/window.go)).
 7. **Feed sync** re-parses each list and splits it around never-touch and the
    warninglist every 5 min. The enforcer repeats the split on each apply.
+   **Fixed (T1):** the daemon caches each list's split by its content hash
+   and the cut (64 ms to 0.1 ms for an unchanged 100k-prefix list). The
+   enforcer's own split stays.
 8. **Backtests and draft simulations** replay up to 2M events or 20 s over 7
    days, or up to 90 days through the API. A pack's backtest runs again only
    when its hash changes.
@@ -207,8 +214,8 @@ says to drop and count. These drop and do not count:
 | `window.Windows` and threshold temporal state | New keys at the cap are shed. **Fixed (#156):** counted as `warden_detector_keys_shed_total`. |
 | pathprobe's `answered` map | Soft cap of 10k, which can be exceeded. **Fixed (#156):** a hard cap of 50k; new pairs past it are shed and counted. |
 | The reporter | Counted drops in a field nothing read. **Fixed (#156):** exported as `warden_reports_dropped_total` ([report.go:59](../internal/report/report.go), [engine.go:238](../internal/core/engine.go)). |
-| Live-stream clients | Updates lost while a client is marked lagged ([bus.go:100](../internal/core/bus.go)). |
-| The backtest queue | Overflow waits for the next reload ([monitor.go:124](../internal/packs/monitor.go)). |
+| Live-stream clients | Updates lost while a client is marked lagged. **Fixed (T1):** counted as `warden_live_updates_lost_total`. |
+| The backtest queue | Overflow waits for the next reload. **Fixed (T1):** counted as `warden_backtests_deferred_total`. |
 
 ## Where each kind of data should live
 

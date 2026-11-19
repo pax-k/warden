@@ -176,7 +176,7 @@ func PathClass(pathOrURI string) string {
 // Store is what Build reads.
 type Store interface {
 	ScanEvents(ctx context.Context, q module.EventQuery, fn func(model.Event) bool) error
-	PastIncidents(ctx context.Context, key string, limit int) ([]model.Incident, error)
+	CountPastIncidents(ctx context.Context, key, exclude string, limit int) (int, error)
 	ActiveReceipts(ctx context.Context, now time.Time) ([]model.Receipt, error)
 }
 
@@ -208,17 +208,12 @@ func Build(ctx context.Context, st Store, inc *model.Incident, now time.Time, pr
 	from, to := inc.Opened.Add(-Lookback), inc.Updated.Add(time.Minute)
 	ev.Window = [2]string{minute(from), minute(to)}
 
-	if past, err := st.PastIncidents(ctx, inc.Key, 1000); err == nil {
-		n := 0
-		for _, p := range past {
-			if p.ID != inc.ID {
-				n++
-			}
-		}
-		ev.History.PastIncidents = Bucket(n)
-	} else {
+	// Counted in SQL, up to the top bucket (1000+), instead of decoding them.
+	n, err := st.CountPastIncidents(ctx, inc.Key, inc.ID, 1000)
+	if err != nil {
 		return nil, err
 	}
+	ev.History.PastIncidents = Bucket(n)
 
 	ipStr, ok := model.KeyField(inc.Key, "src_ip")
 	addr, err := netip.ParseAddr(ipStr)

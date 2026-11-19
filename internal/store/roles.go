@@ -36,6 +36,7 @@ type Incidents interface {
 	GetIncident(ctx context.Context, id string) (*model.Incident, error)
 	ListIncidents(ctx context.Context, key string, since time.Time, limit int) ([]model.Incident, error)
 	PastIncidents(ctx context.Context, key string, limit int) ([]model.Incident, error)
+	CountPastIncidents(ctx context.Context, key, exclude string, limit int) (int, error)
 	FindIncidents(ctx context.Context, f IncidentFilter) ([]model.Incident, error)
 	IncidentSeverities(ctx context.Context, since time.Time) (map[model.Severity]int, error)
 	RuleHits(ctx context.Context, since time.Time) (map[string]RuleHit, error)
@@ -149,6 +150,9 @@ type Maintenance interface {
 	Optimize(ctx context.Context) error
 	Counts(ctx context.Context, now time.Time) (map[string]int, error)
 	WriteErrors() uint64
+	// Size is the database and WAL bytes on disk; Dir holds them.
+	Size() int64
+	Dir() string
 	Close() error
 }
 
