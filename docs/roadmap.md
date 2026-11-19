@@ -390,10 +390,14 @@ Milestone brief (draft, not yet approved): [v0.5-mvp.md](milestones/v0.5-mvp.md)
   new SSH session; `rollback` and `status`. Never automatic
   ([ADR 0012](adr/0012-operator-applied-hardening.md)). Closes #60. Other
   auditors and CIS profiles are #176 (v0.6). [Harden plan](harden-plan.md).
-- **Thin hub** (#61): hosts stream incidents and decisions to a
-  `warden-hub`, a fleet view, shared bans arriving as `ask` proposals through
-  each host's policy and never-touch. SQLite, no consensus. Needs `/shape` and
-  an ADR.
+- **W1** (#208) `warden hub serve` for one customer's hosts: per-host keys,
+  incidents and actions pushed by the existing `exporter.http`, a fleet API.
+  [Hub plan](hub-plan.md), [ADR 0013](adr/0013-thin-hub.md).
+- **W2** (#209) A ban an operator approves on one host arrives on the others
+  as an `ask` proposal through their own policy and never_touch; an unban
+  withdraws it. [Hub plan](hub-plan.md).
+- **W3** (#210) The hub's read-only Fleet view. Closes #61.
+  [Hub plan](hub-plan.md).
 
 ### v0.6 Coverage and posture
 

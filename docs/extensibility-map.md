@@ -213,6 +213,9 @@ These limits are the safety model; making them configurable would weaken it.
   most 1M receipts per reconcile ([rpc.go:40-48](../internal/enforcer/rpc.go)).
   Keep these closed even if actuators become more pluggable.
 - Integration scopes, which include no approve or unban scope.
+- Hub proposals (`by: hub:<origin>`) are always forced to `ask`, and at most
+  100 wait at once; only operator-approved bans are shared
+  ([ADR 0013](adr/0013-thin-hub.md), [hub plan](hub-plan.md) W2).
 - What `warden harden apply` may write: two target files
   (`/etc/ssh/sshd_config.d/10-warden.conf`, `/etc/sysctl.d/99-warden.conf`)
   and the fixable settings listed in the sshd and sysctl auditors. Only the
