@@ -106,7 +106,8 @@ policy (analyst and chat proposals are always `ask`; [policy.md](policy.md)) →
 optional LLM summary → report.
 
 **Housekeeping**: an expiry sweeper marks expired receipts; retention prunes
-old events; SIGHUP reloads rules/policy; SIGTERM cancels, drains and flushes.
+old events and, when `store.retention` sets windows, old history, then
+checkpoints the WAL and vacuums incrementally; SIGHUP reloads rules/policy; SIGTERM cancels, drains and flushes.
 
 ## Prompt-injection posture
 

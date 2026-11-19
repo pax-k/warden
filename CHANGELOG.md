@@ -6,6 +6,20 @@ Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
 ### Added
+- **Retention for history.** `store.retention` sets a window per table:
+  incidents, actions, findings, chat, drafts and decisions. Every window is
+  off by default (keep everything), and `warden init` writes suggested
+  windows as comments. Rows an active ban, a pending approval or an operator
+  label depends on are always kept, and labels are never pruned. After each
+  prune the WAL is checkpointed and, on new stores, freed pages go back to
+  the disk. `store.warn_bytes` makes the store health item warn past a size.
+- `warden store vacuum` gives the space back on stores created before v0.4
+  and switches them to incremental auto-vacuum.
+- `warden doctor` lists intel and geoip files no configured source uses, and
+  temp files left by interrupted downloads.
+- `notifier.sighting` stix-file rotates with `max_bytes` and `keep` (off by
+  default).
+- `enricher.cdncheck` stores its refreshed copy gzip (`cdncheck.json.gz`).
 - **`warden init` profiles.** init recognises sshd, nginx, Apache, Caddy
   and Traefik from their logs, systemd units, packages and listening ports,
   and names a profile for each in the config (`profiles: [ssh, nginx]`), with
@@ -79,9 +93,15 @@ any address banned without compromising anything.
 - A new config from `warden init` names profiles from
   `/usr/share/warden/catalogue/profiles/`, so a manual install must copy
   that directory too (docs/install.md).
-- The store migrates itself on first start (migrations 0007 to 0009: draft
-  modes, outbox refs, the decision log). Drafts approved before the upgrade
-  keep enforcing.
+- The store migrates itself on first start (migrations 0007 to 0011: draft
+  modes, outbox refs, the decision log, indexes). Drafts approved before the
+  upgrade keep enforcing.
+- Stores created before v0.4 don't shrink after a prune. Run
+  `warden store vacuum` once, with the daemon stopped, to switch them to
+  incremental auto-vacuum.
+- `pipeline.incident_retention` and `pipeline.action_retention` are now
+  aliases of `store.retention.incidents` and `.actions`; move them before
+  v0.5. Setting both to different values is a config error.
 - The enforcer now accepts only root and the `warden` user's uid when
   `enforcer.allowed_uids` is empty. Before, any member of the socket's
   group could call it directly. Set `allowed_uids` if your daemon runs as
@@ -171,7 +191,8 @@ any address banned without compromising anything.
 - nftables reconcile sends bans in chunks and reads them back; refreshing a
   ban is one batch.
 - New opt-in `pipeline.incident_retention` and `pipeline.action_retention`
-  (default: keep everything).
+  (default: keep everything). In v0.4 they are aliases of
+  `store.retention.incidents` and `.actions`.
 - New metrics: `warden_source_up`, `warden_source_lines_skipped_total`,
   `warden_parser_ambiguous_total`, `warden_parser_untrusted_total`,
   `warden_detector_keys_shed_total`, `warden_store_write_errors_total`,

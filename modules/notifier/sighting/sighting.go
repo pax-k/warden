@@ -33,10 +33,15 @@ func init() {
 }
 
 type config struct {
-	Target      string         `yaml:"target"` // misp | stix-file
-	URL         string         `yaml:"url"`    // misp: base URL
-	KeyEnv      string         `yaml:"key_env"`
-	Path        string         `yaml:"path"` // stix-file: JSON lines of STIX bundles
+	Target string `yaml:"target"` // misp | stix-file
+	URL    string `yaml:"url"`    // misp: base URL
+	KeyEnv string `yaml:"key_env"`
+	Path   string `yaml:"path"` // stix-file: JSON lines of STIX bundles
+	// MaxBytes rotates the stix file once it would pass this size: path
+	// becomes path.1, path.1 becomes path.2, and so on up to Keep files.
+	// 0, the default, never rotates.
+	MaxBytes    int64          `yaml:"max_bytes"`
+	Keep        int            `yaml:"keep"` // rotated files kept (default 3 when max_bytes is set)
 	MinSeverity model.Severity `yaml:"min_severity"`
 	Source      string         `yaml:"source"` // sighting source / identity name
 	Negative    *bool          `yaml:"negative"`
@@ -72,6 +77,12 @@ func (n *Notifier) Provision(_ context.Context, d module.Deps, c module.Config) 
 	case "stix-file":
 		if cfg.Path == "" {
 			return errors.New("notifier.sighting: stix-file needs path")
+		}
+		if cfg.MaxBytes < 0 || cfg.Keep < 0 {
+			return errors.New("notifier.sighting: max_bytes and keep must not be negative")
+		}
+		if cfg.MaxBytes > 0 && cfg.Keep == 0 {
+			cfg.Keep = 3
 		}
 	default:
 		return errors.New("notifier.sighting: target must be misp or stix-file")
@@ -229,6 +240,9 @@ func (n *Notifier) stixFile(s sighting) error {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if err := n.rotate(int64(len(b) + 1)); err != nil {
+		return err
+	}
 	f, err := os.OpenFile(n.cfg.Path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o640)
 	if err != nil {
 		return err
@@ -236,4 +250,22 @@ func (n *Notifier) stixFile(s sighting) error {
 	defer f.Close()
 	_, err = f.Write(append(b, '\n'))
 	return err
+}
+
+// rotate shifts path to path.1 (and older copies up, dropping the last) when
+// writing next more bytes would take the file past max_bytes. Caller holds
+// n.mu.
+func (n *Notifier) rotate(next int64) error {
+	if n.cfg.MaxBytes <= 0 {
+		return nil
+	}
+	st, err := os.Stat(n.cfg.Path)
+	if err != nil || st.Size() == 0 || st.Size()+next <= n.cfg.MaxBytes {
+		return nil // missing or empty: nothing to rotate
+	}
+	_ = os.Remove(fmt.Sprintf("%s.%d", n.cfg.Path, n.cfg.Keep))
+	for i := n.cfg.Keep - 1; i >= 1; i-- {
+		_ = os.Rename(fmt.Sprintf("%s.%d", n.cfg.Path, i), fmt.Sprintf("%s.%d", n.cfg.Path, i+1))
+	}
+	return os.Rename(n.cfg.Path, n.cfg.Path+".1")
 }
