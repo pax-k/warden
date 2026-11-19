@@ -1,6 +1,7 @@
 # Plan: thin hub (one customer's hosts in one view, bans shared as questions)
 
-Status: shaped 2026-11-19 by `/shape #61 --auto` under the v0.5 brief's
+Status: W1 (PR #228), W2 (PR #233) and W3 (PR #249) shipped in v0.5.0
+(2026-11-19). Shaped 2026-11-19 by `/shape #61 --auto` under the v0.5 brief's
 Autonomy grant. [ADR 0013](adr/0013-thin-hub.md) is accepted under the same
 grant and has not been read by a human. Phases are marked W1…W3 and are
 placed in v0.5 MVP, the milestone #61 is in. Issues #208–#210; #61 closes

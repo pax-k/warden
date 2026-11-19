@@ -1,6 +1,7 @@
 # Plan: decision models, baselines and calibrated actions
 
-Status: 0a and 0b shipped in v0.2.0 (2026-11-18); the rest planned. See
+Status: 0a and 0b shipped in v0.2.0 (2026-11-18), 0c and 0d in v0.4.0, P1 and
+P2a in v0.5.0 (2026-11-19); the rest planned. See
 [roadmap](roadmap.md). Background in [research](research.md).
 Replanned 2026-11-19: see [MVP plan](mvp-plan.md).
 
@@ -21,7 +22,7 @@ Replanned 2026-11-19: see [MVP plan](mvp-plan.md).
   The actor comes from the server (`ctl:<user>` by SO_PEERCRED, `web`), never
   the request. Approve, reject and unban name the actor too. Labels are
   history; the newest on a target counts. P2a reads them.
-- Phase 1 (P1, #5) landed in v0.5: `detector.baseline` with the `Forecaster`
+- Phase 1 (P1, #5, PR #204) shipped in v0.5.0: `detector.baseline` with the `Forecaster`
   interface and the pure-Go EWMA/MAD forecaster. Host-wide series with
   signals: failed logins, their distinct sources, and 4xx together with its
   share. Requests in all and per service are kept without signals. Per-source
@@ -29,7 +30,9 @@ Replanned 2026-11-19: see [MVP plan](mvp-plan.md).
   and hours. There is a warm-up and a cooldown, the state is in `StateStore`,
   and the detector starts in monitor and never proposes. The TSFM sidecar is
   P1b (#177).
-- Phases 2–5 are open (#6–#9); the eBPF and Fleet items are #10–#12.
+- P2a (#6, PR #221) shipped in v0.5.0: `warden eval` over the labelled
+  corpus with the thresholds file J3 reads. P2b (#178) and Phases 3–5 are
+  open (#7–#9); the eBPF and Fleet items are #10–#12.
 - Split on 2026-11-19: Phase 1 into P1 (Go forecaster, v0.5) and P1b (the
   TSFM sidecar, #177, v0.8); Phase 2 into P2a (`warden eval` on the labelled
   corpus, = J2, v0.5) and P2b (the bake-off, #178, v0.8).

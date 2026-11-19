@@ -1,6 +1,7 @@
 # Plan: Jev as a calibrated scorer next to the rules
 
-Status: planned (2026-11-18). Phases are marked J0…J6: J0 is P0c #3 and P0d #4,
+Status: J0 (P0c, P0d) shipped in v0.4.0; J1 (PR #207), J2 (P2a, PR #221)
+and J3 (PR #226) shipped in v0.5.0 (2026-11-19); J4–J6 planned. Phases are marked J0…J6: J0 is P0c #3 and P0d #4,
 J2 is P2a #6 (`warden eval` on the labelled corpus), and J1 #104, J3 #107, J4 #108, J5 #111, J6 #112 have their
 own issues in the milestones named in [Order and milestones](#order-and-milestones).
 They refine Phases 2–4 of the [decision-models plan](decision-models-plan.md)

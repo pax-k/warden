@@ -219,8 +219,12 @@ incidents + operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
   interval sets, and expire with their feed.
 - **Shipped in v0.3.0:** TAXII 2.1 / OpenCTI / MISP indicators as intel list
   formats (`taxii`, `misp`; I5) and sightings out to MISP or STIX files
-  (`notifier.sighting`; I6). **One-shot jobs**, osquery, YARA and sightings
-  through OpenCTI's API (I6b) are not built yet.
+  (`notifier.sighting`; I6).
+- **Shipped in v0.5.0:** one-shot jobs (`warden-runtime` for
+  `auditor.runtime`, `warden-scan` and `warden-scan-queue` for YARA with
+  yargo or a pinned `yr`; I7, E1a), `detector.filetraffic` tying YARA hits
+  to web requests and `source.fswatch` queueing new files (I8). osquery
+  (I9) and sightings through OpenCTI's API (I6b) are not built yet.
 
 ## Deployment model and SIEM / SOAR / EDR
 
@@ -301,24 +305,27 @@ browser ──HTTP (loopback, session cookie)──▶ internal/web ──▶ co
   happened live) and reports what policy would decide for each proposal. An
   approved draft is attached to the running pipeline and written to
   `data_dir/rules.d/`.
-- **Thin hub.** `warden hub serve` (W1, shipped in v0.4.0, not enabled by
-  the package) collects one customer's hosts. Hosts push incidents and
+- **Thin hub.** `warden hub serve` (W1–W3, shipped in v0.5.0; W1 and W2
+  were already in the v0.4.0 tag; not enabled by the package) collects one
+  customer's hosts. Hosts push incidents and
   actions with `exporter.http` and, with `hub.url` set (W2, off by default),
   pull shared bans, which arrive as `hub:` proposals that policy always turns
   into `ask`. The hub never connects to a host and cannot ban anything
-  ([ADR 0013](adr/0013-thin-hub.md)). Planned: W3 in the
-  [hub plan](hub-plan.md).
+  ([ADR 0013](adr/0013-thin-hub.md)). The hub serves the dashboard in a
+  read-only fleet mode (W3). See the [hub plan](hub-plan.md).
 - **Hardening fixes.** sshd and sysctl findings carry a typed fix, and
   `warden harden plan` shows the lines warden would write and changes nothing
-  (F1, shipped in v0.4.0). Planned ([harden plan](harden-plan.md), F2): only
-  `sudo warden harden apply`, run by the operator, writes, with a
-  backup, `sshd -t`, a read back and a self-rollback window. The daemon,
+  (F1, already in the v0.4.0 tag). Only `sudo warden harden apply` (F2), run
+  by the operator, writes, with a backup, `sshd -t`, a read back and a
+  self-rollback window. Both shipped in v0.5.0
+  ([harden plan](harden-plan.md)). The daemon,
   the enforcer and jobs never write those files
   ([ADR 0012](adr/0012-operator-applied-hardening.md)).
-- **Proactive agent and scorer.** Shipped in v0.4.0, off, idle without a key
-  or in shadow by default: the agent core, inbox and jobs (A1a, A1b, A2a,
-  A2b, A3a, A4), `scorer.jev` in shadow (J1) and the cascade (J3, off while
-  `scorer.shadow` is true). The rest is planned. The [agent plan](agent-plan.md)
+- **Proactive agent and scorer.** Already in the v0.4.0 tag, verified in v0.5.0
+  (`make demo-mvp` with live models), off, idle without a key or in shadow by
+  default: the agent core, inbox and jobs (A1a, A1b, A2a, A2b, A3a, A4),
+  `scorer.jev` in shadow (J1), `warden eval` (P2a) and the cascade (J3, off
+  while `scorer.shadow` is true). A3b, A5 and J4–J6 are planned. The [agent plan](agent-plan.md)
   ([ADR 0010](adr/0010-proactive-agent.md), accepted 2026-11-19) moves the analyst and
   chat onto one `internal/agent` with code-triggered jobs that fill an
   operator inbox, with the same authority as today. The [Jev plan](jev-plan.md)

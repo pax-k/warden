@@ -1,6 +1,7 @@
 # Plan: harden (fix diffs for audit findings, applied only by the operator)
 
-Status: shaped 2026-11-19 by `/shape #60 --auto` under the v0.5 brief's
+Status: F1 (PR #230, already in the v0.4.0 tag) and F2 (PR #234) shipped in
+v0.5.0 (2026-11-19). Shaped 2026-11-19 by `/shape #60 --auto` under the v0.5 brief's
 Autonomy grant; [ADR 0012](adr/0012-operator-applied-hardening.md) accepted
 under the same grant, not yet read by a human. Phases are marked F1…F2 and
 are placed in v0.5 MVP, the milestone #60 is in. They build on the sshd and
