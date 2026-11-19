@@ -154,6 +154,11 @@ func TestDetectDebian(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Retention is proposed as comments only: nothing is pruned until the
+	// operator uncomments it.
+	if cfg.Store.Retention != (config.StoreRetention{}) || !strings.Contains(s, "#     incidents: 2160h") {
+		t.Errorf("init must propose retention windows as comments only: %+v", cfg.Store.Retention)
+	}
 	cfg.Policy.Mode = policy.ModeEnforce
 	for conf, want := range map[int]model.Verdict{1: model.VerdictAsk, 2: model.VerdictAuto, 3: model.VerdictAuto, -1: model.VerdictAuto} {
 		p := model.Proposal{Kind: model.ActBlockIP, Target: "198.51.100.50", TTL: time.Hour, By: "rule:x"}

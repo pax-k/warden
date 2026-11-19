@@ -82,6 +82,19 @@ pipeline:
   queue_size: 10000
   retention: 168h
 
+# History (incidents, actions, audit runs, chat, drafts, decisions) is kept
+# until you set a window. To prune it hourly, uncomment and adjust; rows
+# behind an active ban, a pending approval or a label are always kept.
+# store:
+#   warn_bytes: 2147483648   # store health warns past 2 GiB
+#   retention:
+#     incidents: 2160h       # 90 days
+#     actions: 2160h
+#     findings: 2160h
+#     chat: 720h             # 30 days
+#     drafts: 2160h
+#     decisions: 8760h       # a year; labels are never pruned
+
 sources:
 {{- if .F.Journald}}
   - name: journal-ssh
