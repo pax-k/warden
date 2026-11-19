@@ -6,6 +6,7 @@
 //	warden enforcer  privileged executor (root, no network)
 //	warden replay    run log files through the pipeline in dry-run
 //	warden ctl …     talk to a running daemon
+//	warden scan      one-shot YARA scan job (warden-scan.service)
 package main
 
 import (
@@ -18,12 +19,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -75,7 +78,7 @@ func rootCmd() *cobra.Command {
 	root.PersistentFlags().StringVarP(&cfgPath, "config", "c", "/etc/warden/warden.yaml", "config file")
 	load := func() (*config.Config, error) { return config.Load(cfgPath) }
 
-	root.AddCommand(daemonCmd(load), enforcerCmd(load), replayCmd(&cfgPath), rulesCmd(load), geoipCmd(load), intelCmd(load), auditCmd(load), checkCmd(load), modulesCmd(), ctlCmd(load), initCmd(&cfgPath), doctorCmd(&cfgPath), configCmd(&cfgPath), resetCmd(&cfgPath), evalCmd(&cfgPath), hubCmd(), packsCmd(), storeCmd(load), hardenCmd(load))
+	root.AddCommand(daemonCmd(load), enforcerCmd(load), replayCmd(&cfgPath), rulesCmd(load), geoipCmd(load), intelCmd(load), auditCmd(load), checkCmd(load), modulesCmd(), ctlCmd(load), initCmd(&cfgPath), doctorCmd(&cfgPath), configCmd(&cfgPath), resetCmd(&cfgPath), evalCmd(&cfgPath), hubCmd(), packsCmd(), storeCmd(load), hardenCmd(load), scanCmd(load))
 	return root
 }
 
@@ -201,7 +204,12 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 			// the analyst.
 			ag := agent.Start(ctx, e, cfg, log.With("component", "agent"))
 			api := apiHandler(ctx, cfg, e, log, filepath.Join(cfg.DataDir, "rules.d"), reloader.Register(st), ag.Register)
-			ctlSrv := &http.Server{Handler: api, ReadHeaderTimeout: 10 * time.Second, ConnContext: ctl.ConnContext}
+			// The scan job's user (ADR 0006) may send its results and
+			// nothing else; the web token never passes through here. The
+			// unit's own user is restricted too, should scan.user name
+			// another.
+			ctlAPI := ctl.Restrict(ctl.Restrict(api, "ctl:"+cfg.Scan.User, "POST /v1/scan"), "ctl:warden-scan", "POST /v1/scan")
+			ctlSrv := &http.Server{Handler: ctlAPI, ReadHeaderTimeout: 10 * time.Second, ConnContext: ctl.ConnContext}
 			go func() { _ = ctlSrv.Serve(ln) }()
 			defer ctlSrv.Close()
 
@@ -580,7 +588,7 @@ line several times, e.g. to see a "5 failures in 10m" rule fire.`,
 		},
 	}
 	coverage.Flags().BoolVar(&strict, "strict", false, "exit non-zero when a rule has no test")
-	rules.AddCommand(test, list, coverage, importCmd())
+	rules.AddCommand(test, list, coverage, importCmd(), rulesCheckCmd())
 	return rules
 }
 
@@ -721,6 +729,11 @@ func modulesCmd() *cobra.Command {
 					continue
 				}
 				fmt.Fprintln(cmd.OutOrStdout(), id)
+			}
+			for _, id := range slices.Sorted(maps.Keys(moduleDataNotes)) {
+				if _, err := module.New(id); err != nil { // not a module: a command
+					fmt.Fprintf(cmd.OutOrStdout(), "%-22s data: %s\n", id, moduleDataNotes[id])
+				}
 			}
 		},
 	}

@@ -370,10 +370,11 @@ custom layout.
 make cross                                   # or download a release
 sudo install -m 0755 dist/warden-linux-amd64 /usr/local/bin/warden
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin warden
+sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin warden-scan   # warden-scan.service
 sudo install -d -m 0755 /etc/warden /etc/warden/rules /etc/warden/rules.d
 sudo install -m 0644 rules/*.yaml /etc/warden/rules/
 sudo install -d -m 0755 /usr/share/warden/packs
-sudo install -m 0644 packs/*.yaml /usr/share/warden/packs/   # shipped packs (nuclei-cves)
+sudo install -m 0644 packs/*.yaml /usr/share/warden/packs/   # shipped packs (nuclei-cves, yara-webshells)
 sudo install -d -m 0755 /usr/share/warden/catalogue /usr/share/warden/catalogue/profiles
 sudo install -m 0644 catalogue/*.yaml /usr/share/warden/catalogue/   # targets and services for warden init
 sudo install -m 0644 catalogue/profiles/*.yaml /usr/share/warden/catalogue/profiles/   # config profiles
@@ -934,6 +935,58 @@ Only the address, the number of matching signals, first and last time and
 the rule ids leave the host; never log lines, usernames, paths or hostnames.
 Set `negative: false` to send no false-positive sightings. Other notifiers
 never receive these reject / unban notices.
+
+## YARA file scanning
+
+`warden scan` matches files against the YARA rules in your rule packs and
+reports webshells, packed PHP backdoors and miner configs it finds. It is
+off until you list roots. It runs as a nightly one-shot job,
+`warden-scan.service`, outside the daemon:
+
+- as the `warden-scan` user, with no network (`PrivateNetwork=yes`,
+  `IPAddressDeny=any`), `Nice=19`, `CPUQuota=25%`, `IOWeight=10` and
+  `MemoryMax=768M`;
+- it follows no symlinks, skips files over `scan.max_file_size`, gives each
+  file `scan.file_timeout` and stops at `scan.budget`; the next run carries
+  on from its cache;
+- an mtime + hash cache (`/var/lib/warden-scan/cache.json`) means a night's
+  run reads only new and changed files;
+- it sends hits to the daemon over the ctl socket. That user may call
+  nothing else there: no bans, no reloads, no reads.
+
+```yaml
+scan:
+  roots: [/var/www, /tmp, /var/tmp, /dev/shm]
+```
+
+```bash
+sudo systemctl enable --now warden-scan.timer
+sudo systemctl start warden-scan.service      # a first run now
+journalctl -u warden-scan -n 5
+```
+
+The job reads what `warden-scan` can read. A webroot owned by another group
+needs that group added to the unit:
+
+```bash
+sudo systemctl edit warden-scan.service       # [Service] SupplementaryGroups=www-data
+```
+
+The daemon checks each hit: the rule must be a YARA rule it loaded and the
+file must be under `scan.roots`. Each hit becomes an audit finding
+(`yara:<rule>:<path>`, auditor `scan`) with the rule's author and licence
+and the file's hash. A new or changed file also gives a `file.yara` event.
+warden never quarantines or deletes a file.
+
+The rules come from `yara:` sections in rule packs (see
+[rules.md](rules.md#yara-rules)). The shipped `warden-webshells` pack
+starts in monitor, so its findings are `info` until you promote it with
+`warden ctl packs promote warden-webshells`. `warden scan /var/www/html`
+runs the same match by hand and prints the hits, with no cache and nothing
+sent. `warden rules check FILE` refuses a rule yargo can't run.
+
+The `scan` health item warns when no results arrived for two days, when a
+run ran out of budget, and when hits were dropped or refused.
 
 ## Feed sets: dropping whole lists
 

@@ -1,0 +1,12 @@
+[Unit]
+Description=warden: nightly YARA file scan (scan.roots)
+
+[Timer]
+# With scan.roots empty, each run exits at once. The cache makes a night's
+# run read only new and changed files.
+OnCalendar=*-*-* 03:30
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

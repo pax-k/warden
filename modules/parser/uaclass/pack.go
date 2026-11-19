@@ -81,10 +81,10 @@ func init() {
 		Builtin: PackYAML, UsedBy: "parser.nginx",
 		// Operator packs' classes go first in the shared classifier; the
 		// built-in pack is the Default table already.
-		Install: func(all []section.Rules) error {
+		Install: func(all []section.Installed) error {
 			var cs []Class
-			for _, r := range all {
-				cs = append(cs, r.(packClasses)...)
+			for _, in := range all {
+				cs = append(cs, in.Rules.(packClasses)...)
 			}
 			SetPackClasses(cs)
 			return nil

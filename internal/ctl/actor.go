@@ -35,3 +35,22 @@ func WithActor(h http.Handler, actor string) http.Handler {
 		h.ServeHTTP(w, r.WithContext(core.WithActor(r.Context(), actor)))
 	})
 }
+
+// Restrict lets actor call only the listed routes ("METHOD /path", matched
+// exactly); any other request from it is refused with 403. Requests from
+// other actors pass. The daemon uses it for its jobs' users: a scan job
+// that parses hostile files can send results, and cannot ban, unban,
+// reload or read anything.
+func Restrict(h http.Handler, actor string, routes ...string) http.Handler {
+	allowed := map[string]bool{}
+	for _, r := range routes {
+		allowed[r] = true
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if core.Actor(r.Context()) == actor && !allowed[r.Method+" "+r.URL.Path] {
+			http.Error(w, actor+" may only send its results", http.StatusForbidden)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}

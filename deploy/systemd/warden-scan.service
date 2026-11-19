@@ -1,0 +1,64 @@
+[Unit]
+Description=warden: YARA file scan (warden scan), hits sent to the daemon
+Documentation=https://github.com/pax-k/warden/blob/main/docs/install.md#yara-file-scanning
+After=warden.service
+# Only while the daemon runs: a run without its socket is skipped, not failed.
+ConditionPathExists=/run/wardend/ctl.sock
+
+[Service]
+# A one-shot job (ADR 0006): its own user, no network, capped CPU and IO.
+# It reads files and sends hits; it never acts. With scan.roots empty it
+# exits at once.
+Type=oneshot
+User=warden-scan
+Group=warden-scan
+# The warden group reaches the daemon's ctl socket. The daemon lets this
+# user send scan results and nothing else (scan.user). To read a webroot
+# owned by another group, add it in a drop-in:
+#   systemctl edit warden-scan.service  ->  [Service] SupplementaryGroups=www-data
+SupplementaryGroups=warden
+ExecStart=/usr/local/bin/warden scan --submit --config /etc/warden/warden.yaml
+# scan.budget (default 1h) ends a run; this is the backstop.
+TimeoutStartSec=2h
+# The mtime + hash cache (scan.cache).
+StateDirectory=warden-scan
+StateDirectoryMode=0700
+
+Nice=19
+CPUQuota=25%
+IOWeight=10
+IOSchedulingClass=idle
+MemoryMax=768M
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+# ~/.ssh can be a scan root; home dirs stay read-only.
+ProtectHome=read-only
+# /tmp, /var/tmp and /dev/shm are scan roots, so they are the host's own
+# (read-only to this unit); no private /tmp or /dev.
+PrivateTmp=no
+PrivateDevices=no
+DevicePolicy=closed
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+# the daemon's ctl socket, to send the hits
+ReadWritePaths=/run/wardend
+InaccessiblePaths=-/var/lib/warden/warden.db -/var/lib/warden/warden.db-wal -/var/lib/warden/warden.db-shm -/etc/warden/warden.env
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+LockPersonality=yes
+# yargo's regex engine (go-re2) is compiled to Go, so the scan needs no
+# executable memory and keeps this on, like every other unit.
+MemoryDenyWriteExecute=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes

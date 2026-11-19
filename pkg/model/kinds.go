@@ -17,6 +17,9 @@ const (
 	// KindServiceFault is a service crash or fault (segfault, core dump, OOM
 	// kill, memory limit, JVM fatal error, a restart). parser.fault (E2).
 	KindServiceFault = "service.fault"
+	// KindFileYara is a file that matched a YARA rule in a `warden scan`
+	// run (I7a). The scan job sends the hit; the daemon makes the event.
+	KindFileYara = "file.yara"
 	// KindProcExec is a process execution. Planned for E5 (auditd).
 	KindProcExec = "proc.exec"
 )
@@ -57,6 +60,14 @@ const (
 	FieldOrigin  = "origin"  // kernel, systemd-coredump, systemd, nginx, php-fpm, php, jvm
 	FieldPlanned = "planned" // "true" for an operator's restart
 	FieldPool    = "pool"    // PHP-FPM pool
+
+	FieldFile     = "file"    // absolute path of a scanned file
+	FieldRule     = "rule"    // the rule id that matched
+	FieldPack     = "pack"    // the rule's pack
+	FieldSHA256   = "sha256"  // the file's content hash
+	FieldAuthor   = "author"  // the rule's author
+	FieldLicense  = "license" // the rule's licence
+	FieldSeverity = "severity"
 )
 
 // KindInfo describes one event kind.
@@ -82,6 +93,7 @@ var Kinds = []KindInfo{
 	{Kind: KindHTTPRequest, Type: "http", Owner: "parser.nginx", Description: "One HTTP request from an access log", Fields: []string{FieldService, FieldMethod, FieldPath, FieldURI, FieldStatus, FieldBytes, FieldReferer, FieldUA, FieldUAClass, FieldProto}},
 	{Kind: KindIntegrationFinding, Type: "integration", Owner: "core", Description: "A finding an integration submitted (untrusted)", Fields: []string{FieldTitle, FieldRef}},
 	{Kind: KindServiceFault, Type: "runtime", Owner: "parser.fault", Description: "A service crashed or reported a fault (no src_ip)", Fields: []string{FieldFault, FieldUnit, FieldComm, FieldPID, FieldUID, FieldSignal, FieldOrigin, FieldPlanned, FieldPool}},
+	{Kind: KindFileYara, Type: "file", Owner: "warden scan", Description: "A file matched a YARA rule (no src_ip)", Fields: []string{FieldFile, FieldRule, FieldPack, FieldSHA256, FieldAuthor, FieldLicense, FieldSeverity}},
 	{Kind: KindProcExec, Type: "runtime", Owner: "planned (E5)", Description: "A process was executed"},
 	{Kind: FamilyDerived, Type: "derived", Owner: "planned (E6)", Description: "Events warden derives from other events", Family: true},
 	{Kind: FamilyCustom, Type: "custom", Owner: "parser.regex, parser.json", Description: "An operator's own kinds", Family: true},

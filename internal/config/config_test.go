@@ -149,6 +149,12 @@ func TestStoreRetention(t *testing.T) {
 		{"store: {retention: {findings: 10m}}\n", 0, 0, "store.retention.findings"},
 		{"store: {retention: {chat: -1h}}\n", 0, 0, "store.retention.chat"},
 		{"store: {warn_bytes: -1}\n", 0, 0, "store.warn_bytes"},
+		{"scan: {roots: [/var/www, /tmp]}\n", 0, 0, ""},
+		{"scan: {roots: [var/www]}\n", 0, 0, "scan.roots[0]"},
+		{"scan: {roots: [/]}\n", 0, 0, "scan.roots[0]"},
+		{"scan: {roots: [/var/www/]}\n", 0, 0, "scan.roots[0]"},
+		{"scan: {user: warden}\n", 0, 0, "scan.user"},
+		{"scan: {max_file_size: 1000000000}\n", 0, 0, "scan.max_file_size"},
 	} {
 		c, err := Parse([]byte(base + tc.yaml))
 		if tc.wantErr != "" {
