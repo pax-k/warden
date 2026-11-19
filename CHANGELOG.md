@@ -18,10 +18,17 @@ any address banned without compromising anything.
   Defaults are unchanged.
 - `source.journald` `fields:` copies journal fields (`UNIT`, `COREDUMP_*`)
   into record meta for parsers.
+- **Decision log.** Every analyst assessment is recorded with the model it
+  asked for and the one that answered, the hash of the evidence it saw, its
+  verdict and confidence, and the actions it proposed. See it with
+  `warden ctl decision-log [--incident ID]` or `GET /v1/decision-log`. A
+  table for operator labels is ready for confirm and reject (P0d). Nothing
+  is written while the analyst is off.
 
 ### Upgrading
 - The store migrates itself on first start (migrations 0007 to 0009: draft
-  modes, outbox refs, the decision log). Drafts approved before the upgrade keep enforcing.
+  modes, outbox refs, the decision log). Drafts approved before the upgrade
+  keep enforcing.
 - The enforcer now accepts only root and the `warden` user's uid when
   `enforcer.allowed_uids` is empty. Before, any member of the socket's
   group could call it directly. Set `allowed_uids` if your daemon runs as
@@ -40,14 +47,6 @@ any address banned without compromising anything.
   `sshd-session` wrote it as root.
 - Approved rule drafts start in monitor; promote them with
   `warden ctl rules promote` or the Rules page.
-
-### Added
-- **Decision log.** Every analyst assessment is recorded with the model it
-  asked for and the one that answered, the hash of the evidence it saw, its
-  verdict and confidence, and the actions it proposed. See it with
-  `warden ctl decision-log [--incident ID]` or `GET /v1/decision-log`. A
-  table for operator labels is ready for confirm and reject (P0d). Nothing
-  is written while the analyst is off.
 
 ### Security
 - **sshd user-name framing:** a user name such as
