@@ -95,6 +95,8 @@ function PackRow({ pack: p }: { pack: PackInfo }) {
             "Backtest pending…"
           ) : b.error ? (
             <span className="text-destructive">Backtest failed: {b.error}</span>
+          ) : b.kind === "yara" ? (
+            <YaraBacktest b={b} />
           ) : (
             <>
               In the last {Math.round((Date.parse(b.until) - Date.parse(b.since)) / 86_400_000)} days it would
@@ -181,5 +183,36 @@ function PackMeta({ pack: p }: { pack: PackInfo }) {
         ),
       )}
     </div>
+  );
+}
+
+// A YARA pack's backtest (I7b): hits on the clean copies and on files that
+// did not change since the scan before. Both are likely false positives.
+function YaraBacktest({ b }: { b: NonNullable<PackInfo["backtest"]> }) {
+  const clean = b.clean_hits ?? 0;
+  const unchanged = b.unchanged_hits ?? 0;
+  const fp = clean + unchanged;
+  return (
+    <>
+      {b.clean_files ? (
+        <>
+          On {b.clean_files} files of the clean copies it matched{" "}
+          <span className={fp > 0 ? "tnum text-destructive" : "tnum text-foreground"}>{clean}</span>
+        </>
+      ) : (
+        <>No clean copy (scan.clean_roots)</>
+      )}
+      ; on files unchanged since the scan before,{" "}
+      <span className={unchanged > 0 ? "tnum text-destructive" : "tnum text-foreground"}>{unchanged}</span>.{" "}
+      {fp > 0
+        ? "Those are likely false positives: check them before you promote it."
+        : "No likely false positives."}{" "}
+      Backtested <TimeAgo time={b.at} />.
+      {(b.samples ?? []).length > 0 && (
+        <span className="mono mt-1 block break-all text-[11px] text-faint">
+          {(b.samples ?? []).join("  ")}
+        </span>
+      )}
+    </>
   );
 }
