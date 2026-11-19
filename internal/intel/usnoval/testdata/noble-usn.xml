@@ -1,0 +1,80 @@
+<?xml version="1.0" ?>
+<oval_definitions xmlns="http://oval.mitre.org/XMLSchema/oval-definitions-5" xmlns:linux-def="http://oval.mitre.org/XMLSchema/oval-definitions-5#linux">
+  <!-- A cut-down com.ubuntu.noble.usn.oval.xml, in the same shape. Data from Canonical Ltd, CC BY-SA 4.0. -->
+  <definitions>
+    <definition id="oval:com.ubuntu.noble:def:100" class="inventory" version="1">
+      <metadata><title>Check that Ubuntu 24.04 LTS (noble) is installed.</title></metadata>
+      <criteria><criterion test_ref="oval:com.ubuntu.noble:tst:100" comment="noble" /></criteria>
+    </definition>
+    <definition id="oval:com.ubuntu.noble:def:1" class="patch" version="1">
+      <metadata>
+        <title>USN-1-1 -- OpenSSL vulnerabilities</title>
+        <advisory>
+          <cve href="https://ubuntu.com/security/CVE-2024-0001" priority="high">CVE-2024-0001</cve>
+          <cve href="https://ubuntu.com/security/CVE-2024-0002" priority="low">CVE-2024-0002</cve>
+        </advisory>
+      </metadata>
+      <criteria operator="AND">
+        <extend_definition definition_ref="oval:com.ubuntu.noble:def:100" />
+        <criteria operator="OR">
+          <criterion test_ref="oval:com.ubuntu.noble:tst:1" comment="openssl" />
+        </criteria>
+      </criteria>
+    </definition>
+    <definition id="oval:com.ubuntu.noble:def:2" class="patch" version="1">
+      <metadata>
+        <title>USN-2-1 -- OpenSSL vulnerability</title>
+        <advisory><cve>CVE-2024-0004</cve><cve>CVE-2024-0004</cve></advisory>
+      </metadata>
+      <criteria><criterion test_ref="oval:com.ubuntu.noble:tst:2" comment="openssl" /></criteria>
+    </definition>
+    <definition id="oval:com.ubuntu.noble:def:3" class="patch" version="1">
+      <metadata>
+        <title>USN-3-1 -- curl vulnerability</title>
+        <advisory><cve>CVE-2024-0003</cve><cve>not-a-cve</cve></advisory>
+      </metadata>
+      <criteria><criterion test_ref="oval:com.ubuntu.noble:tst:3" comment="curl" /></criteria>
+    </definition>
+    <definition id="oval:com.ubuntu.noble:def:4" class="patch" version="1">
+      <metadata>
+        <title>USN-4-1 -- Linux kernel vulnerabilities</title>
+        <advisory><cve>CVE-2024-0005</cve></advisory>
+      </metadata>
+      <criteria><criterion test_ref="oval:com.ubuntu.noble:tst:4" comment="kernel, by name pattern" /></criteria>
+    </definition>
+  </definitions>
+  <tests>
+    <linux-def:dpkginfo_test id="oval:com.ubuntu.noble:tst:1" check="at least one">
+      <linux-def:object object_ref="oval:com.ubuntu.noble:obj:1" />
+      <linux-def:state state_ref="oval:com.ubuntu.noble:ste:1" />
+    </linux-def:dpkginfo_test>
+    <linux-def:dpkginfo_test id="oval:com.ubuntu.noble:tst:2" check="at least one">
+      <linux-def:object object_ref="oval:com.ubuntu.noble:obj:1" />
+      <linux-def:state state_ref="oval:com.ubuntu.noble:ste:2" />
+    </linux-def:dpkginfo_test>
+    <linux-def:dpkginfo_test id="oval:com.ubuntu.noble:tst:3" check="at least one">
+      <linux-def:object object_ref="oval:com.ubuntu.noble:obj:3" />
+      <linux-def:state state_ref="oval:com.ubuntu.noble:ste:3" />
+    </linux-def:dpkginfo_test>
+    <linux-def:dpkginfo_test id="oval:com.ubuntu.noble:tst:4" check="at least one">
+      <linux-def:object object_ref="oval:com.ubuntu.noble:obj:4" />
+      <linux-def:state state_ref="oval:com.ubuntu.noble:ste:4" />
+    </linux-def:dpkginfo_test>
+  </tests>
+  <objects>
+    <linux-def:dpkginfo_object id="oval:com.ubuntu.noble:obj:1"><linux-def:name var_ref="oval:com.ubuntu.noble:var:1" /></linux-def:dpkginfo_object>
+    <linux-def:dpkginfo_object id="oval:com.ubuntu.noble:obj:3"><linux-def:name var_ref="oval:com.ubuntu.noble:var:3" /></linux-def:dpkginfo_object>
+    <linux-def:dpkginfo_object id="oval:com.ubuntu.noble:obj:4"><linux-def:name var_ref="oval:com.ubuntu.noble:var:4" /></linux-def:dpkginfo_object>
+  </objects>
+  <states>
+    <linux-def:dpkginfo_state id="oval:com.ubuntu.noble:ste:1"><linux-def:evr datatype="debian_evr_string" operation="less than">3.0.13-0ubuntu3.1</linux-def:evr></linux-def:dpkginfo_state>
+    <linux-def:dpkginfo_state id="oval:com.ubuntu.noble:ste:2"><linux-def:evr datatype="debian_evr_string" operation="less than">3.0.13-0ubuntu3.4</linux-def:evr></linux-def:dpkginfo_state>
+    <linux-def:dpkginfo_state id="oval:com.ubuntu.noble:ste:3"><linux-def:evr datatype="debian_evr_string" operation="less than">8.5.0-2ubuntu10.1</linux-def:evr></linux-def:dpkginfo_state>
+    <linux-def:dpkginfo_state id="oval:com.ubuntu.noble:ste:4"><linux-def:evr datatype="debian_evr_string" operation="greater than">6.8.0-0</linux-def:evr></linux-def:dpkginfo_state>
+  </states>
+  <variables>
+    <constant_variable id="oval:com.ubuntu.noble:var:1" datatype="string"><value>libssl3t64</value><value>openssl</value></constant_variable>
+    <constant_variable id="oval:com.ubuntu.noble:var:3" datatype="string"><value>curl</value><value>libcurl4t64</value></constant_variable>
+    <constant_variable id="oval:com.ubuntu.noble:var:4" datatype="string"><value>linux-image-generic</value></constant_variable>
+  </variables>
+</oval_definitions>
