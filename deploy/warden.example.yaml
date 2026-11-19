@@ -225,6 +225,7 @@ auditors:
   - module: auditor.sysctl
   - module: auditor.suid
   - module: auditor.updates
+  - module: auditor.runtime    # nginx, PHP-FPM, JVMs, …; services still running code an update replaced
   # - module: auditor.lynis    # parses /var/log/lynis-report.dat written by a root cron job
 audit:
   every: 24h

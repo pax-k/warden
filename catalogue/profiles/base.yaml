@@ -58,6 +58,7 @@ auditors:
   - module: auditor.sysctl
   - module: auditor.suid
   - module: auditor.updates
+  - module: auditor.runtime
 audit:
   every: 24h
 

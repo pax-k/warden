@@ -6,6 +6,13 @@ Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
 ### Added
+- `auditor.runtime`: an inventory of nginx, PHP-FPM, JVMs and other
+  long-running programs, and a finding (`runtime-stale:<unit>`) for each
+  service still running code that an update replaced, with the CVEs the
+  update fixed, KEV first. Bundled runtimes (a JRE inside Jira) are listed
+  as such. `warden ctl runtimes` shows the inventory, and
+  `warden audit runtime` runs just this auditor. It is on in the base
+  profile and the example config, and runs unprivileged.
 - **RareCloud pilot kit.** `warden reset --for-image` clears a host's
   state, host id and config before it is snapshotted; on a clone's first
   boot `warden-firstboot.service` (enabled by the reset) runs `warden init --write` with the kit's

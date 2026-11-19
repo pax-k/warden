@@ -330,6 +330,7 @@ warden ctl bans
 warden ctl unban 198.51.100.23
 warden ctl audit                         # run an audit now
 warden ctl findings                      # the latest audit findings
+warden ctl runtimes                      # nginx, PHP-FPM, JVMs, …: stale or bundled ones first
 warden ctl rules reload|reloads          # reload packs now; recent loads and errors
 warden ctl feeds                         # feed sets: monitor counts or the set in place
 warden ctl keys                          # integration keys
@@ -641,6 +642,29 @@ rules name CVEs (the shipped `nuclei-cves` pack):
     config:
       min_ratio: { ubuntu-security: 0.5 }   # cisa-kev, first-epss, debian-security, ubuntu-security
   ```
+
+- `auditor.runtime` (on in the example config and the base profile) takes an
+  inventory of the long-running programs: nginx, PHP-FPM, JVMs, Node,
+  Python, Ruby, Apache, MySQL/MariaDB, PostgreSQL, Redis and sshd. For each it
+  records where the code came from: a package and its version, or a runtime
+  bundled inside an application (a JVM's version comes from its `release`
+  file). A service that started before its package's last upgrade still
+  runs the old code: finding `runtime-stale:<unit>`, with the CVEs that
+  upgrade fixed (from dpkg's log and the feeds above), and high when one is
+  known exploited. Restarting the unit resolves it. A bundled runtime gets
+  an info finding, `runtime-bundled:<path>`, because no package update
+  reaches it. `warden ctl runtimes` lists the last inventory, and
+  `warden audit runtime` runs just this auditor.
+
+  It runs as the `warden` user, so it sees what any user sees: process names,
+  command lines, start times and systemd units, and the package database. It
+  can't read another user's `/proc/PID/exe` or memory maps, so it judges by
+  start time against install time, not by the replaced file itself. It
+  doesn't see a service that loaded a library (OpenSSL, glibc) an update
+  replaced, or a process outside systemd that dpkg's log doesn't cover.
+  Those checks need root, and come as a one-shot job later (E1c). On rpm
+  systems, `rpm -qf` names the package, but the CVEs aren't listed: the
+  version it replaced isn't known.
 
 **Indicator feeds: TAXII, OpenCTI, MISP.** A list can also come from your own
 threat-intel platform, with your token:

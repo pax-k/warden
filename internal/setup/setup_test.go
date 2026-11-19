@@ -23,6 +23,7 @@ import (
 	_ "github.com/pax-k/warden/modules/auditor/sshd"
 	_ "github.com/pax-k/warden/modules/auditor/suid"
 	_ "github.com/pax-k/warden/modules/auditor/sysctl"
+	_ "github.com/pax-k/warden/modules/auditor/runtime"
 	_ "github.com/pax-k/warden/modules/auditor/updates"
 	_ "github.com/pax-k/warden/modules/detector/pathprobe"
 	_ "github.com/pax-k/warden/modules/detector/threshold"
