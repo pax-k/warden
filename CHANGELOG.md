@@ -10,6 +10,11 @@
   kept.
 - The Agent page opens a run: what it was about, the tools it called, its
   tokens and the inbox item it left.
+- `auditor.sysctl` findings name the value wanted, so they no longer read
+  backwards: `kernel.randomize_va_space = 0, want 2 (full ASLR)` instead of
+  `kernel.randomize_va_space = 0 (full ASLR)`, where 0 means ASLR is off.
+  The title is part of a finding's identity, so after the upgrade each open
+  sysctl finding shows once as resolved and as new in the next audit.
 
 ### Added
 - **The dashboard catches up with v0.4 and v0.5.** An incident lists the

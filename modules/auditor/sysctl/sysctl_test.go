@@ -47,6 +47,25 @@ func TestFindingsCarryFixes(t *testing.T) {
 	}
 }
 
+// A title names the wanted value, so it never reads as if the current
+// value gave what the check is for.
+func TestTitleNamesTheWantedValue(t *testing.T) {
+	for _, tc := range []struct {
+		key, got, want string
+	}{
+		{"kernel.randomize_va_space", "0", "kernel.randomize_va_space = 0, want 2 (full ASLR)"},
+		{"kernel.kptr_restrict", "0", "kernel.kptr_restrict = 0, want 1 or 2 (hide kernel pointers)"},
+	} {
+		i := slices.IndexFunc(Checks, func(c Check) bool { return c.Key == tc.key })
+		if i < 0 {
+			t.Fatalf("no check %s", tc.key)
+		}
+		if got := Title(Checks[i], tc.got); got != tc.want {
+			t.Errorf("title %q, want %q", got, tc.want)
+		}
+	}
+}
+
 // warden's own file: a hand edit and a value the kernel no longer has.
 func TestDrift(t *testing.T) {
 	root := t.TempDir()

@@ -51,6 +51,13 @@ var Checks = []Check{
 	{"fs.suid_dumpable", []string{"0"}, model.SevLow, "no core dumps from setuid programs"},
 }
 
+// Title names the setting, its value and the value wanted, then what the
+// wanted value gives: "kernel.randomize_va_space = 0, want 2 (full ASLR)".
+// Without the wanted value it read as if the current one gave that.
+func Title(c Check, got string) string {
+	return c.Key + " = " + got + ", want " + strings.Join(c.Want, " or ") + " (" + c.Why + ")"
+}
+
 type config struct {
 	ProcRoot string   `yaml:"proc_root"`
 	Skip     []string `yaml:"skip"`
@@ -84,7 +91,7 @@ func (a *Auditor) Audit(context.Context) ([]model.Finding, error) {
 		}
 		fs = append(fs, model.Finding{
 			CheckID: c.Key, Severity: c.Severity,
-			Title:       c.Key + " = " + v + " (" + c.Why + ")",
+			Title:       Title(c, v),
 			Remediation: "sysctl -w " + c.Key + "=" + c.Want[0] + " and persist it in /etc/sysctl.d/",
 			Fix:         &model.Fix{Kind: model.FixSysctl, Key: c.Key, Value: c.Want[0], Risk: risky[c.Key]},
 		})
