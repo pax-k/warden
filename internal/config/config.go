@@ -329,6 +329,19 @@ type Scan struct {
 	// (I7b): their hits are counted as false positives, never findings.
 	// Empty: the backtest uses only files unchanged since the last run.
 	CleanRoots []string `yaml:"clean_roots"`
+	// YR is the YARA-X binary for packs whose yara section says engine: yr
+	// (I7c). Off while empty: those packs are listed as not run.
+	YR ScanYR `yaml:"yr"`
+}
+
+var sha256RE = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
+
+// ScanYR pins the yr binary: the job hashes it and runs it only when the
+// sha256 matches. yr needs executable memory, so warden-scan.service needs
+// a drop-in with MemoryDenyWriteExecute=no (docs/install.md).
+type ScanYR struct {
+	Path   string `yaml:"path"`   // absolute, e.g. /usr/local/lib/warden/yr
+	SHA256 string `yaml:"sha256"` // of the binary itself, 64 hex digits
 }
 
 // Enabled reports whether any root is configured.
@@ -581,6 +594,14 @@ func (c *Config) Validate() error {
 		case slices.ContainsFunc(c.Scan.Roots, func(s string) bool { return r == s || strings.HasPrefix(r, s+"/") || strings.HasPrefix(s, r+"/") }):
 			errs = append(errs, fmt.Errorf("scan.clean_roots[%d]: %q overlaps scan.roots: a clean copy lives outside what is scanned for findings", i, r))
 		}
+	}
+	switch {
+	case (c.Scan.YR.Path == "") != (c.Scan.YR.SHA256 == ""):
+		errs = append(errs, errors.New("scan.yr: set both path and sha256, or neither"))
+	case c.Scan.YR.Path != "" && (!filepath.IsAbs(c.Scan.YR.Path) || filepath.Clean(c.Scan.YR.Path) != c.Scan.YR.Path):
+		errs = append(errs, fmt.Errorf("scan.yr.path: %q must be an absolute, clean path", c.Scan.YR.Path))
+	case c.Scan.YR.SHA256 != "" && !sha256RE.MatchString(c.Scan.YR.SHA256):
+		errs = append(errs, errors.New("scan.yr.sha256: 64 hex digits, the sha256 of the binary"))
 	}
 	switch {
 	case c.Scan.User == "root" || c.Scan.User == "warden":
