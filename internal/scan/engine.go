@@ -365,3 +365,26 @@ func prepare(ctx context.Context, o Options, packs []Pack) (eng engines, notRun 
 	}
 	return eng, notRun, rulesKey(ran) + extra, done
 }
+
+// CompileYR compiles a yr section's source with the yr binary at bin, for
+// warden rules check --yr. It returns yr's first error.
+func CompileYR(ctx context.Context, bin, src string) error {
+	dir, err := os.MkdirTemp("", "warden-yr-check-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	f := filepath.Join(dir, "rules.yar")
+	if err := writePrivate(f, []byte(src), 0o600); err != nil {
+		return err
+	}
+	abs, err := filepath.Abs(bin)
+	if err != nil {
+		return err
+	}
+	e := &yrEngine{bin: abs, dir: dir}
+	if out, err := e.run(ctx, yrCompileTO, "compile", "-w", "-o", filepath.Join(dir, "rules.yarc"), f); err != nil {
+		return errors.New(yrError(out, err))
+	}
+	return nil
+}

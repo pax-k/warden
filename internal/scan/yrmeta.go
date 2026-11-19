@@ -3,6 +3,7 @@ package scan
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -374,3 +375,31 @@ func (l *yrLexer) token(sect string) (done bool, err error) {
 
 // errNoRules is a yr source without a public rule.
 var errNoRules = errors.New("no rule that yr would report (all private, or none)")
+
+var importRE = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+"[A-Za-z0-9_.]+"[ \t\r]*$`)
+
+// SelectYR copies the rules keep accepts out of a YARA-X source, after the
+// source's imports and with every private and global rule (kept rules may
+// use them). It is for vendoring third-party rule files (warden packs gen
+// yara); kept lists the public rules it copied.
+func SelectYR(src string, keep func(name string, meta map[string]string) bool) (out string, kept []string, err error) {
+	rs, err := yrRules(src)
+	if err != nil {
+		return "", nil, err
+	}
+	var b strings.Builder
+	for _, imp := range importRE.FindAllString(src, -1) {
+		b.WriteString(strings.TrimSpace(imp) + "\n")
+	}
+	for _, r := range rs {
+		text := src[r.Start:r.End]
+		if !r.Private && !strings.HasPrefix(text, "global") {
+			if !keep(r.Name, r.Meta) {
+				continue
+			}
+			kept = append(kept, r.Name)
+		}
+		b.WriteString("\n" + text + "\n")
+	}
+	return b.String(), kept, nil
+}
