@@ -512,7 +512,7 @@ func (c *Config) Validate() error {
 	if c.Scorer.Enabled {
 		check("scorer", []ModuleSpec{c.Scorer.ModuleSpec})
 	}
-	if !*c.Scorer.Shadow {
+	if c.Scorer.Shadow != nil && !*c.Scorer.Shadow {
 		errs = append(errs, errors.New("scorer.shadow: only shadow mode exists yet (the scorer records and shows its answers and changes nothing); remove the key or set it to true"))
 	}
 	if c.Scorer.DailyBudget < 0 || c.Scorer.Timeout < 0 {

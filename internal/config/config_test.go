@@ -192,4 +192,8 @@ func TestScorerDefaults(t *testing.T) {
 	if _, err := Parse([]byte(base + "scorer: {enabled: true, module: scorer.nope}\n")); err == nil || !strings.Contains(err.Error(), "scorer") {
 		t.Fatalf("unknown scorer module: %v", err)
 	}
+	c.Scorer.Shadow = nil // a config built without Parse
+	if err := c.Validate(); err != nil {
+		t.Fatalf("Validate without defaults: %v", err)
+	}
 }

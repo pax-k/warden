@@ -38,6 +38,7 @@ type ScorerState struct {
 	Exploits []ScorerExploit `json:"exploits,omitempty"`
 
 	hash string
+	raw  []byte
 }
 
 // ScorerIncident is IncidentFacts without the key's value.
@@ -130,18 +131,15 @@ func Scorer(ev *Evidence, host HostFacts, now time.Time) *ScorerState {
 	}
 	b, _ := json.Marshal(st) // encoding/json sorts map keys
 	sum := sha256.Sum256(b)
-	st.hash = hex.EncodeToString(sum[:])
+	st.hash, st.raw = hex.EncodeToString(sum[:]), b
 	return st
 }
 
 // Hash covers exactly the JSON that is sent.
 func (st *ScorerState) Hash() string { return st.hash }
 
-// JSON is the state as sent.
-func (st *ScorerState) JSON() json.RawMessage {
-	b, _ := json.Marshal(st)
-	return b
-}
+// JSON is the state as sent: the bytes the hash was computed over.
+func (st *ScorerState) JSON() json.RawMessage { return st.raw }
 
 // KeyType is an incident key's field names without their values:
 // "src_ip:198.51.100.7|user:root" → "src_ip+user". Values can be attacker

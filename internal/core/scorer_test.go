@@ -173,3 +173,16 @@ func TestScorerBudgetAndShadowOnly(t *testing.T) {
 		t.Fatalf("budget: %d calls", theScorer.calls())
 	}
 }
+
+// The shared token cap stops the scorer too, and health says so.
+func TestScorerStopsAtTheSharedTokenCap(t *testing.T) {
+	ctx := context.Background()
+	*theScorer = fakeScorer{}
+	e, st, _ := newTestEngine(t, cfgYAML+scorerOn+"llm: {daily_tokens: 10}\n")
+	e.ChargeLLM("chat", 10)
+	bruteforce(ctx, e, "198.51.100.85", 4)
+	e.scorer.handle(ctx, incidentFor(t, st, "198.51.100.85").ID)
+	if h := healthOf(e, "scorer"); theScorer.calls() != 0 || h.Status != HealthWarn || !strings.Contains(h.Reason, "llm.daily_tokens") {
+		t.Fatalf("%d calls, health %+v", theScorer.calls(), h)
+	}
+}

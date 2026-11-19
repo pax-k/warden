@@ -35,6 +35,7 @@ import (
 	_ "github.com/pax-k/warden/modules/parser/json"
 	_ "github.com/pax-k/warden/modules/parser/nginx"
 	_ "github.com/pax-k/warden/modules/parser/sshd"
+	_ "github.com/pax-k/warden/modules/scorer/jev"
 	_ "github.com/pax-k/warden/modules/source/file"
 	_ "github.com/pax-k/warden/modules/source/journald"
 )
@@ -503,5 +504,32 @@ func TestRenderAnalyst(t *testing.T) {
 	}
 	if _, err := Render(f, Options{Analyst: "openai"}, testNow); err == nil {
 		t.Error("--analyst=openai accepted")
+	}
+}
+
+// An enabled scorer is a sender doctor lists, idle without its key.
+func TestDoctorListsScorer(t *testing.T) {
+	h := newHost(t, "Debian")
+	h.file("/etc/warden/warden.yaml", 0o640, `
+sources: [{ name: auth, module: source.file, tag: sshd, config: { path: /var/log/auth.log } }]
+policy: { mode: dryrun }
+enforcer: { actuators: [ { module: actuator.dryrun } ] }
+scorer: { enabled: true, module: scorer.jev }
+`)
+	rs := Doctor(context.Background(), h.sys(), "/etc/warden/warden.yaml", nil)
+	var got string
+	for _, r := range rs {
+		if r.Check == "sends scorer.jev" {
+			got = r.Detail
+		}
+	}
+	if !strings.Contains(got, "host data to api.typesafe.ai") || !strings.Contains(got, "idle: no TYPESAFE_API_KEY") {
+		t.Fatalf("scorer sends line %q (%v)", got, rs)
+	}
+	h.file("/etc/warden/warden.env", 0o600, "TYPESAFE_API_KEY=k\n")
+	for _, r := range Doctor(context.Background(), h.sys(), "/etc/warden/warden.yaml", nil) {
+		if r.Check == "sends scorer.jev" && strings.Contains(r.Detail, "idle") {
+			t.Fatalf("with the key in warden.env: %q", r.Detail)
+		}
 	}
 }

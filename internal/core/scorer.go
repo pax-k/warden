@@ -220,6 +220,8 @@ func (r *scorerRunner) health() HealthItem {
 	case r.lastErr != "":
 		since := r.errSince
 		it.Status, it.Reason, it.Since = HealthWarn, "calls failing: "+r.lastErr, &since
+	case r.e.ledger.Allow() != nil:
+		it.Status, it.Reason = HealthWarn, r.e.ledger.Allow().Error()+"; incidents are not scored until tomorrow (UTC)"
 	case r.day == r.e.clock.Now().UTC().Format("2006-01-02") && r.used >= r.e.cfg.Scorer.DailyBudget:
 		it.Status, it.Reason = HealthWarn, fmt.Sprintf("daily budget of %d calls used up; incidents are not scored until tomorrow (UTC)", r.e.cfg.Scorer.DailyBudget)
 	case r.logErr != "":

@@ -102,6 +102,9 @@ func checkSenders(s System, cfg *config.Config, configPath string) []Result {
 	if cfg.Chat.Enabled {
 		specs = append(specs, cfg.Chat.ModuleSpec)
 	}
+	if cfg.Scorer.Enabled {
+		specs = append(specs, cfg.Scorer.ModuleSpec)
+	}
 	if cfg.Agent.Proactive() {
 		// The agent sends through its chat provider; name it as the agent so
 		// the line says which part of warden does it.
@@ -122,21 +125,25 @@ func checkSenders(s System, cfg *config.Config, configPath string) []Result {
 			continue
 		}
 		detail := fmt.Sprintf("%s data to %s", o.Sends, o.To)
-		if sp.Module == "analyst.anthropic" && !envHasKey(s, configPath, analystKeyEnv(sp)) {
-			detail += "; idle: no " + analystKeyEnv(sp) + " in the environment or warden.env, so nothing is sent"
+		if def, ok := keyedModules[sp.Module]; ok && !envHasKey(s, configPath, keyEnv(sp, def)) {
+			detail += "; idle: no " + keyEnv(sp, def) + " in the environment or warden.env, so nothing is sent"
 		}
 		rs = append(rs, Result{Info, "sends " + sp.DisplayName(), detail})
 	}
 	return rs
 }
 
-func analystKeyEnv(sp config.ModuleSpec) string {
+// keyedModules are the senders that stay idle without an API key, with
+// the variable their api_key_env defaults to.
+var keyedModules = map[string]string{"analyst.anthropic": "ANTHROPIC_API_KEY", "scorer.jev": "TYPESAFE_API_KEY"}
+
+func keyEnv(sp config.ModuleSpec, def string) string {
 	var c struct {
 		APIKeyEnv string `yaml:"api_key_env"`
 	}
 	_ = sp.Cfg().Decode(&c)
 	if c.APIKeyEnv == "" {
-		return "ANTHROPIC_API_KEY"
+		return def
 	}
 	return c.APIKeyEnv
 }

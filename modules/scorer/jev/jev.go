@@ -166,9 +166,10 @@ func (s *Scorer) post(ctx context.Context, body []byte) ([]byte, error) {
 			}
 			return b, nil
 		case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == 529:
-			wait := retryAfter(resp.Header, s.clock.Now())
+			wait := retryAfter(resp.Header, time.Now())
 			dl, ok := ctx.Deadline()
-			if attempt >= maxRetries || (ok && s.clock.Now().Add(wait).After(dl)) {
+			// The deadline is wall-clock time, also in replay.
+			if attempt >= maxRetries || (ok && time.Now().Add(wait).After(dl)) {
 				return nil, fmt.Errorf("scorer.jev: %s, retry after %s", http.StatusText(resp.StatusCode), wait.Round(time.Millisecond))
 			}
 			t := time.NewTimer(wait)

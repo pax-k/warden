@@ -286,8 +286,9 @@ scorer:
 What it sends is not the evidence the analyst sees. The state keeps the
 behaviour and drops the identity: the incident key's type (`src_ip`), not
 the address; counts and durations, not timestamps; path and User-Agent
-classes, not the strings; whether the network is hosting or a CDN edge, not
-its name; and host facts from your config (the services warden reads logs
+classes, not the strings; whether the network is hosting, a CDN edge or an
+anonymiser, and the hosting provider's name from the GeoIP data, but not the
+country, ASN or organisation; and host facts from your config (the services warden reads logs
 for, and whether `trusted_proxies` is set). No user name or log line is
 sent. TypeSafe's privacy policy says inputs are not used to train models
 and are kept as long as reasonably necessary; there is no zero-retention
