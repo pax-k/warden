@@ -92,6 +92,9 @@ func (e *Engine) ruleInMonitor(by string) bool {
 	if mode, ok := e.draftModes.Load(id); ok {
 		return mode != "enforce"
 	}
+	if e.configMonitor[id] {
+		return true
+	}
 	m := e.ruleModes.Load()
 	return m != nil && (*m)[id] == "monitor"
 }
@@ -107,10 +110,14 @@ func (e *Engine) SetDraftMode(ruleID, mode string) {
 func (e *Engine) ClearDraftMode(ruleID string) { e.draftModes.Delete(ruleID) }
 
 // RuleMode returns "monitor" or "enforce" for a rule id, and false when the
-// rule is neither an approved draft nor in a pack.
+// rule is neither an approved draft, in a pack, nor a configured detector's
+// rule in monitor mode.
 func (e *Engine) RuleMode(ruleID string) (string, bool) {
 	if mode, ok := e.draftModes.Load(ruleID); ok {
 		return mode.(string), true
+	}
+	if e.configMonitor[ruleID] {
+		return "monitor", true
 	}
 	if m := e.ruleModes.Load(); m != nil {
 		mode, ok := (*m)[ruleID]
