@@ -370,10 +370,11 @@ Milestone brief (draft, not yet approved): [v0.5-mvp.md](milestones/v0.5-mvp.md)
 - **A1b** (#202) The daily Briefing job in place of the digest, the Inbox
   and Agent activity pages in the dashboard, and `warden init` asking for a
   provider. [Agent plan](agent-plan.md).
-- **A2** (#106) Agent tools computed in code (`timeline`,
-  `related_keys`, `rule_stats`, `retro_hunt`, `simulate_rule`), bounded
-  follow-ups, read-only audit runs, notes, `raise`, watches with TTL; the
-  Compromise follow-up job. Per-IP lookup tools (`ip_info`) come with G3
+- **A2a** (#106) Agent tools computed in code (`timeline`,
+  `related_keys`, `evidence`, `rule_stats`, `retro_hunt`, `simulate_rule`,
+  `scores` behind J1), with a test that no tool can reduce protection.
+- **A2b** (#214) Bounded follow-ups, read-only audit runs, notes, `raise`,
+  watches with TTL; the Compromise follow-up job. Per-IP lookup tools (`ip_info`) come with G3
   (#130, v0.6).
 - **A4** (#110) Agent jobs: posture × traffic (audit and YARA findings
   linked to live probing), intel retro-hunt on KEV and feed updates, health
