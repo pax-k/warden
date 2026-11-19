@@ -149,6 +149,8 @@ type Incident struct {
 	State      IncidentState `json:"state" tstype:"'open' | 'actioned' | 'closed'"`
 	Signals    []Signal      `json:"signals"`
 	Assessment *Assessment   `json:"assessment,omitempty"`
+	// Scores are the scorer's latest answers (J1, shadow only).
+	Scores *Scores `json:"scores,omitempty"`
 	// Labels merged from the incident's signals.
 	Labels *Labels `json:"labels,omitempty"`
 }
@@ -285,9 +287,42 @@ type Assessment struct {
 
 // Answer is a model's answer to one typed question about an incident.
 type Answer struct {
-	Question    string  `json:"question"` // "verdict"
+	Question    string  `json:"question"` // "verdict", "intent", ...
 	Answer      string  `json:"answer"`
-	Probability float64 `json:"probability"` // 0-1
+	Probability float64 `json:"probability"` // 0-1: of Answer
+	// Kind is the question type for scorer answers: choice (Answer is the
+	// option), score (Value is the expected level) or noul (Value is P(yes)
+	// and Answer "yes" or "no"). Empty for the analyst's verdict.
+	Kind  string  `json:"kind,omitempty" tstype:"'' | 'choice' | 'score' | 'noul'"`
+	Value float64 `json:"value,omitempty"`
+	// Probabilities is the full distribution the model returned: per option
+	// (choice) or per level ("0", "1", ...: score).
+	Probabilities map[string]float64 `json:"probabilities,omitempty"`
+	// Confidence is the model's own confidence in the answer (0-1); noul
+	// answers have none.
+	Confidence *float64 `json:"confidence,omitempty"`
+}
+
+// Scores are a scorer's typed answers about an incident's evidence (J1,
+// scorer.jev). In shadow mode they are recorded and shown, and change
+// nothing: no decision, notification or analyst call depends on them.
+type Scores struct {
+	By               string    `json:"by"` // scorer:<name>
+	Time             time.Time `json:"time"`
+	Model            string    `json:"model"`         // the model id asked for (pinned)
+	ModelVersion     string    `json:"model_version"` // the one the provider says answered
+	QuestionsVersion int       `json:"questions_version"`
+	// StateHash identifies exactly what was sent; the same state gets the
+	// same answers from the cache.
+	StateHash string `json:"state_hash"`
+	// Verdict and Confidence are combined in code from the answers
+	// (malicious | suspicious | benign | unknown), comparable with the
+	// analyst's in the decision log.
+	Verdict    string   `json:"verdict"`
+	Confidence float64  `json:"confidence"`
+	Summary    string   `json:"summary"` // a template over the answers, not model text
+	Answers    []Answer `json:"answers"`
+	Shadow     bool     `json:"shadow"`
 }
 
 // Finding is one audit result.
