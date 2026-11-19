@@ -1,7 +1,9 @@
 # Installing warden
 
-Tested on Debian 12 and Rocky Linux 9 (amd64 and arm64) with systemd and
-nftables; Ubuntu 22.04+, AlmaLinux 9 and CentOS Stream 9 use the same packages.
+Tested on Debian 12, Ubuntu 22.04 and Ubuntu 24.04 in the VM lab
+(`make vm-lab-matrix`, arm64) and on Rocky Linux 9, with systemd and nftables.
+amd64 and arm64 builds ship for each; AlmaLinux 9 and CentOS Stream 9 use the
+same packages.
 
 > **Which release has what.** `install.sh`, the `.deb` / `.rpm` packages,
 > `warden init` and `warden doctor` are on `main` and ship with **v0.3.0**.
@@ -41,6 +43,7 @@ Settings are environment variables, so the same command works unattended:
 | `WARDEN_WEB=1` | enable the dashboard on 127.0.0.1:9478 and print its login token once |
 | `WARDEN_NO_START=1` | install without starting (for images and snapshots) |
 | `WARDEN_FORMAT` | `deb`, `rpm` or `tar` (default: detected) |
+| `WARDEN_REPO` | GitHub `owner/name` to install from, such as a fork (default: `pax-k/warden`). With cosign installed, the signature must come from that repository's release workflow |
 
 ```bash
 curl -fsSL https://github.com/pax-k/warden/releases/latest/download/install.sh | sudo WARDEN_NEVER_TOUCH=203.0.113.0/24 sh
@@ -71,6 +74,11 @@ sudo dnf install ./warden_0.3.0_linux_amd64.rpm
 | `/etc/warden/rules.d/` | your own rule packs |
 | `/usr/share/doc/warden/warden.example.yaml` | every option, commented |
 
+Upgrade by installing the newer package the same way. The config, the store
+in `/var/lib/warden` and active bans are kept, and new store migrations run
+once at the first start. `make vm-lab-upgrade` tests this from v0.3.0 (see
+[vm-lab.md](vm-lab.md)).
+
 ### Verify a release by hand
 
 ```bash
@@ -79,7 +87,7 @@ sha256sum --ignore-missing -c checksums.txt
 
 ```bash
 cosign verify-blob --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp '^https://github.com/pax-k/warden/.github/workflows/release.yml@refs/tags/v' \
+  --certificate-identity-regexp '^https://github\.com/pax-k/warden/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
 ```
 
@@ -98,7 +106,8 @@ cannot find your address), then use it as:
   after it boots.
 
 It waits for the network, downloads `install.sh` (pin `WARDEN_VERSION` and
-`WARDEN_INSTALLER_SHA256` for a fleet), logs to
+`WARDEN_INSTALLER_SHA256` for a fleet; set `WARDEN_REPO` to install from a
+fork), logs to
 `/var/log/warden-install.log`, and does nothing if warden is already there.
 
 ## `warden init` and `warden doctor`
