@@ -250,7 +250,7 @@ until you set a window under `store.retention`; `warden init` writes the
 suggested windows as comments. The hourly prune deletes what is past each
 window, then gives the space back to the disk. It always keeps open
 incidents, incidents behind an active ban, a pending approval or an operator
-label, applied and pending actions, the latest audit run, approved drafts,
+label, applied and pending actions, the two latest audit runs, approved drafts,
 labelled decisions and every label.
 
 ```yaml

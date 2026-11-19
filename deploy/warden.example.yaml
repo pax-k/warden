@@ -70,7 +70,7 @@ store:
   # History older than a window is pruned hourly; 0s keeps everything (the
   # default). Kept whatever the window: open incidents, incidents behind an
   # active ban, a pending approval or an operator label, applied and pending
-  # actions, the latest audit run, approved drafts, labelled decisions and
+  # actions, the two latest audit runs, approved drafts, labelled decisions and
   # every label. `warden store vacuum` gives the space back on stores made
   # before v0.4.
   retention:

@@ -75,8 +75,13 @@ func TestRetentionNinetyDays(t *testing.T) {
 	if _, err := s.GetIncident(ctx, "i30-05"); err == nil {
 		t.Error("i30-05 is past the window and was kept")
 	}
+	vacuumStep = 64 // many steps, each holding the write connection briefly
+	t.Cleanup(func() { vacuumStep = 2048 })
 	if err := s.IncrementalVacuum(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if free := pragmaInt(t, s, "freelist_count"); free != 0 {
+		t.Fatalf("%d free pages left after the incremental vacuum", free)
 	}
 	if err := s.Checkpoint(ctx); err != nil {
 		t.Fatal(err)
@@ -86,6 +91,15 @@ func TestRetentionNinetyDays(t *testing.T) {
 	if after >= before*6/10 {
 		t.Fatalf("store did not shrink: %d → %d bytes", before, after)
 	}
+}
+
+func pragmaInt(t *testing.T, s *Store, name string) int {
+	t.Helper()
+	var n int
+	if err := s.w.QueryRow(`PRAGMA ` + name).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 func count(t *testing.T, s *Store, table string) int {
@@ -105,7 +119,7 @@ func TestRetentionPerTable(t *testing.T) {
 	for _, run := range []struct {
 		id string
 		at time.Time
-	}{{"r-old", old}, {"r-older", old.Add(-time.Hour)}, {"r-new", recent}} {
+	}{{"r-old", old}, {"r-older", old.Add(-time.Hour)}, {"r-oldest", old.Add(-2 * time.Hour)}, {"r-new", recent}} {
 		if err := s.SaveFindings(ctx, run.id, run.at, []model.Finding{{Auditor: "a", CheckID: "c", Title: "t"}}); err != nil {
 			t.Fatal(err)
 		}
@@ -157,12 +171,13 @@ func TestRetentionPerTable(t *testing.T) {
 			t.Errorf("%s: pruned %d, want %d (all: %v)", k, got[k], v, got)
 		}
 	}
-	// The latest run is kept even when it is old.
+	// The two latest runs are kept even when they are old: a new run is
+	// compared to the one before it.
 	if got, _ := s.PruneHistory(ctx, Retention{Findings: now.Add(time.Hour)}); got["findings"] != 0 {
-		t.Errorf("the latest audit run was pruned")
+		t.Errorf("the latest audit runs were pruned")
 	}
-	if c := count(t, s, "findings"); c != 1 {
-		t.Errorf("findings left %d, want the latest run's 1", c)
+	if c := count(t, s, "findings"); c != 2 {
+		t.Errorf("findings left %d, want the two latest runs'", c)
 	}
 	if c := count(t, s, "chat_messages"); c != 1 {
 		t.Errorf("chat messages left %d, want 1 (cascade)", c)

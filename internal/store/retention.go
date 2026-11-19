@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strconv"
 	"time"
 )
 
@@ -22,7 +23,8 @@ type Retention struct {
 //   - incidents: open ones, ones an applied, pending or queued action points
 //     to (an active ban), and ones an operator label points to;
 //   - actions: applied, pending and queued ones;
-//   - findings: the latest audit run (the next run is compared to it);
+//   - findings: the two latest audit runs (a new run is compared to the
+//     one before it, and a prune may land between saving and comparing);
 //   - drafts: approved ones, whose mode a live rule follows;
 //   - decisions: rows with a label; labels themselves are never pruned.
 var retentionQueries = []struct {
@@ -37,7 +39,7 @@ var retentionQueries = []struct {
 	{"actions", `DELETE FROM actions WHERE rowid IN (SELECT rowid FROM actions WHERE created<? AND status IN ('expired','reverted','rejected','denied','failed','dryrun') LIMIT ?)`,
 		func(r Retention) time.Time { return r.Actions }},
 	{"findings", `DELETE FROM audit_runs WHERE rowid IN (SELECT rowid FROM audit_runs WHERE time<?
-		AND id <> (SELECT id FROM audit_runs ORDER BY time DESC LIMIT 1) LIMIT ?)`,
+		AND id NOT IN (SELECT id FROM audit_runs ORDER BY time DESC LIMIT 2) LIMIT ?)`,
 		func(r Retention) time.Time { return r.Findings }},
 	{"chat", `DELETE FROM chat_conversations WHERE rowid IN (SELECT rowid FROM chat_conversations WHERE updated<? LIMIT ?)`,
 		func(r Retention) time.Time { return r.Chat }},
@@ -76,12 +78,39 @@ func (s *Store) Checkpoint(ctx context.Context) error {
 	return err
 }
 
-// IncrementalVacuum returns free pages to the disk. It does nothing on a
-// store without incremental auto-vacuum (created before T3); `warden store
-// vacuum` converts those.
+// vacuumStep is how many free pages one incremental_vacuum statement
+// returns (8 MiB at the default 4 KiB page), so the event writer, which
+// shares the write connection, waits at most one step.
+var vacuumStep = 2048
+
+// IncrementalVacuum returns free pages to the disk, a step at a time with a
+// pause between steps. It does nothing on a store without incremental
+// auto-vacuum (created before T3); `warden store vacuum` converts those.
 func (s *Store) IncrementalVacuum(ctx context.Context) error {
-	_, err := s.w.ExecContext(ctx, `PRAGMA incremental_vacuum`)
-	return err
+	for {
+		var free int
+		if err := s.w.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&free); err != nil {
+			return err
+		}
+		if free == 0 {
+			return nil
+		}
+		before := free
+		if _, err := s.w.ExecContext(ctx, `PRAGMA incremental_vacuum(`+strconv.Itoa(vacuumStep)+`)`); err != nil {
+			return err
+		}
+		if err := s.w.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&free); err != nil {
+			return err
+		}
+		if free >= before { // not an incremental store: nothing moves
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
 }
 
 // Vacuum rewrites the database, giving every free page back, and switches it

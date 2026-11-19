@@ -86,7 +86,7 @@ type Store struct {
 type StoreRetention struct {
 	Incidents time.Duration `yaml:"incidents"` // closed incidents
 	Actions   time.Duration `yaml:"actions"`   // finished actions (expired, reverted, denied, ...)
-	Findings  time.Duration `yaml:"findings"`  // audit runs; the latest is always kept
+	Findings  time.Duration `yaml:"findings"`  // audit runs; the two latest are always kept
 	Chat      time.Duration `yaml:"chat"`      // conversations, by last message
 	Drafts    time.Duration `yaml:"drafts"`    // rejected and retired rule drafts
 	Decisions time.Duration `yaml:"decisions"` // decision-log rows without a label; labels are kept
