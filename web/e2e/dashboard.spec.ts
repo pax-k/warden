@@ -44,6 +44,23 @@ test("incident detail and address page", async ({ page }) => {
   await expect(page.getByText("In never_touch: warden will never block")).toBeVisible();
 });
 
+test("label an incident; the label is stored with the dashboard as actor", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "Incidents", exact: true }).click();
+  await page.getByRole("row").filter({ hasText: "ssh-bruteforce" }).first().click();
+  await page.getByRole("button", { name: "Malicious" }).click();
+  await expect(page.getByText(/Marked malicious by web/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Malicious" })).toHaveAttribute("aria-pressed", "true");
+  // The newest label counts.
+  await page.getByRole("button", { name: "Benign" }).click();
+  await expect(page.getByText(/Marked benign by web/)).toBeVisible();
+  const id = page.url().split("/").pop() ?? "";
+  const resp = await page.request.get(`/api/v1/labels?incident=${id}`);
+  expect(resp.ok()).toBeTruthy();
+  const labels = (await resp.json()) as { label: string; actor: string }[];
+  expect(labels.map((l) => `${l.label}/${l.actor}`)).toEqual(["benign/web", "malicious/web"]);
+});
+
 test("event search filters and keeps state in the URL", async ({ page }) => {
   await login(page);
   await page.goto("/events?since=7d");
