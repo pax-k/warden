@@ -64,8 +64,9 @@ type namedDetector struct {
 }
 
 type namedAuditor struct {
-	name string
-	a    module.Auditor
+	name   string
+	module string
+	a      module.Auditor
 }
 
 // Engine is the running pipeline.
@@ -284,7 +285,7 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 			errs = append(errs, err)
 			continue
 		}
-		e.auditors = append(e.auditors, namedAuditor{s.DisplayName(), a})
+		e.auditors = append(e.auditors, namedAuditor{s.DisplayName(), s.Module, a})
 	}
 	if e.hasRuntimeAuditor() {
 		e.setupRuntime(ctx)

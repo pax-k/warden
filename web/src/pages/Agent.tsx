@@ -72,7 +72,9 @@ export function Agent() {
           </Button>
         )}
       </PageHeader>
-      <ErrorNote error={agent.error ?? runs.error ?? pause.error} />
+      {(agent.error || runs.error || pause.error) && (
+        <ErrorNote error={agent.error ?? runs.error ?? pause.error} />
+      )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Tokens today" value={compactNumber(a?.tokens_today ?? 0)} />
         <Stat

@@ -284,6 +284,50 @@ export interface RuleStatus extends RuleInfo {
   hits: number /* int */;
   last_fired?: string /* RFC3339 */;
 }
+/**
+ * ScanStatus is the state of YARA file scanning (warden-scan.service, I7a)
+ * for the dashboard: the last full run's counts, the packs it could not
+ * run, and the files source.fswatch queued. GET /v1/scan/status.
+ */
+export interface ScanStatus {
+  /**
+   * Enabled is false while scan.roots is empty; the rest is then zero.
+   */
+  enabled: boolean;
+  roots: string[];
+  /**
+   * YR is set when scan.yr names the YARA-X binary (I7c).
+   */
+  yr: boolean;
+  /**
+   * LastRun is the last full run; nil before the first one.
+   */
+  last_run?: string /* RFC3339 */;
+  /**
+   * Updated is the last submission of any kind (a queue run too).
+   */
+  updated?: string /* RFC3339 */;
+  files: number /* int */;
+  scanned: number /* int */;
+  cached: number /* int */;
+  skipped: number /* int */;
+  errors: number /* int */;
+  partial?: boolean;
+  dropped_hits?: number /* int */;
+  rejected?: number /* int */;
+  findings: number /* int */;
+  /**
+   * NotRun are the YARA packs the last run could not match with, by id,
+   * with the daemon's reason.
+   */
+  not_run?: { [key: string]: string};
+  /**
+   * Queued files wait for warden-scan-queue.service, the oldest since
+   * QueuedSince.
+   */
+  queued: number /* int */;
+  queued_since?: string /* RFC3339 */;
+}
 
 //////////
 // source: watch.go

@@ -4,7 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { api } from "../api/client";
 import { useActions, useDecisionLog, useIncident, useIncidents, useLabels } from "../api/queries";
-import { type Event, type Incident, SEVERITIES, type Severity } from "../api/types";
+import {
+  type Event,
+  type Incident,
+  type Link as IncidentLink,
+  SEVERITIES,
+  type Severity,
+} from "../api/types";
 import { ActionCard } from "../components/ActionCard";
 import { useAsk } from "../components/chat-context";
 import { columnHelper, DataTable } from "../components/DataTable";
@@ -265,6 +271,7 @@ export function IncidentDetail({ id }: { id: string }) {
               ))}
             </ol>
           </Panel>
+          <LinksPanel links={inc.links} />
           <Panel title="Log lines" bodyClassName="max-h-[28rem] overflow-auto">
             {!ip ? (
               <Empty title="No source address">This incident is not keyed by an address.</Empty>
@@ -288,6 +295,11 @@ export function IncidentDetail({ id }: { id: string }) {
               <Field label="Correlation key">
                 <span className="mono">{inc.key}</span>
               </Field>
+              {inc.containers?.length ? (
+                <Field label="Containers">
+                  <span className="mono">{inc.containers.join(", ")}</span>
+                </Field>
+              ) : null}
             </dl>
           </Panel>
           <Panel title="Your call" bodyClassName="space-y-1.5 p-3">
@@ -348,6 +360,47 @@ export function IncidentDetail({ id }: { id: string }) {
         </div>
       </div>
     </div>
+  );
+}
+
+const VIA_TEXT: Record<string, string> = { file: "the file", dir: "the folder", pid: "process" };
+
+/**
+ * Why signals with another key joined this incident: the file, folder
+ * or pid they share with a signal already here. Paths and pids are ones warden
+ * derived itself, but a path names an attacker's file: plain text only.
+ */
+function LinksPanel({ links }: { links?: IncidentLink[] }) {
+  if (!links?.length) return null;
+  return (
+    <Panel title={`Linked signals (${links.length})`}>
+      <p className="px-3 pt-2 text-[12px] text-muted-foreground">
+        These signals have a different key but share something with a signal already in this incident.
+      </p>
+      <ol>
+        {links.map((l) => (
+          <li
+            key={`${l.signal}-${l.via}-${l.value}`}
+            className="grid grid-cols-[4.5rem_1fr] gap-2 border-b border-border/60 px-3 py-2 last:border-0"
+          >
+            <time className="tnum mono text-[12px] text-faint" title={fullTime(l.time)}>
+              {clockTime(l.time)}
+            </time>
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-baseline gap-x-1.5">
+                <span className="mono font-medium">{l.rule}</span>
+                <span className="text-muted-foreground">joined through {VIA_TEXT[l.via] ?? l.via}</span>
+                <span className="mono break-all">{l.value}</span>
+                <span className="text-muted-foreground">held by</span>
+                <span className="mono font-medium">{l.anchor}</span>
+              </div>
+              <div className="mono text-[11px] break-all text-faint">{l.key}</div>
+              {l.reason && <div className="text-[12px] break-words text-muted-foreground">{l.reason}</div>}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </Panel>
   );
 }
 

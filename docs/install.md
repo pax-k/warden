@@ -537,6 +537,9 @@ into the decision log with the actor (`ctl:<user>` from the socket, or `web`
 for the dashboard, which has one shared token), so rules and models can be
 measured later. The newest label on a target counts; older ones are kept.
 Approve, reject and unban also record the actor in the action's decision.
+The dashboard's **Decisions** page lists the whole log and every label, with
+how often you marked each model right or wrong, and whether the cascade is
+off, in shadow or on.
 
 ### Hardening plan
 
@@ -566,6 +569,11 @@ and `/etc/sysctl.d/99-warden.conf`. Each fix has a status:
 Run it as root. Some drop-ins (cloud-init's `50-cloud-init.conf`) are
 readable by root only; without root the plan lists them and says it is
 partial. `-o` saves the plan with a SHA-256 of every file it read.
+
+The dashboard's Posture page shows the same plan, worked out by the daemon
+from the configured `auditor.sshd` and `auditor.sysctl`, and the applies
+recorded on the host. The daemon is not root, so its plan may say it is
+partial where `sudo warden harden plan` is not. The dashboard cannot apply.
 
 To apply it:
 
@@ -668,6 +676,12 @@ Anyone with the token can approve bans, unban addresses and approve rule
 drafts, so treat it like an SSH key. To publish the dashboard behind a
 TLS-terminating reverse proxy instead, set `web.allow_remote: true` and list
 the proxy's host name under `web.hosts`.
+
+Besides incidents, approvals and events, the dashboard shows the host
+audit with the hardening plan, the YARA scan's last run and the running
+services `auditor.runtime` found (Posture), the decision log and your
+labels (Decisions), and which config files were merged and what each
+enabled module sends off the host (System).
 
 The dashboard shows country and network owner for addresses from the same
 GeoIP files the `enricher.geoip` module uses (see "GeoIP and network owner"

@@ -15,6 +15,7 @@ import (
 
 	"github.com/pax-k/warden/internal/core"
 	"github.com/pax-k/warden/internal/evidence"
+	"github.com/pax-k/warden/internal/harden"
 	"github.com/pax-k/warden/internal/report"
 	"github.com/pax-k/warden/internal/scan"
 	"github.com/pax-k/warden/internal/store"
@@ -196,6 +197,34 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 		}
 		write(w, map[string]bool{"recorded": true}, e.SubmitHarden(in.Result, in.Backup, in.Title))
 	})
+	// What `warden harden apply` would write for the configured sshd and
+	// sysctl auditors' findings (F1), audited now: the store keeps no fixes.
+	// It only reads files; apply stays a root command. A file the daemon
+	// can't read is listed in partial.
+	mux.HandleFunc("GET /v1/harden/plan", func(w http.ResponseWriter, r *http.Request) {
+		fs, ok, err := e.HardenFindings(r.Context())
+		if err != nil {
+			write(w, nil, err)
+			return
+		}
+		out := map[string]any{"auditors": ok}
+		if ok {
+			p, err := harden.Build(hardenRoot, fs, e.Now())
+			if err != nil {
+				write(w, nil, err)
+				return
+			}
+			if p.Entries == nil {
+				p.Entries = []harden.Entry{}
+			}
+			out["plan"] = p
+		}
+		write(w, out, nil)
+	})
+	// YARA file scanning's last run, its unrun packs and its queue (I7a).
+	mux.HandleFunc("GET /v1/scan/status", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, e.ScanStatus(), nil)
+	})
 	// warden-scan-queue.service takes the paths source.fswatch saw written
 	// (I8b). Taking removes them from the queue.
 	mux.HandleFunc("POST /v1/scan/queue", func(w http.ResponseWriter, r *http.Request) {
@@ -232,6 +261,9 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 	})
 	return mux
 }
+
+// hardenRoot is the file system GET /v1/harden/plan reads; tests replace it.
+var hardenRoot = "/"
 
 // EvidenceView is the response of GET /v1/incidents/{id}/evidence.
 type EvidenceView struct {

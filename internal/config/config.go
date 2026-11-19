@@ -247,7 +247,10 @@ type Rules struct {
 type Config struct {
 	// Profiles are merged under this file, after the base profile (see
 	// merge.go). Only warden.yaml may name them.
-	Profiles    []string      `yaml:"profiles"`
+	Profiles []string `yaml:"profiles"`
+	// Layers names the files and profiles this config was merged from, in
+	// order (Load sets it; the dashboard shows it). Not read from YAML.
+	Layers      []string      `yaml:"-"`
 	Host        string        `yaml:"host"`
 	DataDir     string        `yaml:"data_dir"`
 	CtlSocket   string        `yaml:"ctl_socket"`
@@ -378,14 +381,26 @@ func Load(path string) (*Config, error) {
 // ParseLayers merges layers in order, then decodes, defaults and validates
 // the result. One layer is parsed as it is.
 func ParseLayers(layers []Layer) (*Config, error) {
+	var (
+		c   *Config
+		err error
+	)
 	if len(layers) == 1 {
-		return Parse(layers[0].Data)
+		c, err = Parse(layers[0].Data)
+	} else {
+		m, merr := Merge(layers)
+		if merr != nil {
+			return nil, fmt.Errorf("config: %w", merr)
+		}
+		c, err = parseNode(m.Root)
 	}
-	m, err := Merge(layers)
 	if err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return nil, err
 	}
-	return parseNode(m.Root)
+	for _, l := range layers {
+		c.Layers = append(c.Layers, l.Source)
+	}
+	return c, nil
 }
 
 // Parse decodes, defaults and validates config bytes.

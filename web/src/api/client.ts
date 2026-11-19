@@ -17,6 +17,7 @@ import type {
   FeedStatus,
   Findings,
   GeoInfo,
+  HardenPlanView,
   Health,
   Histogram,
   Incident,
@@ -26,6 +27,8 @@ import type {
   RuleDraft,
   RuleReload,
   RuleStatus,
+  RuntimesView,
+  ScanStatus,
   SimResult,
   Status,
   TopStats,
@@ -136,8 +139,13 @@ export const api = {
   action: (id: string) => get<ActionRow>(`/v1/actions/${encodeURIComponent(id)}`),
   approve: (id: string) => request<Action>("POST", `/v1/actions/${encodeURIComponent(id)}/approve`),
   reject: (id: string) => request<Action>("POST", `/v1/actions/${encodeURIComponent(id)}/reject`),
-  decisionLog: (f: { incident?: string; limit?: number }) =>
-    get<DecisionRecord[]>("/v1/decision-log", { incident: f.incident, limit: f.limit }),
+  decisionLog: (f: { incident?: string; by?: string; since?: string; limit?: number }) =>
+    get<DecisionRecord[]>("/v1/decision-log", {
+      incident: f.incident,
+      by: f.by,
+      since: f.since,
+      limit: f.limit,
+    }),
   labels: (f: { incident?: string; decision?: string; action?: string; limit?: number }) =>
     get<DecisionLabel[]>("/v1/labels", {
       incident: f.incident,
@@ -154,6 +162,9 @@ export const api = {
   findings: () => get<Findings>("/v1/findings"),
   fleet: () => get<Fleet>("/v1/fleet"),
   runAudit: () => request<AuditResult>("POST", "/v1/audit"),
+  runtimes: () => get<RuntimesView>("/v1/runtimes"),
+  hardenPlan: () => get<HardenPlanView>("/v1/harden/plan"),
+  scanStatus: () => get<ScanStatus>("/v1/scan/status"),
   rules: (since?: string) => get<RuleStatus[]>("/v1/rules", { since }),
   health: () => get<Health>("/v1/health"),
   packs: () => get<PackInfo[]>("/v1/packs"),

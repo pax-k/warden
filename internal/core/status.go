@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/netip"
 	"time"
 
@@ -151,3 +152,66 @@ func (e *Engine) RuleInfos() []module.RuleInfo {
 // CVEFacts returns KEV and EPSS facts for CVE ids (enricher.cve), for the
 // chat agent's and the analyst's cve_info tool.
 func (e *Engine) CVEFacts(ids []string) []model.CVEFact { return e.pipe.CVEFacts(ids) }
+
+// ScanStatus is the state of YARA file scanning (warden-scan.service, I7a)
+// for the dashboard: the last full run's counts, the packs it could not
+// run, and the files source.fswatch queued. GET /v1/scan/status.
+type ScanStatus struct {
+	// Enabled is false while scan.roots is empty; the rest is then zero.
+	Enabled bool     `json:"enabled"`
+	Roots   []string `json:"roots"`
+	// YR is set when scan.yr names the YARA-X binary (I7c).
+	YR bool `json:"yr"`
+	// LastRun is the last full run; nil before the first one.
+	LastRun *time.Time `json:"last_run,omitempty"`
+	// Updated is the last submission of any kind (a queue run too).
+	Updated     *time.Time `json:"updated,omitempty"`
+	Files       int        `json:"files"`
+	Scanned     int        `json:"scanned"`
+	Cached      int        `json:"cached"`
+	Skipped     int        `json:"skipped"`
+	Errors      int        `json:"errors"`
+	Partial     bool       `json:"partial,omitempty"`
+	DroppedHits int        `json:"dropped_hits,omitempty"`
+	Rejected    int        `json:"rejected,omitempty"`
+	Findings    int        `json:"findings"`
+	// NotRun are the YARA packs the last run could not match with, by id,
+	// with the daemon's reason.
+	NotRun map[string]string `json:"not_run,omitempty"`
+	// Queued files wait for warden-scan-queue.service, the oldest since
+	// QueuedSince.
+	Queued      int        `json:"queued"`
+	QueuedSince *time.Time `json:"queued_since,omitempty"`
+}
+
+// ScanStatus reports YARA file scanning for the dashboard.
+func (e *Engine) ScanStatus() ScanStatus {
+	s := ScanStatus{Roots: []string{}}
+	if e.scan == nil {
+		return s
+	}
+	s.Enabled, s.YR = true, e.cfg.Scan.YR.Path != ""
+	s.Roots = append(s.Roots, e.cfg.Scan.Roots...)
+	if n, oldest := e.scan.queue.waiting(); n > 0 {
+		s.Queued, s.QueuedSince = n, &oldest
+	}
+	last := e.scan.last.Load()
+	if last == nil {
+		return s
+	}
+	if !last.Time.IsZero() {
+		t := last.Time
+		s.LastRun = &t
+	}
+	if !last.Updated.IsZero() {
+		t := last.Updated
+		s.Updated = &t
+	}
+	r := last.Report
+	s.Files, s.Scanned, s.Cached, s.Skipped, s.Errors = r.Files, r.Scanned, r.Cached, r.Skipped, r.Errors
+	s.Partial, s.DroppedHits, s.Rejected, s.Findings = r.Partial, r.DroppedHits, last.Rejected, len(last.Findings)
+	if len(r.NotRun) > 0 {
+		s.NotRun = maps.Clone(r.NotRun)
+	}
+	return s
+}
