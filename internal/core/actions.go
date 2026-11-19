@@ -456,15 +456,31 @@ func (e *Engine) digestLoop(ctx context.Context) {
 		case <-tick.C:
 		}
 		now := e.clock.Now()
-		rep, err := e.buildDigest(ctx, since, now)
-		if err != nil {
-			e.log.Error("digest", "err", err)
-			continue
-		}
-		if rep != nil {
-			e.rep.Send(*rep)
-		}
+		e.sendDigest(ctx, since, now)
 		since = now
+	}
+}
+
+// sendDigest sends the period's digest, or the agent's briefing in its
+// place (A1b). A failed briefing falls back to the digest.
+func (e *Engine) sendDigest(ctx context.Context, since, now time.Time) {
+	rep, err := e.buildDigest(ctx, since, now)
+	if err != nil {
+		e.log.Error("digest", "err", err)
+		return
+	}
+	if e.briefer != nil {
+		b, berr := e.briefer(ctx, rep, since, now)
+		switch {
+		case berr == nil && b != nil:
+			rep = b
+		case berr != nil:
+			e.Metrics.Inc("warden_briefing_fallback_total")
+			e.log.Warn("briefing failed; sending the digest instead", "err", berr)
+		}
+	}
+	if rep != nil {
+		e.rep.Send(*rep)
 	}
 }
 

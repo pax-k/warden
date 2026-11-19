@@ -53,3 +53,8 @@ web:
 chat:
   enabled: true
   module: chat.offline
+# The agent on the same offline provider: its jobs answer from a fixed script,
+# so the inbox, the briefing and the activity page can be tried without a key.
+agent:
+  level: proactive
+  module: chat.offline

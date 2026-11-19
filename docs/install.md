@@ -224,6 +224,30 @@ and the dashboard show `platform: warn` on a bad deployment.
 
 Run it after any change.
 
+### Service faults
+
+`warden init` adds a `journal-faults` source when journalctl is there, and
+the base profile adds `parser.fault`:
+
+```yaml
+sources:
+  - name: journal-faults
+    module: source.journald
+    config: { kernel: true, matches: [[SYSLOG_IDENTIFIER=systemd-coredump], [_PID=1]] }
+  # nginx's own crash reports (and PHP-FPM's log, if you run it):
+  - name: nginx-errors
+    module: source.file
+    tag: fault
+    config: { path: /var/log/nginx/error.log }
+```
+
+Crashes become `service.fault` events (docs/rules.md, "Service faults"). The
+dashboard shows them, the `faults` health item lists the last day's per
+program, and `service-crash-loop` alerts when a program crashes 5 times in
+10 minutes. They never lead to a ban. `matches` and `kernel` go in a source
+of their own, without `units` or `identifiers`. `warden doctor` notes (info)
+when `parser.fault` has no source feeding it.
+
 ## What leaves the host
 
 Every module declares what it sends off the host ([ADR 0011](adr/0011-outbound-data.md)):
@@ -469,6 +493,23 @@ warden ctl agent runs
 warden ctl agent pause              # stops every job (kept across restarts); chat keeps working
 warden ctl agent resume
 ```
+
+In the dashboard, the **Inbox** is the home page while the agent runs:
+pending approvals with the agent's case summary, its investigations, and
+its briefings. Dismiss an item with a reason. "wrong" and "already handled"
+also label the case's assessment (reject, confirm) in the decision log;
+"not relevant" only closes it. **Agent activity** lists every run with its
+trigger, tools and tokens, and has the pause switch.
+
+The **briefing** takes the digest's place (`reporting.digest_every`, daily by
+default). The agent writes what happened and what needs you, and warden
+appends its own counts, so the numbers never depend on the model. It goes
+to the configured notifiers and to the inbox. If a briefing fails, the
+digest goes out as before.
+
+`warden init` writes `agent.level: proactive` wherever it writes the
+Anthropic analyst on (the same key, idle until it is set), and `level: off`
+with `--analyst=off`.
 
 `warden ctl health` shows `agent: off (not configured: …)` when the level is
 proactive but the provider has no key, and warns when its token budget is used

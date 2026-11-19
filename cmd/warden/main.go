@@ -358,7 +358,8 @@ TAG selects a parser (sshd, nginx); without it every parser is tried.`,
 						token = hex.EncodeToString(raw[:])
 					}
 					wlog := slog.New(slog.NewTextHandler(os.Stderr, nil))
-					ws, err := newWebServer(cfg, apiHandler(ctx, cfg, e, wlog, ""), wlog, token)
+					ag := agent.Start(ctx, e, cfg, wlog.With("component", "agent"))
+					ws, err := newWebServer(cfg, apiHandler(ctx, cfg, e, wlog, "", ag.Register), wlog, token)
 					if err != nil {
 						return err
 					}

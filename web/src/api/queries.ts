@@ -148,3 +148,14 @@ export const useGeo = (ips: string[]) => {
     placeholderData: keepPreviousData,
   });
 };
+
+/** The proactive agent (A1a, A1b). */
+export const useAgent = () => useQuery({ queryKey: ["agent"], queryFn: api.agent, refetchInterval: 30_000 });
+export const useInbox = (state?: "open" | "done" | "dismissed" | "all") =>
+  useQuery({ queryKey: ["agent", "inbox", state], queryFn: () => api.inbox(state), refetchInterval: 30_000 });
+export const useAgentItem = (id: string) =>
+  useQuery({ queryKey: ["agent", "item", id], queryFn: () => api.agentItem(id) });
+export const useAgentRuns = (job?: string) =>
+  useQuery({ queryKey: ["agent", "runs", job], queryFn: () => api.agentRuns(job), refetchInterval: 30_000 });
+export const useDismissItem = () => useInvalidating(api.dismissItem, ["agent", "labels", "decision-log"]);
+export const usePauseAgent = () => useInvalidating(api.pauseAgent, ["agent", "health"]);

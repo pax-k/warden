@@ -1,8 +1,11 @@
 import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { RootLayout } from "./App";
+import { useAgent } from "./api/queries";
 import type { Severity } from "./api/types";
 import { Actions } from "./pages/Actions";
+import { Agent } from "./pages/Agent";
 import { type EventSearch, Events } from "./pages/Events";
+import { Inbox } from "./pages/Inbox";
 import { IncidentDetail, type IncidentSearch, Incidents } from "./pages/Incidents";
 import { Ip } from "./pages/Ip";
 import { Live } from "./pages/Live";
@@ -14,7 +17,16 @@ const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 
 const rootRoute = createRootRoute({ component: RootLayout });
 
-const liveRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: Live });
+/** The home page is the agent's inbox while the agent runs, else Live. */
+function Home() {
+  const agent = useAgent();
+  return agent.data?.configured && agent.data.level === "proactive" ? <Inbox /> : <Live />;
+}
+
+const liveRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: Home });
+const liveOnlyRoute = createRoute({ getParentRoute: () => rootRoute, path: "/live", component: Live });
+const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: "/inbox", component: Inbox });
+const agentRoute = createRoute({ getParentRoute: () => rootRoute, path: "/agent", component: Agent });
 
 const incidentsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -73,6 +85,9 @@ const ipRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   liveRoute,
+  liveOnlyRoute,
+  inboxRoute,
+  agentRoute,
   incidentsRoute,
   incidentRoute,
   actionsRoute,

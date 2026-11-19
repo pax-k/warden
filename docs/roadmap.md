@@ -306,9 +306,11 @@ Milestone brief (draft, not yet approved): [v0.5-mvp.md](milestones/v0.5-mvp.md)
 - **G4** (#131) LLM provider parity: `chat.openaicompat` (agent on a local
   model), one token ledger for analyst, chat, agent and scorer, a chat tool
   registry. Before A1 and J1.
-- **G6** (#134) Pack-section registry: packs, fixtures, backtest, coverage and
-  drafts for any engine. I7's YARA packs use it in v0.5; E3's `attribution:`,
-  E4b's `shape:`, I9's osquery and K4's `exec:` sections later.
+- **G6** Pack-section registry, split on 2026-11-19: **G6a** (#134, v0.5)
+  packs, fixtures, backtest and coverage for any section, which I7's YARA
+  packs use; **G6b** (#195, v0.5, after G6a) drafts for any section and a `Condition`
+  interface, which H6 uses. E3's `attribution:`, E4b's `shape:`, I9's osquery
+  and K4's `exec:` sections come later.
   [Extensibility map](extensibility-map.md#g6-pack-section-registry).
 - **P1** (#5) `detector.baseline`: per-minute series per key, per account and
   host-wide; per-account profile (usual sources, hours). Prediction behind a
@@ -368,10 +370,11 @@ Milestone brief (draft, not yet approved): [v0.5-mvp.md](milestones/v0.5-mvp.md)
 - **A1b** (#202) The daily Briefing job in place of the digest, the Inbox
   and Agent activity pages in the dashboard, and `warden init` asking for a
   provider. [Agent plan](agent-plan.md).
-- **A2** (#106) Agent tools computed in code (`timeline`,
-  `related_keys`, `rule_stats`, `retro_hunt`, `simulate_rule`), bounded
-  follow-ups, read-only audit runs, notes, `raise`, watches with TTL; the
-  Compromise follow-up job. Per-IP lookup tools (`ip_info`) come with G3
+- **A2a** (#106) Agent tools computed in code (`timeline`,
+  `related_keys`, `evidence`, `rule_stats`, `retro_hunt`, `simulate_rule`,
+  `scores` behind J1), with a test that no tool can reduce protection.
+- **A2b** (#214) Bounded follow-ups, read-only audit runs, notes, `raise`,
+  watches with TTL; the Compromise follow-up job. Per-IP lookup tools (`ip_info`) come with G3
   (#130, v0.6).
 - **A4** (#110) Agent jobs: posture × traffic (audit and YARA findings
   linked to live probing), intel retro-hunt on KEV and feed updates, health
@@ -388,10 +391,14 @@ Milestone brief (draft, not yet approved): [v0.5-mvp.md](milestones/v0.5-mvp.md)
   new SSH session; `rollback` and `status`. Never automatic
   ([ADR 0012](adr/0012-operator-applied-hardening.md)). Closes #60. Other
   auditors and CIS profiles are #176 (v0.6). [Harden plan](harden-plan.md).
-- **Thin hub** (#61): hosts stream incidents and decisions to a
-  `warden-hub`, a fleet view, shared bans arriving as `ask` proposals through
-  each host's policy and never-touch. SQLite, no consensus. Needs `/shape` and
-  an ADR.
+- **W1** (#208) `warden hub serve` for one customer's hosts: per-host keys,
+  incidents and actions pushed by the existing `exporter.http`, a fleet API.
+  [Hub plan](hub-plan.md), [ADR 0013](adr/0013-thin-hub.md).
+- **W2** (#209) A ban an operator approves on one host arrives on the others
+  as an `ask` proposal through their own policy and never_touch; an unban
+  withdraws it. [Hub plan](hub-plan.md).
+- **W3** (#210) The hub's read-only Fleet view. Closes #61.
+  [Hub plan](hub-plan.md).
 
 ### v0.6 Coverage and posture
 

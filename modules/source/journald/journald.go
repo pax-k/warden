@@ -30,6 +30,13 @@ type config struct {
 	// Fields are extra journal fields (UNIT, COREDUMP_EXE, …) copied into
 	// record meta under their own upper-case names, for parsers to read.
 	Fields []string `yaml:"fields"`
+	// Matches are journal matches (FIELD=value), ANDed within a group and
+	// ORed between groups (journalctl's "+"), e.g. the faults source:
+	// [[SYSLOG_IDENTIFIER=systemd-coredump], [_PID=1]]. Kernel adds the
+	// group [_TRANSPORT=kernel]. Both are for a source of their own: they
+	// don't mix with units and identifiers.
+	Matches [][]string `yaml:"matches"`
+	Kernel  bool       `yaml:"kernel"`
 }
 
 // maxFields bounds the fields list; fieldRE keeps names to journal field
@@ -37,6 +44,17 @@ type config struct {
 const maxFields = 32
 
 var fieldRE = regexp.MustCompile(`^[A-Z0-9_]{1,64}$`)
+
+// matchRE is one journal match: a field name and a plain value.
+var matchRE = regexp.MustCompile(`^_{0,2}[A-Z0-9_]{1,64}=[^\s+=]{1,256}$`)
+
+// Fault-related journal fields every record carries in meta (when set), so
+// parser.fault can read structured core dumps and unit names.
+var faultFields = []string{"UNIT", "_TRANSPORT", "COREDUMP_UNIT", "COREDUMP_PID", "COREDUMP_COMM", "COREDUMP_UID", "COREDUMP_SIGNAL_NAME", "COREDUMP_EXE"}
+
+// FaultTag is the tag of records from the journal's own trusted fault
+// origins (the kernel, systemd-coredump, PID 1), for parser.fault.
+const FaultTag = "fault"
 
 type Source struct {
 	cfg  config
@@ -57,6 +75,22 @@ func (s *Source) Provision(_ context.Context, d module.Deps, c module.Config) er
 			return fmt.Errorf("source.journald: fields: %q is not a journal field name (upper-case letters, digits, '_')", f)
 		}
 	}
+	if (len(cfg.Matches) > 0 || cfg.Kernel) && (len(cfg.Units) > 0 || len(cfg.Identifiers) > 0) {
+		return fmt.Errorf("source.journald: matches and kernel go in a source of their own, without units or identifiers")
+	}
+	if len(cfg.Matches) > maxFields {
+		return fmt.Errorf("source.journald: matches: at most %d groups", maxFields)
+	}
+	for _, g := range cfg.Matches {
+		if len(g) == 0 || len(g) > 8 {
+			return fmt.Errorf("source.journald: matches: each group has 1 to 8 FIELD=value matches")
+		}
+		for _, m := range g {
+			if !matchRE.MatchString(m) {
+				return fmt.Errorf("source.journald: matches: %q is not FIELD=value", m)
+			}
+		}
+	}
 	s.cfg, s.deps, s.key = cfg, d, "source.journald:"+d.Name
 	return nil
 }
@@ -73,6 +107,16 @@ func (s *Source) args(cursor string) []string {
 	}
 	for _, id := range s.cfg.Identifiers {
 		a = append(a, "-t", id)
+	}
+	groups := s.cfg.Matches
+	if s.cfg.Kernel {
+		groups = append(append([][]string{}, groups...), []string{"_TRANSPORT=kernel"})
+	}
+	for i, g := range groups {
+		if i > 0 {
+			a = append(a, "+")
+		}
+		a = append(a, g...)
 	}
 	return a
 }
@@ -111,12 +155,26 @@ type entry struct {
 	Comm field `json:"_COMM"`
 	UID  field `json:"_UID"`
 	Exe  field `json:"_EXE"`
+	// Fault fields (faultFields), read in the same pass.
+	Transport field `json:"_TRANSPORT"`
+	UnitField field `json:"UNIT"`
+	CDUnit    field `json:"COREDUMP_UNIT"`
+	CDPID     field `json:"COREDUMP_PID"`
+	CDComm    field `json:"COREDUMP_COMM"`
+	CDUID     field `json:"COREDUMP_UID"`
+	CDSignal  field `json:"COREDUMP_SIGNAL_NAME"`
+	CDExe     field `json:"COREDUMP_EXE"`
 }
 
 // record builds the raw record for one entry, copying the configured fields.
 func (s *Source) record(line []byte, e *entry, t time.Time) model.RawRecord {
 	meta := map[string]string{"ident": e.Ident.s, "unit": e.Unit.s, "pid": e.PID.s,
 		"comm": e.Comm.s, "uid": e.UID.s, "exe": e.Exe.s}
+	for i, v := range []string{e.UnitField.s, e.Transport.s, e.CDUnit.s, e.CDPID.s, e.CDComm.s, e.CDUID.s, e.CDSignal.s, e.CDExe.s} {
+		if v != "" {
+			meta[faultFields[i]] = v
+		}
+	}
 	if len(s.cfg.Fields) > 0 {
 		var all map[string]field
 		if json.Unmarshal(line, &all) == nil {
@@ -127,7 +185,26 @@ func (s *Source) record(line []byte, e *entry, t time.Time) model.RawRecord {
 			}
 		}
 	}
-	return model.RawRecord{Time: t, Line: e.Message.s, Meta: meta}
+	r := model.RawRecord{Time: t, Line: e.Message.s, Meta: meta}
+	if trustedFault(meta) {
+		r.Tag = FaultTag
+	}
+	return r
+}
+
+// trustedFault reports whether a record comes from one of the journal's
+// fault origins, judged by fields journald itself sets (a client can't):
+// the kernel transport, systemd-coredump running as root, or PID 1.
+func trustedFault(meta map[string]string) bool {
+	switch {
+	case meta["_TRANSPORT"] == "kernel":
+		return true
+	case meta["comm"] == "systemd-coredump" && meta["uid"] == "0":
+		return true
+	case meta["pid"] == "1" && meta["uid"] == "0":
+		return true
+	}
+	return false
 }
 
 // maxEntry bounds one journal entry (a JSON line). Larger entries are
