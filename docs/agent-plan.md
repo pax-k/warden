@@ -56,8 +56,9 @@ daily / weekly timers ───┘                                           ▼
    statistics and retro-hunts are deterministic queries. The agent reads their
    results and does not recount raw lines (same rule as `internal/evidence`).
 3. **Records, not actions.** Every output is a stored record the operator can
-   see, dismiss or approve. Bans stay `ask` (ADR 0004/0005) until the `act`
-   level of A5 and its ADR.
+   see, dismiss or approve. Bans stay `ask` unless the operator sets the `act`
+   level (A5) *and* writes a policy rule that names `agent:` ([ADR 0015](adr/0015-model-autonomy-under-policy.md)),
+   within hardcoded ceilings (A6).
 4. **Low-risk autonomy is allowed and bounded.** Things that only observe or
    only read (watches, follow-ups, read-only audits, notes) need no approval,
    but each has a cap and an expiry.
@@ -92,7 +93,7 @@ budget share. Jobs are listed in priority order.
 
 | Decides on its own | Proposes, the operator decides | Never (no tool exists) |
 |---|---|---|
-| What to investigate and which tools to call | `block_ip` proposals (policy forces `ask`) | Unban, allowlist, add to `never_touch` |
+| What to investigate and which tools to call | `block_ip` proposals: `ask`, or `auto` only under the `act` level and an explicit `agent:` policy rule, within A6's ceilings (ADR 0015, v0.7) | Unban, allowlist, add to `never_touch` |
 | How urgent an item is (`raise`) | Rule drafts, always with a simulation | Edit configuration or policy |
 | Creating watches (tagged `agent`, TTL, capped) | Promoting or demoting a rule's mode | Load, enable or unload a rule |
 | Scheduling a follow-up on its own case (capped) | Remediation steps (text; applying them is the operator's job, or `warden harden`, v0.5) | Route a watch to the notifiers |
@@ -160,7 +161,9 @@ a deep link to its card. Approving from Slack or webhook buttons is later.
   - `assist`: today's analyst and chat;
   - `proactive`: jobs run and fill the inbox; the default once a provider is
     configured;
-  - `act`: A5 only, after `warden eval` and a new ADR.
+  - `act`: jobs may submit proposals that a policy rule naming `agent:`
+    decides `auto`, for a model `warden eval` measured on this host, within
+    A6's ceilings (A5, v0.7, [ADR 0015](adr/0015-model-autonomy-under-policy.md)).
 - Per-job switches and schedules, the budget meter per job, quiet hours (only
   `urgent` items notify during them).
 - **Pause**: stops all jobs at once; chat keeps working.
@@ -231,6 +234,7 @@ drafts") on the agent page and in the pilot report (P5).
 | Runaway follow-ups | Max 3 per case, 10 min to 24 h, no follow-up from a follow-up beyond depth 2 |
 | Model or provider outage | Jobs fail and are recorded; detection and enforcement are unaffected (failure-modes table gains agent rows) |
 | A shared login token approves everything | Unchanged from ADR 0005; per-user audit trail is a separate item |
+| A wrong or injected model bans automatically (`act`) | Only under an explicit `agent:` policy rule and a model measured on this host; A6 ceilings: `block_ip`, incident key, ≤ 24h, no spoofable, benign or edge target, own rate counter (default 10/h, at most 30/h), breaker after 3 reversals in 24h; never-touch in both processes |
 
 ## Phases
 
@@ -242,7 +246,8 @@ drafts") on the agent page and in the pilot report (P5).
 | **A2b** | `schedule_followup`, `run_audit`, `add_note`, `raise`; watches with TTL; the Compromise follow-up job | A2a, A1b |
 | **A3** | Detection engineering and false-positive review. Split: A3a false-positive review, A3b the weekly detection-engineering job | A2; J4 for "likely misses" (A3b) |
 | **A4** | Posture × traffic, intel retro-hunt, health triage | A2 |
-| **A5** | `act` level: narrow automatic actions under policy for rule-proposed targets only, after `warden eval` numbers and a new ADR (P4/J5) | P2, J2, J4 |
+| **A6** | Hardcoded ceilings for model-origin automatic actions: `block_ip` only, incident key, TTL ≤ 24h after escalation, no spoofable / benign / edge targets, own rate counter, the breaker, undo labels | J5 (#111), ADR 0015 |
+| **A5** | `act` level: agent proposals may be `auto` under an explicit `agent:` policy rule; "applied by AI" in the dashboard, briefing and ctl; `warden ctl ai status/resume` | A6 |
 
 A1 was split into A1a and A1b on 2026-11-19: as one PR it was well over one
 careful review (the core, a migration, two jobs, a dashboard page, ctl and
@@ -393,11 +398,13 @@ actions; approvals from chat-ops buttons; per-user accounts.
 | Milestone | Phases |
 |---|---|
 | v0.5 MVP | A1a #105, A1b #202, A2a #106, A2b #214, A3a #109 (false-positive review), A4 #110 (with J1–J3) |
-| v0.8 Autonomous agent and decision models | A3b #179 (weekly detection engineering), A5 #113 |
+| v0.7 Runtime exploits | A6 (#296), A5 #113 (with J5 #111), [ADR 0015](adr/0015-model-autonomy-under-policy.md) |
+| v0.8 Autonomous agent and decision models | A3b #179 (weekly detection engineering) |
 
 ## Out of scope
 
-- An agent that applies bans, unbans, allowlists or edits configuration.
+- An agent that unbans, allowlists or edits configuration, or that bans
+  without a policy rule naming it (ADR 0015).
 - An agent that decides when it runs.
 - Web browsing, shell access or file reads outside the auditors.
 - Notifying through channels the operator did not configure.
@@ -445,3 +452,160 @@ retro-hunt is urgent by its facts. As in A2b, the model may add notes and
   requests. The job may create a watch.
 - Tools: reads only (plus `create_watch` for posture). A test checks that
   no A4 job can block, unban, allowlist, draft or change configuration.
+
+### A6: hardcoded ceilings for model-origin automatic actions
+
+v0.7, after J5 (#111) and [ADR 0015](adr/0015-model-autonomy-under-policy.md)
+(accepted 2026-11-19). J5 lets a policy rule that names `analyst:` or
+`agent:` decide a model proposal `auto`. A6 adds the limits no rule can lift.
+They are applied in `policy.Decide` after the rules and the hard limits, and
+before the monitor and global dry-run steps:
+
+- **Kind and target.** `block_ip` only, and the target must be the
+  incident's key address. Anything else from a model stays `ask`, with the
+  reason given.
+- **TTL.** At most 24h, applied after escalation. Escalation (1h, 24h, 7d)
+  can't stretch a model ban past the ceiling.
+- **Sources.** Never `auto` when:
+  - the incident's labels have `spoofable` ≥ 2;
+  - the target is on a benign warninglist;
+  - the target is a CDN or WAF edge. Step 4c already denies edges; A6 also
+    stops a `match.edge` rule from making a model ban automatic.
+- **Rate.**
+  - Model-origin `auto` actions have their own counter:
+    `policy.model_rate_limit`, default 10 per hour. A value above 30 per
+    hour is a config error.
+  - Over the limit, a model proposal becomes `ask`, not `dryrun`, so it
+    waits for the operator rather than disappearing.
+  - Model actions don't count toward the global `rate_limit`, so a flood of
+    model bans can't push rule bans into `dryrun`.
+- **Breaker.**
+  - Three operator reversals (an unban or a reject) of model-origin `auto`
+    actions within 24 hours suspend model autonomy. Every model proposal is
+    then `ask` until `warden ctl ai resume`.
+  - The suspension is stored, so it survives a restart.
+  - If the store can't be read, warden fails closed: model proposals become
+    `ask`.
+- **Undo.** Unbanning or rejecting a model-origin automatic action writes a
+  `reject` label on its assessment (P0d), and that action does not count as
+  an offence for escalation.
+
+Defaults: no change in behaviour without a J5 policy rule. The ceilings
+are code, listed under "Keep hardcoded" in the
+[extensibility map](extensibility-map.md#keep-hardcoded).
+
+Failure modes:
+- `warden_model_auto_total{by,result}` with results `applied`, `ceiling`,
+  `rate`, `breaker`, `unmeasured`.
+- `warden_model_breaker_trips_total`.
+- A health item while the breaker is open.
+- New lines in [failure-modes.md](failure-modes.md) for:
+  - the breaker open;
+  - the breaker state unreadable (fail closed to `ask`);
+  - the model rate limit reached.
+
+Tests: table-driven `policy.Decide` cases, one for each ceiling. They
+include:
+- escalation to 7d clamped to 24h;
+- `spoofable: 2` stays `ask`;
+- benign and edge targets;
+- the 11th model ban in an hour becomes `ask` while a rule ban still goes
+  `auto`;
+- the breaker trips on the 3rd reversal and survives a restart;
+- an unreadable breaker state means `ask`;
+- an unban writes a `reject` label and no offence.
+
+Proof: `warden replay` over the agent corpus with a granting rule. Expect:
+- an `agent:investigate` ban applied `auto` at 24h;
+- a never-touch target denied;
+- a spoofable-source incident left at `ask`;
+- a flood of model bans that leaves rule bans `auto`;
+- three scripted unbans that trip the breaker.
+
+Files: `internal/policy`, `internal/core/actions.go`, `internal/store` (a
+breaker-state role and the next migration), `cmd/warden` (`ctl ai`),
+`docs/policy.md`, `docs/failure-modes.md`, `docs/extensibility-map.md`,
+`deploy/warden.example.yaml`.
+
+Needs: J5 (#111), ADR 0015. Gates: none beyond them.
+
+### A5: the agent's `act` level
+
+v0.7, after A6.
+
+- **Config.** `agent.level: act` becomes valid; config_test rejects it
+  today. Under `act`:
+  - Investigate and Compromise submit their proposals as they do today;
+  - a policy rule that names `agent:<job>` may decide them `auto` (J5),
+    within A6's ceilings.
+  - Without the rule, `act` behaves like `proactive`.
+  - `chat:` stays `ask` at every level (ADR 0005).
+- **What the operator sees.**
+  - "Applied by AI" on the action, the case file and the Inbox card, with
+    one-click Undo (A6's reject label).
+  - A briefing section listing what the AI applied, what it left at `ask`
+    and why, and the breaker state.
+  - `warden ctl ai status` shows the granting rules, the measured models and
+    their cutoffs, today's model bans against the limit, and the breaker.
+  - `warden config explain` and `warden doctor` say when model autonomy is
+    live.
+- **Docs.**
+  - The README safety model, docs/install.md (analyst and agent sections),
+    docs/policy.md, docs/attack-walkthrough.md and the dashboard copy that
+    says models never act (Chat, Actions, Agent pages).
+  - The CHANGELOG under Unreleased.
+
+Defaults: `agent.level` stays `off`. Neither `warden init` nor `setup`
+offers `act`. The example config shows the granting rule commented out.
+
+Failure modes: the breaker and rate states come from A6. A health item
+appears when `act` is set and no granting rule exists, or no model is
+measured, so autonomy can't take effect.
+
+Tests:
+- config accepts `act`;
+- an Investigate proposal under `act` with a granting rule is `auto`;
+- the same under `proactive` stays `ask`;
+- a `chat:` proposal under a rule naming `chat:` stays `ask`;
+- the briefing renders the AI section from stored records;
+- the dashboard e2e test covers the "Applied by AI" badge and Undo.
+
+Proof: `make dev` with a granting rule shows an AI-applied ban in the Inbox.
+Undo lifts it and writes the label.
+
+Files: `internal/config`, `internal/agent`, `internal/web`, `web/src`
+(Inbox, Actions, Agent, Chat copy), `web/src/api/gen`, `cmd/warden`,
+README.md, docs/install.md, docs/attack-walkthrough.md, CHANGELOG.md.
+
+Needs: A6. Gates: none.
+
+## Alternatives considered for model autonomy
+
+Shaped on 2026-11-19 with `/shape`. The operator chose **policy rules grant
+autonomy** ([ADR 0015](adr/0015-model-autonomy-under-policy.md)).
+
+- **Policy rules grant autonomy (chosen).**
+  - An operator policy rule that names `analyst:` or `agent:` may decide a
+    model proposal `auto`, for a model `warden eval` measured on this host,
+    within hardcoded ceilings.
+  - It is the smallest change and reuses the policy engine and the `soar:`
+    pattern.
+  - The cost is no shadow period on the host. One rule grants autonomy at
+    once, and the ceilings and the measurement gate bound it.
+- **Earned grants with a shadow track record (not chosen).**
+  - Autonomy would be a promotable object, like a rule pack. It would first
+    record "AI would have applied X" next to what really happened, and the
+    operator would promote a scoped, expiring grant from the ctl socket.
+  - It fits monitor-then-promote most closely, but it is the largest option
+    (four phases and a new state object) and it needs P3 first.
+  - Its safety parts (ceilings, separate counter, breaker, undo labels) were
+    kept in A6.
+- **AI corroborates only (not chosen).**
+  - Jev or the agent could only turn a `rule:` ask into `auto`, for the
+    target the rule chose.
+  - Cheap, with no new target path, but attacks the agent finds without a
+    matching rule would never block on their own. J5's `scorer` match keeps
+    this as one case of the chosen design.
+- **Scorer decides, LLM explains** was dropped after review. With Jev at
+  FPR 1.00 on the 2026-11-19 baseline, nothing would act for a long time,
+  and the LLM agent never would.

@@ -33,8 +33,9 @@ A new module *kind* is a change to `pkg/module` and
 ## Rules for each kind
 
 - **Detectors, analysts and chat propose actions.** They never call an
-  actuator directly. Proposals from analysts and chat are always forced to
-  `ask` by policy.
+  actuator directly. Proposals from chat are always `ask`; proposals from
+  analysts and agents are `ask` unless a policy rule names them, within the
+  hardcoded ceilings of ADR 0015 (from v0.7).
 - **LLM providers:** the Anthropic SDK is imported only in
   `analyst/anthropic`, `chat/anthropic` and their shared client setup,
   `internal/claude`. The OpenAI-compatible wire format lives once, in

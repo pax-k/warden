@@ -597,9 +597,28 @@ E4a and E1b in parallel; then E6; then E3; then E4b.
     Suricata rules for hosts without a proxy WAF; alerts come back as
     `net.alert`.
 
+- AI acts under policy ([ADR 0015](adr/0015-model-autonomy-under-policy.md),
+  accepted 2026-11-19): the analyst and agent may ban on their own, but
+  only under a policy rule the operator writes, for a model `warden eval`
+  measured on the host, and within hardcoded ceilings. Off by default.
+  - **J5** (#111) A policy rule naming `analyst:` or `agent:` may decide a
+    model proposal `auto`; `model_confidence` and Jev `scorer` match
+    conditions; the thresholds file gets one entry per measured model, and
+    unmeasured models stay `ask`. [Jev plan](jev-plan.md#j5-model-proposals-decided-by-policy-and-confidence-in-policymatch).
+  - **A6** (#296) Ceilings no rule can lift: `block_ip` on the incident key
+    only, TTL ≤ 24h after escalation, no spoofable, benign or edge target,
+    a model rate limit (default 10/h, at most 30/h) apart from the global
+    one, a breaker after 3 operator reversals in 24h, and undo labels.
+    [Agent plan](agent-plan.md#a6-hardcoded-ceilings-for-model-origin-automatic-actions).
+  - **A5** (#113) The agent's `act` level; "Applied by AI" with Undo in the
+    dashboard, the briefing and `warden ctl ai status|resume`.
+    [Agent plan](agent-plan.md#a5-the-agents-act-level).
+
 ### v0.8 Autonomous agent and decision models
 
 Goal: models earn more say, measured against the operator's labels first.
+Model autonomy itself starts in v0.7 (J5, A6, A5); v0.8 widens it with the
+engine-built targets of P3 and the action ladder of P4.
 
 - **P1b** (#177) Optional time-series foundation-model forecaster sidecar
   (Chronos-Bolt, Toto 2.0); default only if P2b shows it wins clearly.
@@ -609,26 +628,19 @@ Goal: models earn more say, measured against the operator's labels first.
 - **J4** (#108) Disagreement as review items: possible false positive
   of an automatic action, monitor rule ready for promotion, likely miss.
   Nothing is reverted automatically.
-- **J5** (#111) Confidence bands from the scorer in `policy.Match`,
-  choosing among actions a rule already proposed; part of P4 and its ADR.
-  [Jev plan](jev-plan.md).
 - **J6** (#112) Unknown User-Agents and paths classified into warden's closed
   class sets, plus an injection check; cached, asynchronous, evidence only.
   [Jev plan](jev-plan.md).
 - **A3b** (#179) The weekly detection-engineering agent job: per-rule fire
   rates and verdict mix, narrower and gap-filling drafts, promote / demote
   suggestions, J4's likely misses.
-- **A5** (#113) Agent `act` level: narrow automatic actions for
-  rule-proposed targets only, after `warden eval` numbers and the same new
-  ADR. [Agent plan](agent-plan.md).
 - **P3** (#7) The engine, not the model, builds ban proposals from the
   incident key. Jev answers the typed questions (J1) and the cascade is J3,
   both in v0.5 ([Jev plan](jev-plan.md)). Jev's injection check (J6) replaces
   the Prompt Guard 2 sidecar.
 - **P4** (#8) Confidence bands in `policy.Match` mapped to an action ladder (block /
-  short TTL or rate limit + notify / watch). Analyst proposals may be `auto`
-  under narrow policy (e.g. block_ip ≤ 24h at confidence ≥ 0.9) only after
-  P2a and P2b numbers justify a new ADR superseding ADR-0004.
+  short TTL or rate limit + notify / watch), built on v0.7's J5 and inside
+  A6's ceilings ([ADR 0015](adr/0015-model-autonomy-under-policy.md)).
 - **P5** (#9) Pilot report: share reaching a model, attacks no rule caught, wrong
   actions, added latency; funnel view in the web UI. Rollout watch → learn →
   act.
