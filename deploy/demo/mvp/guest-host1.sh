@@ -84,6 +84,16 @@ else
   jev_url=""
 fi
 
+# The yr engine (I7c), when run.sh staged a yr binary (WARDEN_DEMO_YR): pinned
+# by its sha256, with the drop-in yr needs, so the curated packs run too.
+yr_line=""
+if [ -x /usr/local/lib/warden/yr ]; then
+  yr_line="  yr: {path: /usr/local/lib/warden/yr, sha256: $(sha256sum /usr/local/lib/warden/yr | cut -d' ' -f1)}"
+  mkdir -p /etc/systemd/system/warden-scan.service.d
+  printf '[Service]\nMemoryDenyWriteExecute=no\n' > /etc/systemd/system/warden-scan.service.d/yr.conf
+  systemctl daemon-reload
+fi
+
 # warden.yaml is the last layer, so the demo's keys go there and the lab's
 # config becomes the first conf.d fragment (maps merge, later wins).
 [ -f /etc/warden/conf.d/00-lab.yaml ] || mv /etc/warden/warden.yaml /etc/warden/conf.d/00-lab.yaml
@@ -114,6 +124,7 @@ auditors:
   - module: auditor.runtime
 scan:
   roots: [$WEB]
+$yr_line
 policy:
   rules: !replace
     - match: { kind: block_ip }

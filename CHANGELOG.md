@@ -3,6 +3,21 @@
 ## Unreleased
 
 ### Added
+- **The yr engine and curated YARA packs (I7c).** A pack's `yara:` section
+  can say `engine: yr` to run with the YARA-X `yr` binary (BSD-3-Clause, not
+  shipped) for rules yargo can't run, including the `math`, `hash` and
+  `elf` modules. `scan.yr` (`path`, `sha256`; off by default) pins it: the
+  job runs it only when the sha256 matches, from a copy of the bytes it
+  checked, and needs a `MemoryDenyWriteExecute=no` drop-in on
+  `warden-scan.service`. Three vendored packs ship in monitor:
+  `sigbase-webshells` (68 webshell and miner rules from signature-base, DRL
+  1.1), `rl-linux` (22 ReversingLabs Linux rules, MIT) and
+  `bartblaze-webshells` (MIT); every finding names the rule's author and
+  licence. Packs that can't run are listed, never skipped silently:
+  `scan: warn` when `scan.yr` is set, metric
+  `warden_scan_packs_not_run_total`. `warden rules check --yr PATH` compiles
+  yr rules; `make yara-packs` (`warden packs gen yara`) regenerates the
+  vendored packs from pinned, checksum-checked archives.
 - **One incident for a webshell chain.** A shell that a service user starts
   in the folder of a file `detector.filetraffic` tied to a requester (not
   a webroot), or runs that file, joins the requester's incident, and so does a crash loop
