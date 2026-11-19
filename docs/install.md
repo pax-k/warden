@@ -502,6 +502,23 @@ warden ctl agent pause              # stops every job (kept across restarts); ch
 warden ctl agent resume
 ```
 
+In the dashboard, the **Inbox** is the home page while the agent runs:
+pending approvals with the agent's case summary, its investigations, and
+its briefings. Dismiss an item with a reason. "wrong" and "already handled"
+also label the case's assessment (reject, confirm) in the decision log;
+"not relevant" only closes it. **Agent activity** lists every run with its
+trigger, tools and tokens, and has the pause switch.
+
+The **briefing** takes the digest's place (`reporting.digest_every`, daily by
+default). The agent writes what happened and what needs you, and warden
+appends its own counts, so the numbers never depend on the model. It goes
+to the configured notifiers and to the inbox. If a briefing fails, the
+digest goes out as before.
+
+`warden init` writes `agent.level: proactive` wherever it writes the
+Anthropic analyst on (the same key, idle until it is set), and `level: off`
+with `--analyst=off`.
+
 `warden ctl health` shows `agent: off (not configured: …)` when the level is
 proactive but the provider has no key, and warns when its token budget is used
 up or runs fail. `analyst:` still works, and runs as before at the other

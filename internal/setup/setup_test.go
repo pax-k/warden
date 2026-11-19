@@ -19,6 +19,7 @@ import (
 
 	_ "github.com/pax-k/warden/modules/actuator/dryrun"
 	_ "github.com/pax-k/warden/modules/analyst/anthropic"
+	_ "github.com/pax-k/warden/modules/chat/anthropic"
 	_ "github.com/pax-k/warden/modules/auditor/listeners"
 	_ "github.com/pax-k/warden/modules/auditor/sshd"
 	_ "github.com/pax-k/warden/modules/auditor/suid"
@@ -497,6 +498,11 @@ func TestRenderAnalyst(t *testing.T) {
 		cfg := merged(t, string(out))
 		if cfg.Analyst.Enabled != want || cfg.Analyst.Module != "analyst.anthropic" {
 			t.Errorf("--analyst=%q: enabled %v module %s", opt, cfg.Analyst.Enabled, cfg.Analyst.Module)
+		}
+		// The agent follows the analyst's rule (ADR 0011): proactive where the
+		// analyst is on, off with --analyst=off.
+		if cfg.Agent.Proactive() != want || cfg.Agent.Module != "chat.anthropic" {
+			t.Errorf("--analyst=%q: agent level %s module %s", opt, cfg.Agent.Level, cfg.Agent.Module)
 		}
 		if !strings.Contains(string(out), "profiles: [base]") {
 			t.Errorf("no detected profile should name base alone:\n%s", out)

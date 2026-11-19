@@ -34,6 +34,92 @@ export interface ActionRow extends Action {
 }
 
 //////////
+// source: store_agent.go
+
+/**
+ * Agent run statuses.
+ */
+export const RunRunning = "running";
+/**
+ * Agent run statuses.
+ */
+export const RunDone = "done";
+/**
+ * Agent run statuses.
+ */
+export const RunFailed = "failed";
+/**
+ * Agent run statuses.
+ */
+export const RunSkipped = "skipped"; // budget used up, paused, nothing to do
+/**
+ * Agent item states and kinds.
+ */
+export const ItemOpen = "open";
+/**
+ * Agent item states and kinds.
+ */
+export const ItemDone = "done";
+/**
+ * Agent item states and kinds.
+ */
+export const ItemDismissed = "dismissed";
+/**
+ * Agent item states and kinds.
+ */
+export const ItemCase = "case"; // an investigation of an incident
+/**
+ * Agent item states and kinds.
+ */
+export const ItemBriefing = "briefing"; // A1b
+/**
+ * Agent item states and kinds.
+ */
+export const ItemFYI = "fyi";
+/**
+ * AgentTraceStep is one tool call in a run, as the operator sees it.
+ */
+export interface AgentTraceStep {
+  tool: string;
+  ok: boolean;
+  summary?: string;
+}
+/**
+ * AgentRun is one run of an agent job.
+ */
+export interface AgentRun {
+  id: string;
+  job: string;
+  ref?: string; // what it was about (an incident id)
+  trigger?: string; // what started it (incident, manual, timer)
+  model?: string;
+  status: 'running' | 'done' | 'failed' | 'skipped';
+  tokens_in: number /* int */;
+  tokens_out: number /* int */;
+  trace: AgentTraceStep[];
+  error?: string;
+  started: string /* RFC3339 */;
+  finished?: string /* RFC3339 */;
+}
+/**
+ * AgentItem is one entry in the operator's inbox.
+ */
+export interface AgentItem {
+  id: string;
+  kind: 'case' | 'briefing' | 'fyi';
+  priority: 'urgent' | 'normal' | 'low';
+  job: string;
+  ref?: string;
+  title: string;
+  body?: string; // model-written text: render as plain text
+  state: 'open' | 'done' | 'dismissed';
+  reason?: string; // why it was dismissed
+  run_id?: string;
+  created: string /* RFC3339 */;
+  updated: string /* RFC3339 */;
+}
+
+//////////
 // source: store_chat.go
 
 /**

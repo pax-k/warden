@@ -54,6 +54,23 @@ func (*Chat) Turn(ctx context.Context, req module.ChatRequest, emit func(module.
 		return say(emit, "Ask a question to begin."), nil
 	}
 	last := req.Messages[n-1]
+	// Agent jobs (A1a, A1b) end with a submit tool: answer it at once, so
+	// the inbox can be tried without a model. The result says it is offline.
+	if last.Role == module.ChatUser && n == 1 {
+		for _, t := range req.Tools {
+			switch t.Name {
+			case "submit_assessment":
+				return &module.ChatResponse{Stop: module.ChatStopToolUse, Calls: []module.ChatToolCall{call(n, t.Name, map[string]any{
+					"verdict": "unknown", "confidence": 0.5,
+					"summary": "Offline provider: no model looked at this incident. Its evidence is on the incident page.",
+				})}}, nil
+			case "submit_briefing":
+				return &module.ChatResponse{Stop: module.ChatStopToolUse, Calls: []module.ChatToolCall{call(n, t.Name, map[string]any{
+					"text": "Offline briefing: no model wrote this. warden's own counts follow.",
+				})}}, nil
+			}
+		}
+	}
 	if last.Role == module.ChatUser {
 		if m := blockRE.FindStringSubmatch(last.Text); m != nil {
 			if a, err := netip.ParseAddr(m[1]); err == nil {
