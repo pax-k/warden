@@ -71,6 +71,10 @@ nfpms:
         dst: /usr/lib/systemd/system/warden-scan.service
       - src: build/pkg/systemd/warden-scan.timer
         dst: /usr/lib/systemd/system/warden-scan.timer
+      - src: build/pkg/systemd/warden-scan-queue.service
+        dst: /usr/lib/systemd/system/warden-scan-queue.service
+      - src: build/pkg/systemd/warden-scan-queue.timer
+        dst: /usr/lib/systemd/system/warden-scan-queue.timer
       - src: build/pkg/systemd/warden-firstboot.service
         dst: /usr/lib/systemd/system/warden-firstboot.service
       - src: build/pkg/systemd/warden-hub.service

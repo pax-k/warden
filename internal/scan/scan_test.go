@@ -267,3 +267,50 @@ func TestUnderRoot(t *testing.T) {
 		}
 	}
 }
+
+// Single paths from the queue: only they are read; the rest of the cache
+// stays for the nightly run.
+func TestRunFiles(t *testing.T) {
+	loadShipped(t)
+	root := t.TempDir()
+	for rel, body := range benign {
+		write(t, root, rel, body)
+	}
+	opts := scan.Options{Roots: []string{root}, MaxFileSize: 1 << 20, FileTimeout: time.Second, Budget: time.Minute, CachePath: filepath.Join(t.TempDir(), "c.json")}
+	ctx := context.Background()
+	if _, err := scan.Run(ctx, opts, scan.Packs()); err != nil {
+		t.Fatal(err)
+	}
+	shell := write(t, root, "wp-content/uploads/new.php", webshell)
+	single := opts
+	single.Files = []string{shell, filepath.Join(root, "gone.php")}
+	rep, err := scan.Run(ctx, single, scan.Packs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Scanned != 1 || len(rep.Hits) != 2 || !rep.Hits[0].New || len(rep.Paths) != 2 {
+		t.Fatalf("single paths: %+v", rep)
+	}
+	// The nightly run finds the benign files and the shell in the cache.
+	rep, _ = scan.Run(ctx, opts, scan.Packs())
+	if rep.Scanned != 0 || rep.Cached != len(benign)+1 || len(rep.Hits) != 2 || rep.Hits[0].New {
+		t.Fatalf("after the single run: %+v", rep)
+	}
+}
+
+func TestLock(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "c.json")
+	unlock, ok, err := scan.Lock(p, true)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, ok, err := scan.Lock(p, false); ok || err != nil {
+		t.Fatalf("taken twice: %v %v", ok, err)
+	}
+	unlock()
+	if u, ok, err := scan.Lock(p, false); !ok || err != nil {
+		t.Fatalf("after unlock: %v %v", ok, err)
+	} else {
+		u()
+	}
+}

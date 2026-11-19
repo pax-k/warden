@@ -1,0 +1,12 @@
+[Unit]
+Description=warden: scan newly written files every minute (source.fswatch)
+
+[Timer]
+# Each run takes up to 100 paths the daemon queued; an empty queue exits
+# at once, before any rule is loaded.
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

@@ -606,6 +606,9 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 		if ev.Kind == model.KindServiceFault && e.faults != nil {
 			e.faults.note(ev)
 		}
+		if ev.Kind == model.KindFileCreated && e.scan != nil {
+			e.scan.queue.add(ev.Fields[model.FieldFile], e.cfg.Scan.Roots, e.clock.Now(), e.Metrics)
+		}
 		sigs := e.pipe.Detect(ev)
 		if extra := e.extra.Load(); extra != nil {
 			for _, d := range *extra {

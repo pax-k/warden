@@ -9,6 +9,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	_ "github.com/pax-k/warden/modules/parser/fswatch"
+
+	"github.com/pax-k/warden/internal/metrics"
 	"github.com/pax-k/warden/internal/packs/section"
 	"github.com/pax-k/warden/internal/scan"
 	"github.com/pax-k/warden/pkg/model"
@@ -153,5 +156,83 @@ func TestAuditHook(t *testing.T) {
 	}
 	if len(got) != 1 || len(got[0]) != 1 || got[0][0].CheckID != "yara:shells-php-eval:/var/www/x.php" {
 		t.Fatalf("hook calls: %+v", got)
+	}
+}
+
+// I8b: file.created events under scan.roots are queued for the scan unit
+// (bounded, deduplicated); a single-path report's findings replace that
+// file's in the last full run, which keeps its time.
+func TestScanQueue(t *testing.T) {
+	ctx := context.Background()
+	installYara(t, "shells", `rule php_eval { strings: $a = "eval(" condition: $a }`)
+	e, _, _ := newTestEngine(t, strings.Replace(cfgYAML, "parsers: [{module: parser.sshd}]", "parsers: [{module: parser.sshd}, {module: parser.fswatch}]", 1)+"scan: {roots: [/var/www]}\n")
+	for _, p := range []string{"/var/www/up/a.php", "/var/www/up/a.php", "/etc/cron.d/x", "/var/www/up/b.php"} {
+		e.process(ctx, model.RawRecord{Tag: "fswatch", Line: p, Time: e.clock.Now()})
+	}
+	if got := e.Metrics.Get("warden_scan_queue_outside_total"); got != 1 {
+		t.Fatalf("outside the roots: %d", got)
+	}
+	paths, err := e.TakeScanQueue()
+	if err != nil || len(paths) != 2 || paths[0] != "/var/www/up/a.php" || paths[1] != "/var/www/up/b.php" {
+		t.Fatalf("queue: %v %v", paths, err)
+	}
+	if again, _ := e.TakeScanQueue(); len(again) != 0 {
+		t.Fatalf("taken twice: %v", again)
+	}
+
+	sum := strings.Repeat("ab", 32)
+	full := scan.Report{Files: 10, Hits: []scan.Hit{
+		{Rule: "shells-php-eval", Path: "/var/www/old.php", SHA256: sum},
+		{Rule: "shells-php-eval", Path: "/var/www/up/a.php", SHA256: sum},
+	}}
+	if _, err := e.SubmitScan(ctx, full); err != nil {
+		t.Fatal(err)
+	}
+	fullAt := e.scan.last.Load().Time
+	// a.php was cleaned and b.php now matches.
+	single := scan.Report{Paths: []string{"/var/www/up/a.php", "/var/www/up/b.php"}, Hits: []scan.Hit{{Rule: "shells-php-eval", Path: "/var/www/up/b.php", SHA256: sum, New: true}}}
+	if _, err := e.SubmitScan(ctx, single); err != nil {
+		t.Fatal(err)
+	}
+	last := e.scan.last.Load()
+	var ids []string
+	for _, f := range last.Findings {
+		ids = append(ids, f.CheckID)
+	}
+	if len(ids) != 2 || ids[0] != "yara:shells-php-eval:/var/www/old.php" || ids[1] != "yara:shells-php-eval:/var/www/up/b.php" || !last.Time.Equal(fullAt) || last.Report.Files != 10 {
+		t.Fatalf("merged: %v %+v", ids, last.Report)
+	}
+	if _, err := e.SubmitScan(ctx, scan.Report{Paths: []string{"/etc/passwd"}}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a path outside the roots: %v", err)
+	}
+}
+
+func TestScanQueueHealth(t *testing.T) {
+	s := &scanState{since: time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC)}
+	m := metrics.New()
+	s.queue.add("/var/www/x.php", []string{"/var/www"}, s.since, m)
+	if it := s.health(s.since.Add(11 * time.Minute)); it.Status != HealthWarn || !strings.Contains(it.Reason, "warden-scan-queue.timer") {
+		t.Fatalf("an undrained queue: %+v", it)
+	}
+	for range maxScanQueue + 3 {
+		s.queue.add("/var/www/"+model.NewID(s.since)+".php", []string{"/var/www"}, s.since, m)
+	}
+	if n, _ := s.queue.waiting(); n != maxScanQueue || m.Get("warden_scan_queue_dropped_total") != 4 {
+		t.Fatalf("bounds: %d queued, %d dropped", n, m.Get("warden_scan_queue_dropped_total"))
+	}
+}
+
+// Before any full run, a queue run's findings still reach the audit.
+func TestQueueFindingsBeforeAFullRun(t *testing.T) {
+	ctx := context.Background()
+	installYara(t, "shells", `rule php_eval { strings: $a = "eval(" condition: $a }`)
+	e, _, _ := newTestEngine(t, cfgYAML+"scan: {roots: [/var/www]}\n")
+	p := "/var/www/up/new.php"
+	if _, err := e.SubmitScan(ctx, scan.Report{Paths: []string{p}, Hits: []scan.Hit{{Rule: "shells-php-eval", Path: p, SHA256: strings.Repeat("ab", 32), New: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.RunAudit(ctx)
+	if err != nil || len(res.Findings) != 1 || res.Findings[0].CheckID != "yara:shells-php-eval:"+p {
+		t.Fatalf("audit: %+v %v", res, err)
 	}
 }

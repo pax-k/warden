@@ -23,6 +23,10 @@ const (
 	// KindHarden is a `warden harden` apply, failure or rollback, sent by
 	// the operator's command over the ctl socket (F2).
 	KindHarden = "host.harden"
+	// KindFileCreated is a file written or moved into a watched directory
+	// (source.fswatch, I8b). It carries the name only: nothing reads the
+	// file but the scan job.
+	KindFileCreated = "file.created"
 	// KindProcExec is a process execution. Planned for E5 (auditd).
 	KindProcExec = "proc.exec"
 )
@@ -71,6 +75,7 @@ const (
 	FieldAuthor   = "author"  // the rule's author
 	FieldLicense  = "license" // the rule's licence
 	FieldMTime    = "mtime"   // a file's modification time, RFC 3339
+	FieldOp       = "op"      // file.created: written or moved
 	FieldSeverity = "severity"
 	// host.harden (F2)
 	FieldResult = "result" // applied, failed, rolled_back
@@ -106,6 +111,7 @@ var Kinds = []KindInfo{
 	{Kind: KindServiceFault, Type: "runtime", Owner: "parser.fault", Description: "A service crashed or reported a fault (no src_ip)", Fields: []string{FieldFault, FieldUnit, FieldComm, FieldPID, FieldUID, FieldSignal, FieldOrigin, FieldPlanned, FieldPool}},
 	{Kind: KindFileYara, Type: "file", Owner: "warden scan", Description: "A file matched a YARA rule (no src_ip)", Fields: []string{FieldFile, FieldRule, FieldPack, FieldSHA256, FieldAuthor, FieldLicense, FieldSeverity, FieldMTime}},
 	{Kind: KindHarden, Type: "host", Owner: "warden harden", Description: "warden harden applied fixes, failed, or rolled back (no src_ip)", Fields: []string{FieldResult, FieldBackup, FieldTitle}},
+	{Kind: KindFileCreated, Type: "file", Owner: "parser.fswatch", Description: "A file was written or moved into a watched directory (no src_ip)", Fields: []string{FieldFile, FieldOp}},
 	{Kind: KindProcExec, Type: "runtime", Owner: "planned (E5)", Description: "A process was executed"},
 	{Kind: FamilyDerived, Type: "derived", Owner: "planned (E6)", Description: "Events warden derives from other events", Family: true},
 	{Kind: FamilyCustom, Type: "custom", Owner: "parser.regex, parser.json", Description: "An operator's own kinds", Family: true},

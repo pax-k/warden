@@ -41,8 +41,12 @@ type Report struct {
 	// Partial is set when the time budget ran out before the walk ended.
 	Partial bool `json:"partial,omitempty"`
 	// DroppedHits are hits beyond MaxHits, counted and not sent.
-	DroppedHits int   `json:"dropped_hits,omitempty"`
-	Hits        []Hit `json:"hits"`
+	DroppedHits int `json:"dropped_hits,omitempty"`
+	// Paths, when set, are the single paths this run scanned (from the
+	// daemon's queue) instead of the roots: the daemon merges the findings
+	// for them into the last full run's.
+	Paths []string `json:"paths,omitempty"`
+	Hits  []Hit    `json:"hits"`
 }
 
 // Hit is one file matching one rule.
@@ -59,7 +63,10 @@ type Hit struct {
 
 // Options are one run's roots and caps.
 type Options struct {
-	Roots       []string
+	Roots []string
+	// Files, when set, are single paths to scan instead of walking Roots
+	// (the daemon's queue). The cache keeps every other file's entry.
+	Files       []string
 	MaxFileSize int64
 	FileTimeout time.Duration
 	Budget      time.Duration
@@ -220,6 +227,28 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 		return nil
 	}
 	var walkErr error
+	if len(o.Files) > 0 {
+		for p, e := range old.Files {
+			next.Files[p] = e
+		}
+		for _, p := range o.Files {
+			fi, err := os.Lstat(p)
+			if err != nil {
+				delete(next.Files, p) // gone since it was queued
+				continue
+			}
+			if err := visit(p, fs.FileInfoToDirEntry(fi), nil); err != nil {
+				if errors.Is(err, errBudget) {
+					rep.Partial = true
+				} else {
+					walkErr = err
+				}
+				break
+			}
+		}
+		rep.Paths = o.Files
+		o.Roots = nil
+	}
 	for _, root := range o.Roots {
 		// A trailing slash makes the walk start through a root that is a
 		// symlink (/var/www -> /srv/www); below it, no symlink is followed.
@@ -289,4 +318,29 @@ func UnderRoot(path string, roots []string) bool {
 		}
 	}
 	return false
+}
+
+// Lock takes the cache's lock, which the nightly scan and the queue runs
+// share. With wait false it fails at once (ok false) when the lock is
+// held. Without a cache path there is nothing to lock.
+func Lock(cachePath string, wait bool) (unlock func(), ok bool, err error) {
+	if cachePath == "" {
+		return func() {}, true, nil
+	}
+	f, err := os.OpenFile(cachePath+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, false, err
+	}
+	how := syscall.LOCK_EX
+	if !wait {
+		how |= syscall.LOCK_NB
+	}
+	if err := syscall.Flock(int(f.Fd()), how); err != nil {
+		f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }, true, nil
 }

@@ -59,11 +59,18 @@ sources:
   #     containers:
   #       - { name: "shop-*", tag: nginx }
   #       - { image: "caddy*", tag: caddy }
+  # Files written into upload and tmp dirs (I8b): inotify, names only. Paths
+  # under scan.roots are queued for warden-scan-queue.timer, which scans just
+  # those files. Needs parser.fswatch below.
+  # - name: uploads
+  #   module: source.fswatch
+  #   config: { paths: [/var/www/html/wp-content/uploads, /tmp, /dev/shm] }
 
 parsers:
   - module: parser.sshd
   - module: parser.nginx
   - module: parser.fault                # tags: [fault] by default
+  # - module: parser.fswatch            # with source.fswatch: file.created events
   # Other formats are config: parser.json maps JSON paths onto events (Caddy,
   # Traefik, Docker, app logs), parser.regex maps named captures. Examples
   # with tests: packs/examples/example-caddy-json.yaml, example-app-regex.yaml.

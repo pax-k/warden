@@ -19,7 +19,7 @@ import (
 )
 
 func scanCmd(load func() (*config.Config, error)) *cobra.Command {
-	var submit, asJSON bool
+	var submit, asJSON, queue bool
 	cmd := &cobra.Command{
 		Use:   "scan [PATH...]",
 		Short: "Match files against the YARA rules of the loaded packs (warden-scan.service)",
@@ -31,7 +31,11 @@ With --submit (warden-scan.service), it scans scan.roots, keeps an mtime +
 hash cache in scan.cache so a run reads only new and changed files, and
 sends the hits to the daemon over the ctl socket. The daemon makes the
 findings and file.yara events; a pack in monitor gives info findings.
-With scan.roots empty it does nothing.`,
+With scan.roots empty it does nothing.
+
+With --queue as well (warden-scan-queue.service), it scans only the files
+source.fswatch saw written, which the daemon queued, and the daemon merges
+their findings into the last full run's.`,
 		Example: `  warden scan /var/www/html
   warden scan --submit   # what warden-scan.service runs`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -44,12 +48,45 @@ With scan.roots empty it does nothing.`,
 			if submit && len(args) > 0 {
 				return errors.New("--submit scans scan.roots; give paths only without it")
 			}
+			if queue && !submit {
+				return errors.New("--queue goes with --submit")
+			}
 			if len(args) > 0 {
 				roots = args
 			}
 			if len(roots) == 0 {
 				fmt.Fprintln(out, "scan.roots is empty: nothing to scan")
 				return nil
+			}
+			ctx, cancel := signalContext()
+			defer cancel()
+			if submit {
+				// One run at a time owns the cache. A queue run doesn't wait
+				// for the nightly scan: it leaves the paths queued.
+				unlock, ok, err := scan.Lock(cfg.Scan.Cache, !queue)
+				if err != nil {
+					return fmt.Errorf("scan cache lock: %w", err)
+				}
+				if !ok {
+					fmt.Fprintln(out, "a full scan holds the cache; the queued files wait for the next run")
+					return nil
+				}
+				defer unlock()
+			}
+			var files []string
+			if queue {
+				// Ask first: an empty queue (most minutes) costs no pack build.
+				var q struct {
+					Paths []string `json:"paths"`
+				}
+				if err := ctl.NewClient(cfg.CtlSocket).DoBody(ctx, "POST", "/v1/scan/queue", nil, nil, &q); err != nil {
+					return fmt.Errorf("take the scan queue: %w", err)
+				}
+				if len(q.Paths) == 0 {
+					fmt.Fprintln(out, "the scan queue is empty")
+					return nil
+				}
+				files = q.Paths
 			}
 			res := packs.Build(cfg.Rules.Dirs, nil, time.Now())
 			for _, err := range res.Errors {
@@ -61,15 +98,16 @@ With scan.roots empty it does nothing.`,
 				fmt.Fprintln(out, "no active rule pack has a yara section (rules.dirs): nothing to match")
 				return nil
 			}
-			opts := scan.Options{Roots: roots, MaxFileSize: cfg.Scan.MaxFileSize, FileTimeout: cfg.Scan.FileTimeout, Budget: cfg.Scan.Budget, Clock: clock.Real{}}
+			opts := scan.Options{Roots: roots, Files: files, MaxFileSize: cfg.Scan.MaxFileSize, FileTimeout: cfg.Scan.FileTimeout, Budget: cfg.Scan.Budget, Clock: clock.Real{}}
 			if submit {
 				opts.CachePath = cfg.Scan.Cache
 			}
-			ctx, cancel := signalContext()
-			defer cancel()
 			rep, err := scan.Run(ctx, opts, ps)
 			if err != nil {
 				return err
+			}
+			if len(files) > 0 {
+				fmt.Fprintf(out, "%d queued files; ", len(files))
 			}
 			summary := fmt.Sprintf("%d files: %d read, %d unchanged, %d over the size cap, %d unreadable; %d hits", rep.Files, rep.Scanned, rep.Cached, rep.Skipped, rep.Errors, len(rep.Hits))
 			if rep.Partial {
@@ -97,6 +135,7 @@ With scan.roots empty it does nothing.`,
 	}
 	cmd.Flags().BoolVar(&submit, "submit", false, "scan scan.roots with the cache and send the hits to the daemon")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the report as JSON")
+	cmd.Flags().BoolVar(&queue, "queue", false, "with --submit: scan only the files the daemon queued (source.fswatch)")
 	return cmd
 }
 
