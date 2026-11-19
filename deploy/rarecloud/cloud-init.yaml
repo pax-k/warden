@@ -15,8 +15,9 @@ runcmd:
       export WARDEN_NEVER_TOUCH=""   # your management/monitoring ranges, comma-separated
       export WARDEN_WEBHOOK_URL=""   # optional alerts webhook
       export WARDEN_VERSION=""       # empty = latest
-      url=https://github.com/pax-k/warden/releases/latest/download/install.sh
-      [ -n "$WARDEN_VERSION" ] && url=https://github.com/pax-k/warden/releases/download/v${WARDEN_VERSION#v}/install.sh
+      export WARDEN_REPO="pax-k/warden"  # GitHub owner/name to install from
+      url=https://github.com/${WARDEN_REPO}/releases/latest/download/install.sh
+      [ -n "$WARDEN_VERSION" ] && url=https://github.com/${WARDEN_REPO}/releases/download/v${WARDEN_VERSION#v}/install.sh
       curl -fsSL --retry 5 -o /run/warden-install.sh "$url" &&
         sh /run/warden-install.sh >>/var/log/warden-install.log 2>&1
       rm -f /run/warden-install.sh

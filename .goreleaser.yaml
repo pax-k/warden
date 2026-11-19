@@ -76,6 +76,11 @@ nfpms:
       preremove: deploy/pkg/preremove.sh
       postremove: deploy/pkg/postremove.sh
 
+# `goreleaser release --snapshot` (make vm-lab-upgrade): a version above the
+# last tag and below the next release, so apt treats the package as an upgrade.
+snapshot:
+  version_template: "{{ incpatch .Version }}~dev.{{ .ShortCommit }}"
+
 checksum:
   name_template: checksums.txt
   extra_files:

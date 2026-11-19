@@ -1,0 +1,7 @@
+# Debian 12 (bookworm) cloud image for the VM lab. "latest" follows Debian's
+# point releases; pin a dated build here if a run must be repeatable.
+images:
+  - location: "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-arm64.qcow2"
+    arch: "aarch64"
+  - location: "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2"
+    arch: "x86_64"

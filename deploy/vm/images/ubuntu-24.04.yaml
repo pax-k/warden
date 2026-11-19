@@ -1,0 +1,8 @@
+# Ubuntu 24.04 LTS (noble) cloud image for the VM lab. "release" follows Canonical's
+# current build; pin a dated one (releases/24.04/release-YYYYMMDD/) if a run must
+# be repeatable.
+images:
+  - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-arm64.img"
+    arch: "aarch64"
+  - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64.img"
+    arch: "x86_64"

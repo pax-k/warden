@@ -1,19 +1,15 @@
-# Lima template for a disposable Debian 12 VM to test warden under real
-# systemd: a full kernel, so the unit hardening (ProtectSystem, PrivateTmp,
-# NoNewPrivileges, IPAddressDeny, seccomp) applies, unlike OrbStack's LXC
-# machines. Driven by scripts/vm-lab.sh (make vm-lab); see docs/vm-lab.md.
+# Lima template for a disposable VM to test warden under real systemd: a full
+# kernel, so the unit hardening (ProtectSystem, PrivateTmp, NoNewPrivileges,
+# IPAddressDeny, seccomp) applies, unlike OrbStack's LXC machines. Driven by
+# scripts/vm-lab.sh (make vm-lab); see docs/vm-lab.md.
 #
-#   limactl start --name=warden-lab deploy/vm/warden-lab.yaml
+# This file has no images: scripts/vm-lab.sh prepends one of
+# deploy/vm/images/<distro>.yaml (WARDEN_VM_DISTRO). By hand:
+#
+#   cat deploy/vm/images/debian-12.yaml deploy/vm/warden-lab.yaml > /tmp/lab.yaml
+#   limactl start --name=warden-lab /tmp/lab.yaml
 
 minimumLimaVersion: "1.0.0"
-
-# Debian 12 matches the tested target in docs/install.md. "latest" follows
-# Debian's point releases; pin a dated build here if a run must be repeatable.
-images:
-  - location: "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-arm64.qcow2"
-    arch: "aarch64"
-  - location: "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2"
-    arch: "x86_64"
 
 cpus: 2
 memory: "2GiB"
@@ -33,10 +29,13 @@ provision:
       #!/bin/bash
       set -eux -o pipefail
       export DEBIAN_FRONTEND=noninteractive
+      # Ubuntu runs unattended-upgrades at first boot; wait for its apt lock.
+      apt="apt-get -o DPkg::Lock::Timeout=600"
       # rsyslog gives the classic /var/log/auth.log (Debian cloud images are
-      # journald-only); nftables is the actuator's backend.
-      apt-get update
-      apt-get install -y --no-install-recommends nftables rsyslog
+      # journald-only; Ubuntu's already have it); nftables is the actuator's
+      # backend.
+      $apt update
+      $apt install -y --no-install-recommends nftables rsyslog
       systemctl enable --now rsyslog
       # rsyslog creates auth.log on the first auth message, not at start.
       logger -p authpriv.info -t warden-lab "provisioned"
@@ -50,6 +49,8 @@ probes:
     script: |
       #!/bin/bash
       set -eux -o pipefail
+      # Lima's first SSH session can predate /usr/sbin on PATH: add it here.
+      export PATH="$PATH:/usr/sbin:/sbin"
       if ! timeout 300s bash -c "until command -v nft >/dev/null && systemctl is-active --quiet rsyslog; do sleep 3; done"; then
         echo >&2 "nftables/rsyslog not ready"
         exit 1
