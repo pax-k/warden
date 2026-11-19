@@ -123,6 +123,19 @@ type Analyst struct {
 	Timeout       time.Duration  `yaml:"timeout"`
 }
 
+// Scorer configures the typed scorer (J1, scorer.jev). Off by default. In
+// J1 it runs in shadow mode only: its answers are recorded in the decision
+// log and shown next to the incident, and change nothing else.
+type Scorer struct {
+	ModuleSpec  `yaml:",inline"`
+	Enabled     bool           `yaml:"enabled"`
+	MinSeverity model.Severity `yaml:"min_severity"` // default low: cheaper than the analyst
+	DailyBudget int            `yaml:"daily_budget"` // max calls per UTC day (default 5000)
+	Timeout     time.Duration  `yaml:"timeout"`      // per call, retries included (default 5s)
+	// Shadow is the only mode until J3: false is refused.
+	Shadow *bool `yaml:"shadow"`
+}
+
 type Audit struct {
 	Every     time.Duration `yaml:"every"`
 	Summarize bool          `yaml:"summarize"` // use the analyst for a summary
@@ -233,6 +246,7 @@ type Config struct {
 	Policy      policy.Config `yaml:"policy"`
 	Enforcer    Enforcer      `yaml:"enforcer"`
 	Analyst     Analyst       `yaml:"analyst"`
+	Scorer      Scorer        `yaml:"scorer"`
 	Auditors    []ModuleSpec  `yaml:"auditors"`
 	Audit       Audit         `yaml:"audit"`
 	Notifiers   []ModuleSpec  `yaml:"notifiers"`
@@ -311,6 +325,7 @@ func parseNode(n *yaml.Node) (*Config, error) {
 func newConfig() *Config {
 	return &Config{
 		Analyst:   Analyst{MinSeverity: model.SevHigh},
+		Scorer:    Scorer{MinSeverity: model.SevLow},
 		Reporting: Reporting{AlertMinSeverity: model.SevHigh},
 		Store:     Store{DropAlert: 100},
 	}
@@ -375,6 +390,16 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Analyst.DailyBudget == 0 {
 		c.Analyst.DailyBudget = 100
+	}
+	if c.Scorer.DailyBudget == 0 {
+		c.Scorer.DailyBudget = 5000
+	}
+	if c.Scorer.Timeout == 0 {
+		c.Scorer.Timeout = 5 * time.Second
+	}
+	if c.Scorer.Shadow == nil {
+		on := true
+		c.Scorer.Shadow = &on
 	}
 	if c.Analyst.Timeout == 0 {
 		c.Analyst.Timeout = 2 * time.Minute
@@ -484,6 +509,15 @@ func (c *Config) Validate() error {
 	check("auditors", c.Auditors)
 	check("notifiers", c.Notifiers)
 	check("exporters", c.Exporters)
+	if c.Scorer.Enabled {
+		check("scorer", []ModuleSpec{c.Scorer.ModuleSpec})
+	}
+	if !*c.Scorer.Shadow {
+		errs = append(errs, errors.New("scorer.shadow: only shadow mode exists yet (the scorer records and shows its answers and changes nothing); remove the key or set it to true"))
+	}
+	if c.Scorer.DailyBudget < 0 || c.Scorer.Timeout < 0 {
+		errs = append(errs, errors.New("scorer.daily_budget and scorer.timeout must not be negative"))
+	}
 	if c.Analyst.Enabled {
 		check("analyst", []ModuleSpec{c.Analyst.ModuleSpec})
 	}
