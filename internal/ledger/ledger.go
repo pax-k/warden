@@ -18,6 +18,7 @@ import (
 const (
 	Analyst = "analyst"
 	Chat    = "chat"
+	Scorer  = "scorer"
 )
 
 // ErrExhausted is returned by Allow once today's shared cap is used up.

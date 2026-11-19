@@ -26,6 +26,15 @@ type DecisionRecord struct {
 	Answers      []model.Answer `json:"answers"`
 	// ActionIDs are the actions the assessment's proposals became.
 	ActionIDs []string `json:"action_ids"`
+	// For scorers: the hash of the state sent and the questions' version.
+	StateHash        string `json:"state_hash,omitempty"`
+	QuestionsVersion int    `json:"questions_version,omitempty"`
+	// Error is why the call gave no usable answer (a timeout, a malformed
+	// response); Verdict is then "unknown".
+	Error     string `json:"error,omitempty"`
+	LatencyMS int64  `json:"latency_ms,omitempty"`
+	TokensIn  int    `json:"tokens_in,omitempty"`
+	TokensOut int    `json:"tokens_out,omitempty"`
 	// Labels is operator feedback on this assessment, its incident or one of
 	// its actions (filled by FindDecisions).
 	Labels []DecisionLabel `json:"labels"`
@@ -66,9 +75,11 @@ func (s *Store) SaveDecision(ctx context.Context, d DecisionRecord) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.w.ExecContext(ctx, `INSERT INTO decision_log(id,incident_id,time,by,model,model_version,evidence_hash,verdict,confidence,answers,action_ids)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-		d.ID, d.IncidentID, d.Time.UnixNano(), d.By, d.Model, d.ModelVersion, d.EvidenceHash, d.Verdict, d.Confidence, string(answers), string(acts))
+	_, err = s.w.ExecContext(ctx, `INSERT INTO decision_log(id,incident_id,time,by,model,model_version,evidence_hash,verdict,confidence,answers,action_ids,
+		state_hash,questions_version,error,latency_ms,tokens_in,tokens_out)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		d.ID, d.IncidentID, d.Time.UnixNano(), d.By, d.Model, d.ModelVersion, d.EvidenceHash, d.Verdict, d.Confidence, string(answers), string(acts),
+		d.StateHash, d.QuestionsVersion, d.Error, d.LatencyMS, d.TokensIn, d.TokensOut)
 	return err
 }
 
@@ -82,7 +93,8 @@ func (s *Store) FindDecisions(ctx context.Context, f DecisionFilter) ([]Decision
 	if !f.Since.IsZero() {
 		since = f.Since.UnixNano()
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,incident_id,time,by,model,model_version,evidence_hash,verdict,confidence,answers,action_ids
+	rows, err := s.db.QueryContext(ctx, `SELECT id,incident_id,time,by,model,model_version,evidence_hash,verdict,confidence,answers,action_ids,
+		state_hash,questions_version,error,latency_ms,tokens_in,tokens_out
 		FROM decision_log WHERE (?='' OR id=?) AND (?='' OR incident_id=?) AND (?='' OR by=?) AND time>=? ORDER BY time DESC, id DESC LIMIT ?`,
 		f.ID, f.ID, f.IncidentID, f.IncidentID, f.By, f.By, since, f.Limit)
 	if err != nil {
@@ -94,7 +106,8 @@ func (s *Store) FindDecisions(ctx context.Context, f DecisionFilter) ([]Decision
 		var d DecisionRecord
 		var ts int64
 		var answers, acts string
-		if err := rows.Scan(&d.ID, &d.IncidentID, &ts, &d.By, &d.Model, &d.ModelVersion, &d.EvidenceHash, &d.Verdict, &d.Confidence, &answers, &acts); err != nil {
+		if err := rows.Scan(&d.ID, &d.IncidentID, &ts, &d.By, &d.Model, &d.ModelVersion, &d.EvidenceHash, &d.Verdict, &d.Confidence, &answers, &acts,
+			&d.StateHash, &d.QuestionsVersion, &d.Error, &d.LatencyMS, &d.TokensIn, &d.TokensOut); err != nil {
 			return nil, err
 		}
 		d.Time = time.Unix(0, ts).UTC()

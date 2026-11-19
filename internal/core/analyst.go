@@ -197,11 +197,13 @@ func (e *Engine) ApplyAssessment(ctx context.Context, inc *model.Incident, as *m
 	as.EvidenceHash = evidenceHash
 
 	e.mu.Lock()
-	inc.Assessment = as
 	if live := e.corr.Get(inc.Key); live != nil && live.ID == inc.ID {
-		live.Assessment = as
 		inc = live
+	} else if fresh, err := e.store.GetIncident(ctx, inc.ID); err == nil {
+		// Not live: the scorer may have saved it since it was loaded.
+		inc = fresh
 	}
+	inc.Assessment = as
 	var acts []model.Action
 	var autos []*autoApply
 	for _, p := range as.Proposals {
