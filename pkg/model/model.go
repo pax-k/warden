@@ -300,6 +300,22 @@ type Finding struct {
 	Remediation string   `json:"remediation,omitempty"`
 }
 
+// Runtime is one long-running program an auditor found (auditor.runtime,
+// E1a): what it is, where its code came from, and whether it still runs code
+// its package has since replaced.
+type Runtime struct {
+	Kind      string    `json:"kind"`           // nginx, php-fpm, jvm, node, python, …
+	Unit      string    `json:"unit,omitempty"` // systemd unit, when there is one
+	PID       int       `json:"pid"`
+	Exe       string    `json:"exe,omitempty"`
+	Package   string    `json:"package,omitempty"` // owning package, "" when bundled or unknown
+	Version   string    `json:"version,omitempty"` // the package's installed version, or a bundled runtime's
+	Bundled   bool      `json:"bundled,omitempty"` // shipped inside an application; package updates never reach it
+	Started   time.Time `json:"started"`
+	Installed time.Time `json:"installed,omitzero"` // when the package was last installed or upgraded
+	Stale     bool      `json:"stale,omitempty"`    // started before that: runs replaced code until restarted
+}
+
 // ReportKind distinguishes reports.
 type ReportKind string
 

@@ -282,6 +282,12 @@ export type Analyst =
 export type Auditor = 
     Module;
 /**
+ * RuntimeReporter is implemented by auditors that also take an inventory of
+ * the programs that run (auditor.runtime). The engine stores the inventory
+ * of each audit run, after Audit returns.
+ */
+export type RuntimeReporter = any;
+/**
  * Exporter ships OCSF records to a SIEM or log pipeline (ADR 0008 §5). The
  * engine reads them from the store past a persisted cursor and moves the
  * cursor only after Export returns nil, so delivery is at least once; an
