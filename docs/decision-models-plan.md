@@ -7,7 +7,14 @@ Replanned 2026-11-19: see [MVP plan](mvp-plan.md).
 **Progress:**
 - 0a and 0b shipped in v0.2.0: sequence rules with `ssh-login-after-failures`
   (#24), and `internal/evidence` with `Assessment.EvidenceHash` (#32).
-- 0c, 0d and Phases 1–5 are open (#3–#9); the eBPF and Fleet items are #10–#12.
+- 0c landed in v0.4 (#3): the `decision_log` and `decision_labels` tables
+  behind the `DecisionLog` store role. Each analyst assessment writes a row
+  with model id and served version, evidence hash, answers (the verdict for
+  now) and the ids of the actions it proposed. Read with `GET /v1/decision-log`
+  and `warden ctl decision-log`. Labels on an assessment apply to it only;
+  labels on an incident or an action apply to every assessment of it. P0d
+  writes them.
+- 0d and Phases 1–5 are open (#4–#9); the eBPF and Fleet items are #10–#12.
 - Split on 2026-11-19: Phase 1 into P1 (Go forecaster, v0.5) and P1b (the
   TSFM sidecar, #177, v0.8); Phase 2 into P2a (`warden eval` on the labelled
   corpus, = J2, v0.5) and P2b (the bake-off, #178, v0.8).

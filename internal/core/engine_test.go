@@ -314,3 +314,62 @@ func TestEvidenceIncludesTriggeringEvent(t *testing.T) {
 		t.Fatalf("evidence missed the triggering event: %v", analystCalls)
 	}
 }
+
+// versionedAnalyst names its model and proposes a ban on the source.
+type versionedAnalyst struct{ countingAnalyst }
+
+func (versionedAnalyst) Assess(_ context.Context, inc *model.Incident, _ module.Toolbox) (*model.Assessment, error) {
+	src := strings.TrimPrefix(inc.Key, "src_ip:")
+	return &model.Assessment{Verdict: "Malicious", Confidence: 1.7, Summary: "brute force", Model: "m-1", ModelVersion: "m-1-20261101",
+		Proposals: []model.Proposal{{Kind: model.ActBlockIP, Target: src, TTL: time.Hour, Reason: "brute force"}}}, nil
+}
+
+func init() { module.Register("analyst.versioned", func() module.Module { return versionedAnalyst{} }) }
+
+func TestAnalystWritesDecisionLog(t *testing.T) {
+	ctx := context.Background()
+	t.Run("analyst on", func(t *testing.T) {
+		// The rule proposes nothing, so the analyst's ban is the only proposal.
+		noPropose := strings.Replace(cfgYAML, "          propose: {kind: block_ip}\n", "", 1)
+		e, st, _ := newTestEngine(t, noPropose+"analyst: {enabled: true, module: analyst.versioned, min_severity: high}\n")
+		bruteforce(ctx, e, "198.51.100.71", 4)
+		st.Flush()
+		incs, _ := st.ListIncidents(ctx, "src_ip:198.51.100.71", time.Time{}, 1)
+		if len(incs) != 1 {
+			t.Fatalf("want 1 incident, got %d", len(incs))
+		}
+		e.analyst.handle(ctx, incs[0].ID)
+		ds, err := st.FindDecisions(ctx, store.DecisionFilter{IncidentID: incs[0].ID})
+		if err != nil || len(ds) != 1 {
+			t.Fatalf("want 1 decision-log row: %v %+v", err, ds)
+		}
+		d := ds[0]
+		inc, _ := st.GetIncident(ctx, incs[0].ID)
+		if d.By != "analyst:analyst.versioned" || d.Model != "m-1" || d.ModelVersion != "m-1-20261101" || d.Verdict != "malicious" || d.Confidence != 1 ||
+			d.EvidenceHash == "" || d.EvidenceHash != inc.Assessment.EvidenceHash {
+			t.Fatalf("row = %+v", d)
+		}
+		if len(d.Answers) != 1 || d.Answers[0] != (model.Answer{Question: "verdict", Answer: "malicious", Probability: 1}) {
+			t.Fatalf("answers = %+v", d.Answers)
+		}
+		acts, _ := st.FindActions(ctx, store.ActionFilter{IncidentID: incs[0].ID})
+		var proposed []string
+		for _, a := range acts {
+			if a.Action.By == "analyst:analyst.versioned" {
+				proposed = append(proposed, a.Action.ID)
+			}
+		}
+		if len(proposed) != 1 || len(d.ActionIDs) != 1 || d.ActionIDs[0] != proposed[0] {
+			t.Fatalf("action ids = %v, analyst actions = %v", d.ActionIDs, proposed)
+		}
+	})
+	t.Run("analyst off", func(t *testing.T) {
+		e, st, _ := newTestEngine(t, cfgYAML)
+		bruteforce(ctx, e, "198.51.100.72", 4)
+		st.Flush()
+		ds, err := st.FindDecisions(ctx, store.DecisionFilter{})
+		if err != nil || len(ds) != 0 {
+			t.Fatalf("no analyst should write no rows: %v %+v", err, ds)
+		}
+	})
+}

@@ -693,10 +693,20 @@ func ctlCmd(load func() (*config.Config, error)) *cobra.Command {
 		func([]string) url.Values { return url.Values{"status": {status}} }, anyOut)
 	actions.Flags().StringVar(&status, "status", "", "filter by status")
 
+	var dlIncident, dlSince, dlLimit string
+	decisionLog := simple("decision-log", "Show the decision log: each analyst assessment with its model, evidence hash, answers and labels", "GET", "/v1/decision-log",
+		func([]string) url.Values {
+			return url.Values{"incident": {dlIncident}, "since": {dlSince}, "limit": {dlLimit}}
+		}, anyOut)
+	decisionLog.Flags().StringVar(&dlIncident, "incident", "", "only this incident's assessments")
+	decisionLog.Flags().StringVar(&dlLimit, "limit", "", "at most this many rows, newest first (default 100, max 1000)")
+	decisionLog.Flags().StringVar(&dlSince, "since", "", "only assessments after this (RFC3339 or a duration like 24h)")
+
 	cmd.AddCommand(
 		simple("status", "Show daemon status", "GET", "/v1/status", nil, anyOut),
 		simple("incidents", "List recent incidents", "GET", "/v1/incidents", nil, anyOut),
 		simple("incident ID", "Show one incident", "GET", "/v1/incidents/{}", nil, anyOut),
+		decisionLog,
 		actions,
 		simple("approve ID", "Approve a pending action", "POST", "/v1/actions/{}/approve", nil, anyOut),
 		simple("reject ID", "Reject a pending action", "POST", "/v1/actions/{}/reject", nil, anyOut),

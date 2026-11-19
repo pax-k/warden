@@ -311,6 +311,26 @@ export interface Assessment {
    * analyst skips an incident whose evidence has not changed since.
    */
   evidence_hash?: string;
+  /**
+   * Model is the model id the analyst asked for (from its config) and
+   * ModelVersion the one the provider says served the answer, which may
+   * be a dated snapshot of it. Both go into the decision log.
+   */
+  model?: string;
+  model_version?: string;
+  /**
+   * Answers are the typed questions the model answered, each with a
+   * probability. Today the only question is the verdict.
+   */
+  answers?: Answer[];
+}
+/**
+ * Answer is a model's answer to one typed question about an incident.
+ */
+export interface Answer {
+  question: string; // "verdict"
+  answer: string;
+  probability: number /* float64 */; // 0-1
 }
 /**
  * Finding is one audit result.

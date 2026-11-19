@@ -247,3 +247,36 @@ func TestStream(t *testing.T) {
 		}
 	})
 }
+
+func TestDecisionLogAPI(t *testing.T) {
+	withReplayed(t, func(e *core.Engine, srv *httptest.Server) {
+		var ds []store.DecisionRecord
+		// testdata/replay.yaml has no analyst: a replay writes no rows.
+		if code := get(t, srv, "/v1/decision-log", &ds); code != 200 || ds == nil || len(ds) != 0 {
+			t.Fatalf("decision log after replay without analyst: %d %+v", code, ds)
+		}
+		ctx := context.Background()
+		now := e.Now()
+		for i, inc := range []string{"inc-a", "inc-b"} {
+			d := store.DecisionRecord{ID: model.NewID(now), IncidentID: inc, Time: now.Add(time.Duration(i) * time.Second), By: "analyst:anthropic",
+				Model: "claude-opus-5-5", ModelVersion: "claude-opus-5-5", EvidenceHash: "h", Verdict: "malicious", Confidence: 0.8,
+				Answers: []model.Answer{{Question: "verdict", Answer: "malicious", Probability: 0.8}}}
+			if err := e.Store().SaveDecision(ctx, d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := e.Store().SaveLabel(ctx, store.DecisionLabel{IncidentID: "inc-a", Label: "confirm", Actor: "operator", Time: now}); err != nil {
+			t.Fatal(err)
+		}
+		if code := get(t, srv, "/v1/decision-log?incident=inc-a", &ds); code != 200 || len(ds) != 1 || ds[0].Model != "claude-opus-5-5" ||
+			ds[0].EvidenceHash != "h" || len(ds[0].Answers) != 1 || len(ds[0].Labels) != 1 || ds[0].Labels[0].Label != "confirm" {
+			t.Fatalf("decision log for inc-a: %d %+v", code, ds)
+		}
+		if code := get(t, srv, "/v1/decision-log", &ds); code != 200 || len(ds) != 2 || ds[0].IncidentID != "inc-b" {
+			t.Fatalf("decision log, newest first: %d %+v", code, ds)
+		}
+		if code := get(t, srv, "/v1/decision-log?since=bogus", nil); code != 400 {
+			t.Fatalf("bad since: %d", code)
+		}
+	})
+}

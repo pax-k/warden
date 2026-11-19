@@ -51,7 +51,7 @@ func TestToolLoop(t *testing.T) {
 			msg = map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"id": "c2", "type": "function",
 				"function": map[string]any{"name": "submit_assessment", "arguments": string(args)}}}}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": msg}}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"model": "test-2026-11-01", "choices": []any{map[string]any{"message": msg}}})
 	}))
 	defer srv.Close()
 
@@ -68,5 +68,8 @@ func TestToolLoop(t *testing.T) {
 	}
 	if !tb.called || !sawUntrusted || as.Verdict != "malicious" || len(as.Proposals) != 1 || as.Proposals[0].TTL.Hours() != 24 {
 		t.Fatalf("called=%v untrusted=%v assessment=%+v", tb.called, sawUntrusted, as)
+	}
+	if as.Model != "test" || as.ModelVersion != "test-2026-11-01" {
+		t.Fatalf("model = %q version = %q, want the configured id and the served model", as.Model, as.ModelVersion)
 	}
 }

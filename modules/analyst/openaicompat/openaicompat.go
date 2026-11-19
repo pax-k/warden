@@ -73,7 +73,9 @@ type message struct {
 	ToolCallID string     `json:"tool_call_id,omitempty"`
 }
 
-func (a *Analyst) chat(ctx context.Context, msgs []message, withTools bool) (message, error) {
+// chat sends one request and returns the first choice and the model the
+// server says answered it.
+func (a *Analyst) chat(ctx context.Context, msgs []message, withTools bool) (message, string, error) {
 	body := map[string]any{"model": a.cfg.Model, "messages": msgs}
 	if withTools {
 		body["tools"] = a.tools
@@ -81,7 +83,7 @@ func (a *Analyst) chat(ctx context.Context, msgs []message, withTools bool) (mes
 	b, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(a.cfg.BaseURL, "/")+"/chat/completions", bytes.NewReader(b))
 	if err != nil {
-		return message{}, err
+		return message{}, "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if a.key != "" {
@@ -89,25 +91,26 @@ func (a *Analyst) chat(ctx context.Context, msgs []message, withTools bool) (mes
 	}
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return message{}, err
+		return message{}, "", err
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if resp.StatusCode >= 300 {
-		return message{}, fmt.Errorf("chat completions: %s: %s", resp.Status, truncate(string(raw), 300))
+		return message{}, "", fmt.Errorf("chat completions: %s: %s", resp.Status, truncate(string(raw), 300))
 	}
 	var out struct {
+		Model   string `json:"model"`
 		Choices []struct {
 			Message message `json:"message"`
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return message{}, err
+		return message{}, "", err
 	}
 	if len(out.Choices) == 0 {
-		return message{}, errors.New("chat completions: no choices")
+		return message{}, "", errors.New("chat completions: no choices")
 	}
-	return out.Choices[0].Message, nil
+	return out.Choices[0].Message, out.Model, nil
 }
 
 func truncate(s string, n int) string {
@@ -120,7 +123,7 @@ func truncate(s string, n int) string {
 func (a *Analyst) Assess(ctx context.Context, inc *model.Incident, tb module.Toolbox) (*model.Assessment, error) {
 	msgs := []message{{Role: "system", Content: triage.SystemPrompt}, {Role: "user", Content: triage.Prompt(ctx, tb, inc)}}
 	for turn := 0; turn < triage.MaxTurns; turn++ {
-		m, err := a.chat(ctx, msgs, true)
+		m, served, err := a.chat(ctx, msgs, true)
 		if err != nil {
 			return nil, err
 		}
@@ -135,6 +138,7 @@ func (a *Analyst) Assess(ctx context.Context, inc *model.Incident, tb module.Too
 			if tc.Function.Name == triage.SubmitTool {
 				as, err := triage.ParseAssessment(args)
 				if err == nil {
+					as.Model, as.ModelVersion = a.cfg.Model, served
 					return as, nil
 				}
 				msgs = append(msgs, message{Role: "tool", ToolCallID: tc.ID, Content: "error: " + err.Error()})
@@ -151,7 +155,7 @@ func (a *Analyst) Assess(ctx context.Context, inc *model.Incident, tb module.Too
 }
 
 func (a *Analyst) Summarize(ctx context.Context, fs []model.Finding) (string, error) {
-	m, err := a.chat(ctx, []message{{Role: "user", Content: triage.FindingsPrompt(fs)}}, false)
+	m, _, err := a.chat(ctx, []message{{Role: "user", Content: triage.FindingsPrompt(fs)}}, false)
 	if err != nil {
 		return "", err
 	}
