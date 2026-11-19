@@ -132,6 +132,11 @@ func TestCompromiseFromReplayedLogin(t *testing.T) {
 					}
 					time.Sleep(50 * time.Millisecond)
 				}
+				// A later signal of the same incident does not open a second case.
+				again, err := a.RunNowTrigger(ctx, agent.JobCompromise, incs[0].ID, "signal:ssh-login-after-failures")
+				if err == nil || again.Status != store.RunSkipped {
+					t.Errorf("second compromise run: %+v %v", again, err)
+				}
 				ws, _ := e.Store().ListWatches(ctx)
 				var watched bool
 				for _, w := range ws {

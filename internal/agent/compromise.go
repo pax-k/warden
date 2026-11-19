@@ -73,11 +73,18 @@ func (a *Agent) account(ctx context.Context, inc *model.Incident) string {
 // depend on the model: a watch on the account, a fresh sshd audit, and an
 // urgent item. The model adds what happened and the steps to take.
 func compromise(ctx context.Context, a *Agent, t task, r *store.AgentRun) error {
+	st := a.e.Store()
+	if strings.HasPrefix(t.trigger, "signal:") {
+		// One case per incident: later signals of the same incident do not
+		// add watches or urgent notifications. A manual run still goes.
+		if _, err := st.ItemFor(ctx, JobCompromise, t.ref); err == nil {
+			return errUnchanged
+		}
+	}
 	inc, ev, err := a.e.IncidentEvidence(ctx, t.ref)
 	if err != nil {
 		return err
 	}
-	st := a.e.Store()
 	now := a.e.Now()
 	ip, _ := model.KeyField(inc.Key, "src_ip")
 	user := a.account(ctx, inc)
