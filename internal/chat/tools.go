@@ -40,7 +40,11 @@ type tool struct {
 	module.ChatTool
 	// write tools create pending records and are capped per user message.
 	write bool
-	run   func(ctx context.Context, s *Service, input json.RawMessage) (toolResult, error)
+	// available reports whether the tool can work on this daemon (its
+	// backing service is set). nil means always. An unavailable tool is
+	// neither offered to the model nor run.
+	available func(s *Service) bool
+	run       func(ctx context.Context, s *Service, input json.RawMessage) (toolResult, error)
 }
 
 func obj(required []string, props map[string]any) map[string]any {

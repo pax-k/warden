@@ -221,6 +221,7 @@ enabled in your config.
 | `analyst.anthropic` | attacker | the Anthropic API (incident evidence and the events the model asks for) |
 | `analyst.openaicompat` | attacker | the configured base_url (incident evidence and the events the model asks for) |
 | `chat.anthropic` | host | the Anthropic API (what the operator asks, and the warden state the agent reads) |
+| `chat.openaicompat` | host | the configured base_url (what the operator asks, and the warden state the agent reads) |
 | `enricher.cdncheck` | own | raw.githubusercontent.com (the cdncheck ranges, from warden intel update) |
 | `enricher.cve` | own | cisa.gov, empiricalsecurity.com, and security-tracker.debian.org or security-metadata.canonical.com (from warden intel update) |
 | `enricher.geoip` | own | download.db-ip.com (from warden geoip update) |
@@ -406,6 +407,32 @@ chat:
 The agent can read what warden has stored and put proposals in front of you
 (blocks, rule drafts, watches). It cannot act without your approval. Log
 excerpts it looks at are sent to the model provider.
+
+To keep everything on the host, run it on a local model with any server that
+speaks the OpenAI `/chat/completions` API with tool calls (Ollama, llama.cpp,
+vLLM):
+
+```yaml
+chat:
+  enabled: true
+  module: chat.openaicompat
+  config: { base_url: "http://127.0.0.1:11434/v1", model: "qwen3:14b" }
+```
+
+Small local models call tools less reliably than Claude; pick one trained
+for tool use. `analyst.openaicompat` takes the same `base_url` and `model`,
+plus `max_tokens`, `temperature` and `max_turns` (default 8, at most 32).
+An answer cut off at `max_tokens`, or refused, ends the assessment without a
+result.
+
+Analyst and chat tokens are counted together per UTC day. Each keeps its own
+limit (`analyst.daily_budget` calls, `chat.daily_token_budget` tokens);
+`llm.daily_tokens` adds one cap for all of them (0, the default, adds none):
+
+```yaml
+llm:
+  daily_tokens: 3000000
+```
 
 ## GeoIP and network owner
 

@@ -4,18 +4,16 @@
 package openaicompat
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/pax-k/warden/modules/analyst/internal/triage"
+	"github.com/pax-k/warden/modules/internal/oaiwire"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
 )
@@ -30,12 +28,23 @@ type config struct {
 	Model     string        `yaml:"model"`
 	APIKeyEnv string        `yaml:"api_key_env"`
 	Timeout   time.Duration `yaml:"timeout"`
+	// MaxTokens caps each answer (0: the server's default). Temperature, when
+	// set, is sent as is; unset leaves the server's default.
+	MaxTokens   int      `yaml:"max_tokens"`
+	Temperature *float64 `yaml:"temperature"`
+	MaxTurns    int      `yaml:"max_turns"` // tool-loop bound (default 8, at most 32)
 }
+
+// ErrRefused and ErrTruncated end an assessment without a result.
+var (
+	ErrRefused   = oaiwire.ErrRefused
+	ErrTruncated = oaiwire.ErrTruncated
+)
 
 type Analyst struct {
 	cfg    config
-	key    string
-	client *http.Client
+	turns  int
+	client oaiwire.Client
 	tools  []map[string]any
 }
 
@@ -47,93 +56,56 @@ func (a *Analyst) Provision(_ context.Context, _ module.Deps, c module.Config) e
 	if cfg.Model == "" {
 		return errors.New("analyst.openaicompat: model is required")
 	}
-	a.cfg = cfg
+	if cfg.MaxTokens < 0 {
+		return errors.New("analyst.openaicompat: max_tokens must not be negative")
+	}
+	if t := cfg.Temperature; t != nil && (*t < 0 || *t > 2) {
+		return errors.New("analyst.openaicompat: temperature must be between 0 and 2")
+	}
+	turns, err := triage.Turns(cfg.MaxTurns)
+	if err != nil {
+		return fmt.Errorf("analyst.openaicompat: %w", err)
+	}
+	a.cfg, a.turns = cfg, turns
+	a.client = oaiwire.Client{BaseURL: cfg.BaseURL, HTTP: &http.Client{Timeout: cfg.Timeout}}
 	if cfg.APIKeyEnv != "" {
-		a.key = os.Getenv(cfg.APIKeyEnv)
+		a.client.Key = os.Getenv(cfg.APIKeyEnv)
 	}
-	a.client = &http.Client{Timeout: cfg.Timeout}
-	for _, t := range triage.Tools {
-		a.tools = append(a.tools, map[string]any{"type": "function", "function": map[string]any{
-			"name": t.Name, "description": t.Description, "parameters": t.Schema,
-		}})
+	tools := make([]oaiwire.Tool, len(triage.Tools))
+	for i, t := range triage.Tools {
+		tools[i] = oaiwire.Tool{Name: t.Name, Description: t.Description, Schema: t.Schema}
 	}
+	a.tools = oaiwire.Tools(tools)
 	return nil
 }
 
-type toolCall struct {
-	ID       string `json:"id"`
-	Type     string `json:"type"`
-	Function struct {
-		Name      string `json:"name"`
-		Arguments string `json:"arguments"`
-	} `json:"function"`
-}
-
-type message struct {
-	Role       string     `json:"role"`
-	Content    string     `json:"content"`
-	ToolCalls  []toolCall `json:"tool_calls,omitempty"`
-	ToolCallID string     `json:"tool_call_id,omitempty"`
-}
-
-// chat sends one request and returns the first choice and the model the
-// server says answered it.
-func (a *Analyst) chat(ctx context.Context, msgs []message, withTools bool) (message, string, error) {
-	body := map[string]any{"model": a.cfg.Model, "messages": msgs}
+func (a *Analyst) request(msgs []oaiwire.Message, withTools bool) oaiwire.Request {
+	r := oaiwire.Request{Model: a.cfg.Model, Messages: msgs, MaxTokens: a.cfg.MaxTokens, Temperature: a.cfg.Temperature}
 	if withTools {
-		body["tools"] = a.tools
+		r.Tools = a.tools
 	}
-	b, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(a.cfg.BaseURL, "/")+"/chat/completions", bytes.NewReader(b))
-	if err != nil {
-		return message{}, "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if a.key != "" {
-		req.Header.Set("Authorization", "Bearer "+a.key)
-	}
-	resp, err := a.client.Do(req)
-	if err != nil {
-		return message{}, "", err
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if resp.StatusCode >= 300 {
-		return message{}, "", fmt.Errorf("chat completions: %s: %s", resp.Status, truncate(string(raw), 300))
-	}
-	var out struct {
-		Model   string `json:"model"`
-		Choices []struct {
-			Message message `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return message{}, "", err
-	}
-	if len(out.Choices) == 0 {
-		return message{}, "", errors.New("chat completions: no choices")
-	}
-	return out.Choices[0].Message, out.Model, nil
-}
-
-func truncate(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
-	}
-	return s
+	return r
 }
 
 func (a *Analyst) Assess(ctx context.Context, inc *model.Incident, tb module.Toolbox) (*model.Assessment, error) {
-	msgs := []message{{Role: "system", Content: triage.SystemPrompt}, {Role: "user", Content: triage.Prompt(ctx, tb, inc)}}
-	for turn := 0; turn < triage.MaxTurns; turn++ {
-		m, served, err := a.chat(ctx, msgs, true)
+	msgs := []oaiwire.Message{{Role: "system", Content: triage.SystemPrompt}, {Role: "user", Content: triage.Prompt(ctx, tb, inc)}}
+	var tokIn, tokOut int
+	for turn := 0; turn < a.turns; turn++ {
+		resp, err := a.client.Complete(ctx, a.request(msgs, true))
+		tokIn, tokOut = tokIn+resp.TokensIn, tokOut+resp.TokensOut
 		if err != nil {
 			return nil, err
 		}
+		if resp.FinishReason == oaiwire.FinishLength {
+			// A cut-off answer may hold a half-written tool call: stop
+			// rather than act on it.
+			return nil, ErrTruncated
+		}
+		m := resp.Message
 		m.Role = "assistant"
 		msgs = append(msgs, m)
 		if len(m.ToolCalls) == 0 {
-			msgs = append(msgs, message{Role: "user", Content: "Call submit_assessment now with your final assessment."})
+			msgs = append(msgs, oaiwire.Message{Role: "user", Content: "Call submit_assessment now with your final assessment."})
 			continue
 		}
 		for _, tc := range m.ToolCalls {
@@ -141,26 +113,30 @@ func (a *Analyst) Assess(ctx context.Context, inc *model.Incident, tb module.Too
 			if tc.Function.Name == triage.SubmitTool {
 				as, err := triage.ParseAssessment(args)
 				if err == nil {
-					as.Model, as.ModelVersion = a.cfg.Model, served
+					as.Model, as.ModelVersion = a.cfg.Model, resp.Model
+					as.TokensIn, as.TokensOut = tokIn, tokOut
 					return as, nil
 				}
-				msgs = append(msgs, message{Role: "tool", ToolCallID: tc.ID, Content: "error: " + err.Error()})
+				msgs = append(msgs, oaiwire.Message{Role: "tool", ToolCallID: tc.ID, Content: "error: " + err.Error()})
 				continue
 			}
 			out, err := triage.RunTool(ctx, tb, tc.Function.Name, args)
 			if err != nil {
 				out = "error: " + err.Error()
 			}
-			msgs = append(msgs, message{Role: "tool", ToolCallID: tc.ID, Content: out})
+			msgs = append(msgs, oaiwire.Message{Role: "tool", ToolCallID: tc.ID, Content: out})
 		}
 	}
-	return nil, fmt.Errorf("no assessment after %d turns", triage.MaxTurns)
+	return nil, fmt.Errorf("no assessment after %d turns", a.turns)
 }
 
 func (a *Analyst) Summarize(ctx context.Context, fs []model.Finding) (string, error) {
-	m, _, err := a.chat(ctx, []message{{Role: "user", Content: triage.FindingsPrompt(fs)}}, false)
+	resp, err := a.client.Complete(ctx, a.request([]oaiwire.Message{{Role: "user", Content: triage.FindingsPrompt(fs)}}, false))
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(m.Content), nil
+	if resp.FinishReason == oaiwire.FinishLength {
+		return "", ErrTruncated
+	}
+	return strings.TrimSpace(resp.Message.Content), nil
 }

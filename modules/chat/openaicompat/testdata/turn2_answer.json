@@ -1,0 +1,14 @@
+{
+  "id": "chatcmpl-2",
+  "object": "chat.completion",
+  "created": 1795046401,
+  "model": "qwen3:14b",
+  "choices": [
+    {
+      "index": 0,
+      "message": {"role": "assistant", "content": "One incident is open: an SSH brute force from 198.51.100.7, already banned."},
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {"prompt_tokens": 1950, "completion_tokens": 31, "total_tokens": 1981}
+}

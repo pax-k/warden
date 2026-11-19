@@ -9,13 +9,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	sdk "github.com/anthropics/anthropic-sdk-go/v2"
-	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
 	"github.com/pax-k/warden/modules/analyst/internal/triage"
+	"github.com/pax-k/warden/modules/internal/claude"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
 )
@@ -26,18 +25,13 @@ func init() {
 }
 
 type config struct {
-	Model     string `yaml:"model"`
-	Effort    string `yaml:"effort"`      // low | medium | high | xhigh | max
-	APIKeyEnv string `yaml:"api_key_env"` // default ANTHROPIC_API_KEY
-	MaxTokens int64  `yaml:"max_tokens"`
-	BaseURL   string `yaml:"base_url"`
-	// Fallbacks re-serves a request the model refuses on a fallback model
-	// chosen by the API (server-side, beta). On by default.
-	Fallbacks *bool `yaml:"fallbacks"`
+	claude.Config `yaml:",inline"`
+	MaxTurns      int `yaml:"max_turns"` // tool-loop bound (default 8, at most 32)
 }
 
 type Analyst struct {
 	cfg    config
+	turns  int
 	client sdk.Client
 	tools  []sdk.BetaToolUnionParam
 	idle   string
@@ -48,63 +42,35 @@ type Analyst struct {
 func (a *Analyst) Idle() string { return a.idle }
 
 func (a *Analyst) Provision(_ context.Context, _ module.Deps, c module.Config) error {
-	cfg := config{Model: "claude-opus-5-5", Effort: "medium", APIKeyEnv: "ANTHROPIC_API_KEY", MaxTokens: 16000}
+	cfg := config{Config: claude.Defaults(16000)}
 	if err := c.Decode(&cfg); err != nil {
 		return err
 	}
-	switch cfg.Effort {
-	case "low", "medium", "high", "xhigh", "max":
-	default:
-		return fmt.Errorf("analyst.anthropic: invalid effort %q", cfg.Effort)
+	turns, err := triage.Turns(cfg.MaxTurns)
+	if err != nil {
+		return fmt.Errorf("analyst.anthropic: %w", err)
 	}
-	var opts []option.RequestOption
-	if key := os.Getenv(cfg.APIKeyEnv); key != "" {
-		opts = append(opts, option.WithAPIKey(key))
+	client, idle, err := cfg.Client("analyst.anthropic")
+	if err != nil {
+		return err
 	}
-	if cfg.BaseURL != "" {
-		opts = append(opts, option.WithBaseURL(cfg.BaseURL))
+	a.cfg, a.turns, a.client, a.idle = cfg, turns, client, idle
+	tools := make([]claude.Tool, len(triage.Tools))
+	for i, t := range triage.Tools {
+		tools[i] = claude.Tool{Name: t.Name, Description: t.Description, Schema: t.Schema}
 	}
-	// The SDK falls back to ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN, so
-	// only all of them missing means there is nothing to call with.
-	if len(opts) == 0 && os.Getenv("ANTHROPIC_API_KEY") == "" && os.Getenv("ANTHROPIC_AUTH_TOKEN") == "" {
-		a.idle = "no API key (" + cfg.APIKeyEnv + " is not set)"
-	}
-	a.cfg = cfg
-	a.client = sdk.NewClient(opts...) // falls back to the SDK's normal credential resolution
-	for _, t := range triage.Tools {
-		props, _ := t.Schema["properties"].(map[string]any)
-		req, _ := t.Schema["required"].([]string)
-		tp := sdk.BetaToolParam{
-			Name:        t.Name,
-			Description: sdk.String(t.Description),
-			InputSchema: sdk.BetaToolInputSchemaParam{
-				Properties:  props,
-				Required:    req,
-				ExtraFields: map[string]any{"additionalProperties": false},
-			},
-		}
-		if t.Name == triage.SubmitTool {
-			tp.Strict = sdk.Bool(true)
-		}
-		a.tools = append(a.tools, sdk.BetaToolUnionParam{OfTool: &tp})
-	}
+	a.tools = claude.Tools(tools, func(name string) bool { return name == triage.SubmitTool }, false)
 	return nil
 }
 
 func (a *Analyst) params(msgs []sdk.BetaMessageParam, withTools bool) sdk.BetaMessageNewParams {
 	p := sdk.BetaMessageNewParams{
-		Model:        sdk.Model(a.cfg.Model),
-		MaxTokens:    a.cfg.MaxTokens,
-		System:       []sdk.BetaTextBlockParam{{Text: triage.SystemPrompt}},
-		Messages:     msgs,
-		OutputConfig: sdk.BetaOutputConfigParam{Effort: sdk.BetaOutputConfigEffort(a.cfg.Effort)},
+		System:   []sdk.BetaTextBlockParam{{Text: triage.SystemPrompt}},
+		Messages: msgs,
 	}
+	a.cfg.Apply(&p)
 	if withTools {
 		p.Tools = a.tools
-	}
-	if a.cfg.Fallbacks == nil || *a.cfg.Fallbacks {
-		p.Betas = []sdk.AnthropicBeta{sdk.AnthropicBetaServerSideFallback2026_07_01}
-		p.Fallbacks = sdk.BetaFallbacksParamOfDefault()
 	}
 	return p
 }
@@ -114,11 +80,14 @@ var ErrRefused = errors.New("model refused the request")
 
 func (a *Analyst) Assess(ctx context.Context, inc *model.Incident, tb module.Toolbox) (*model.Assessment, error) {
 	msgs := []sdk.BetaMessageParam{sdk.NewBetaUserMessage(sdk.NewBetaTextBlock(triage.Prompt(ctx, tb, inc)))}
-	for turn := 0; turn < triage.MaxTurns; turn++ {
+	var tokIn, tokOut int
+	for turn := 0; turn < a.turns; turn++ {
 		resp, err := a.client.Beta.Messages.New(ctx, a.params(msgs, true))
 		if err != nil {
 			return nil, err
 		}
+		in, out := claude.Usage(resp.Usage)
+		tokIn, tokOut = tokIn+in, tokOut+out
 		if resp.StopReason == sdk.BetaStopReasonRefusal {
 			return nil, ErrRefused
 		}
@@ -137,6 +106,7 @@ func (a *Analyst) Assess(ctx context.Context, inc *model.Incident, tb module.Too
 					continue
 				}
 				as.Model, as.ModelVersion = a.cfg.Model, string(resp.Model)
+				as.TokensIn, as.TokensOut = tokIn, tokOut
 				return as, nil
 			}
 			out, err := triage.RunTool(ctx, tb, tu.Name, raw)
@@ -153,7 +123,7 @@ func (a *Analyst) Assess(ctx context.Context, inc *model.Incident, tb module.Too
 		}
 		msgs = append(msgs, sdk.NewBetaUserMessage(results...))
 	}
-	return nil, fmt.Errorf("no assessment after %d turns", triage.MaxTurns)
+	return nil, fmt.Errorf("no assessment after %d turns", a.turns)
 }
 
 func (a *Analyst) Summarize(ctx context.Context, fs []model.Finding) (string, error) {
