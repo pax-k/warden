@@ -94,9 +94,12 @@ type Engine struct {
 	// signalHook, when set, sees every signal outside monitor mode with its
 	// incident (the agent's triggers). It must not block.
 	signalHook func(incidentID, key string, s model.Signal)
-	scorer     *scorerRunner
-	scorerIdle string
-	casc       *cascade // scorer.shadow: false
+	// feedbackHook, when set, sees an operator's reject or unban (the
+	// agent's false-positive review). It must not block.
+	feedbackHook func(kind model.ReportKind, acts []model.Action)
+	scorer       *scorerRunner
+	scorerIdle   string
+	casc         *cascade // scorer.shadow: false
 	// briefer, when set, turns each digest period into a briefing report
 	// (the agent's Briefing job). digest is nil when nothing happened.
 	briefer func(ctx context.Context, digest *model.Report, since, now time.Time) (*model.Report, error)
@@ -354,6 +357,12 @@ func (e *Engine) SetInvestigator(fn func(id, key string, sev model.Severity)) { 
 // SetSignalHook hands every signal (outside monitor mode) and its incident
 // to fn. Call it before Run; fn must not block.
 func (e *Engine) SetSignalHook(fn func(incidentID, key string, s model.Signal)) { e.signalHook = fn }
+
+// SetFeedbackHook hands an operator's reject or unban to fn. Call it before
+// Run; fn must not block.
+func (e *Engine) SetFeedbackHook(fn func(kind model.ReportKind, acts []model.Action)) {
+	e.feedbackHook = fn
+}
 
 // SendReport sends a report through the configured notifiers (the agent's
 // urgent items, A2b).

@@ -77,6 +77,10 @@ export const ItemBriefing = "briefing"; // A1b
  */
 export const ItemFYI = "fyi";
 /**
+ * Agent item states and kinds.
+ */
+export const ItemSuggestion = "suggestion"; // a rule draft to review (A3a)
+/**
  * AgentTraceStep is one tool call in a run, as the operator sees it.
  */
 export interface AgentTraceStep {
@@ -106,7 +110,7 @@ export interface AgentRun {
  */
 export interface AgentItem {
   id: string;
-  kind: 'case' | 'briefing' | 'fyi';
+  kind: 'case' | 'briefing' | 'fyi' | 'suggestion';
   priority: 'urgent' | 'normal' | 'low';
   job: string;
   ref?: string;

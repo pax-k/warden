@@ -63,3 +63,27 @@ func TestSignalHook(t *testing.T) {
 		t.Fatal("unknown auditor accepted")
 	}
 }
+
+// The feedback hook sees an operator's reject.
+func TestFeedbackHook(t *testing.T) {
+	ctx := context.Background()
+	e, st, _ := newTestEngine(t, cfgYAML)
+	var got []model.ReportKind
+	e.SetFeedbackHook(func(k model.ReportKind, acts []model.Action) {
+		if len(acts) == 0 {
+			t.Error("hook without actions")
+		}
+		got = append(got, k)
+	})
+	bruteforce(ctx, e, "198.51.100.130", 4)
+	rows, _ := st.FindActions(ctx, store.ActionFilter{Status: model.ActionPending, Target: "198.51.100.130"})
+	if len(rows) == 0 {
+		t.Fatal("no pending proposal")
+	}
+	if _, err := e.Reject(ctx, rows[0].Action.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != model.ReportRejected {
+		t.Fatalf("hook saw %v", got)
+	}
+}
