@@ -14,16 +14,12 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
-	"os"
-	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,7 +27,6 @@ import (
 	"time"
 
 	"github.com/pax-k/warden/internal/intel"
-	"github.com/pax-k/warden/internal/intel/debsecan"
 	"github.com/pax-k/warden/pkg/clock"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
@@ -42,7 +37,7 @@ func init() {
 	module.DeclareSends("enricher.cve", module.SendsOwn, "cisa.gov, empiricalsecurity.com and security-tracker.debian.org (from warden intel update)")
 }
 
-// Defaults for the two sources.
+// Names, defaults and licences of the sources.
 const (
 	KEVURL        = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 	EPSSURL       = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
@@ -52,31 +47,9 @@ const (
 	EPSSLicence   = "EPSS scores by FIRST (https://www.first.org/epss), free to use with attribution"
 	DebianName    = "debian-security"
 	DebianLicence = "Debian Security Tracker data (https://security-tracker.debian.org), free to use"
+	UbuntuName    = "ubuntu-security"
+	UbuntuLicence = "Ubuntu Security Notices OVAL by Canonical Ltd, CC BY-SA 4.0 (https://security-metadata.canonical.com/oval/)"
 )
-
-// DebianRelease returns this host's Debian codename from /etc/os-release, or
-// "" on other systems (Ubuntu has no equivalent feed).
-func DebianRelease() string {
-	b, err := os.ReadFile("/etc/os-release")
-	if err != nil {
-		return ""
-	}
-	id, code := "", ""
-	for _, l := range strings.Split(string(b), "\n") {
-		k, v, _ := strings.Cut(l, "=")
-		v = strings.Trim(v, `"`)
-		switch k {
-		case "ID":
-			id = v
-		case "VERSION_CODENAME":
-			code = v
-		}
-	}
-	if id != "debian" {
-		return ""
-	}
-	return code
-}
 
 // Key turns "CVE-2021-41773" into a number that sorts like the id.
 func Key(id string) (uint64, bool) {
@@ -104,31 +77,6 @@ type kevEntry struct {
 type epssRow struct {
 	key       uint64
 	epss, pct float32
-}
-
-// DB is an immutable snapshot of both datasets.
-type DB struct {
-	kev      map[uint64]kevEntry
-	epss     []epssRow // sorted by key
-	epssDate string
-}
-
-// Lookup returns what is known about one CVE.
-func (d *DB) Lookup(id string) (model.CVEFact, bool) {
-	k, ok := Key(id)
-	if d == nil || !ok {
-		return model.CVEFact{}, false
-	}
-	f := model.CVEFact{ID: strings.ToUpper(strings.TrimSpace(id))}
-	found := false
-	if e, ok := d.kev[k]; ok {
-		f.KEV, f.KEVAdded, f.Ransomware, found = true, e.Added, e.Ransomware, true
-	}
-	i := sort.Search(len(d.epss), func(i int) bool { return d.epss[i].key >= k })
-	if i < len(d.epss) && d.epss[i].key == k {
-		f.EPSS, f.Percentile, f.EPSSDate, found = float64(d.epss[i].epss), float64(d.epss[i].pct), d.epssDate, true
-	}
-	return f, found
 }
 
 // ParseKEV reads the CISA catalogue into the stored form (id -> entry).
@@ -232,7 +180,20 @@ type Config struct {
 	// pending updates to CVEs (auditor.updates). Default: this host's
 	// codename on Debian, none elsewhere; "none" turns it off.
 	DebianRelease string `yaml:"debian_release"`
+	// UbuntuRelease does the same with Canonical's USN OVAL. Default: this
+	// host's codename on Ubuntu (and derivatives that name one), none
+	// elsewhere; "none" turns it off.
+	UbuntuRelease string `yaml:"ubuntu_release"`
+	// MinRatio is the shrink guard per source: a download with fewer than
+	// this share of the last copy's entries is refused and the last copy
+	// stays (`warden intel update --allow-shrink` accepts it once). Default
+	// DefaultMinRatio for every source.
+	MinRatio map[string]float64 `yaml:"min_ratio"`
 }
+
+// DefaultMinRatio is each source's shrink guard unless min_ratio says
+// otherwise: a catalogue that loses a fifth overnight is more likely broken.
+const DefaultMinRatio = 0.8
 
 // ParseConfig decodes a config block with defaults.
 func ParseConfig(c module.Config) (Config, error) {
@@ -245,137 +206,23 @@ func ParseConfig(c module.Config) (Config, error) {
 	if cfg.Refresh < time.Hour || cfg.ReloadEvery <= 0 {
 		return cfg, errors.New("enricher.cve: refresh must be >= 1h and reload_every > 0")
 	}
+	known := []string{KEVName, EPSSName, DebianName, UbuntuName}
+	for name, r := range cfg.MinRatio {
+		if !slices.Contains(known, name) {
+			return cfg, fmt.Errorf("enricher.cve: min_ratio: unknown source %q (one of %s)", name, strings.Join(known, ", "))
+		}
+		if r <= 0 || r > 1 {
+			return cfg, fmt.Errorf("enricher.cve: min_ratio.%s is above 0 and at most 1 (0.01 all but turns the shrink guard off)", name)
+		}
+	}
 	return cfg, nil
 }
 
-func dataPath(dir, name string) string {
-	ext := ".json"
-	switch name {
-	case EPSSName:
-		ext = ".csv.gz"
-	case DebianName:
-		ext = ".zlib"
+func (c Config) minRatio(name string) float64 {
+	if r, ok := c.MinRatio[name]; ok {
+		return r
 	}
-	return filepath.Join(dir, name+ext)
-}
-
-// source is one of the two datasets as an intel.Source.
-type source struct {
-	name, url, licence string
-	cfg                Config
-	maxBytes           int64
-}
-
-func (s source) Name() string           { return s.name }
-func (s source) Licence() string        { return s.licence }
-func (s source) Refresh() time.Duration { return s.cfg.Refresh }
-func (s source) LastUpdate() (time.Time, bool) {
-	m, ok := intel.ReadMeta(s.cfg.Dir, s.name)
-	return m.Updated, ok
-}
-
-func (s source) Update(ctx context.Context, client *http.Client, now time.Time) (intel.Result, error) {
-	body, err := intel.Download(ctx, client, s.name, s.url, s.maxBytes)
-	if err != nil {
-		return intel.Result{}, err
-	}
-	var out []byte
-	var n int
-	switch s.name {
-	case KEVName:
-		kev, err := ParseKEV(body)
-		if err != nil {
-			return intel.Result{}, err
-		}
-		n = len(kev)
-		if out, err = json.Marshal(kev); err != nil {
-			return intel.Result{}, err
-		}
-	case DebianName:
-		db, err := debsecan.Parse(body)
-		if err != nil {
-			return intel.Result{}, err
-		}
-		n, out = db.Vulns(), body
-	default:
-		rows, _, err := ParseEPSS(body)
-		if err != nil {
-			return intel.Result{}, err
-		}
-		n, out = len(rows), body
-	}
-	if prev, ok := intel.ReadMeta(s.cfg.Dir, s.name); ok && n < prev.Prefixes*8/10 {
-		return intel.Result{}, fmt.Errorf("%s: %d entries, down more than 20%% from %d; keeping the last copy", s.name, n, prev.Prefixes)
-	}
-	if err := os.MkdirAll(s.cfg.Dir, 0o755); err != nil {
-		return intel.Result{}, err
-	}
-	if err := intel.WriteAtomic(dataPath(s.cfg.Dir, s.name), out); err != nil {
-		return intel.Result{}, err
-	}
-	sum := sha256.Sum256(out)
-	err = intel.WriteMeta(s.cfg.Dir, intel.Meta{Name: s.name, URL: s.url, Updated: now.UTC(), Prefixes: n, SHA256: hex.EncodeToString(sum[:])})
-	return intel.Result{Count: n, Unit: "CVEs"}, err
-}
-
-// Sources returns the `warden intel update` sources for a config: KEV,
-// EPSS, and the Debian feed on Debian hosts.
-func Sources(cfg Config) []intel.Source {
-	out := []intel.Source{
-		source{name: KEVName, url: cfg.KEVURL, licence: KEVLicence, cfg: cfg, maxBytes: 32 << 20},
-		source{name: EPSSName, url: cfg.EPSSURL, licence: EPSSLicence, cfg: cfg, maxBytes: 64 << 20},
-	}
-	rel := cfg.DebianRelease
-	if rel == "" {
-		rel = DebianRelease()
-	}
-	if rel != "" && rel != "none" {
-		out = append(out, source{name: DebianName, url: debsecan.URL(rel), licence: DebianLicence, cfg: cfg, maxBytes: 64 << 20})
-	}
-	return out
-}
-
-// LoadDebian reads the stored Debian feed, if there is one, for this host's
-// release (or the given one).
-func LoadDebian(dir, release string) (*debsecan.DB, error) {
-	b, err := os.ReadFile(dataPath(dir, DebianName))
-	if err != nil {
-		return nil, err
-	}
-	db, err := debsecan.Parse(b)
-	if err != nil {
-		return nil, err
-	}
-	if release == "" {
-		release = DebianRelease()
-	}
-	db.SetRelease(release)
-	return db, nil
-}
-
-// Load reads both stored datasets; a missing one is simply empty.
-func Load(dir string) (*DB, error) {
-	db := &DB{kev: map[uint64]kevEntry{}}
-	var errs []error
-	if b, err := os.ReadFile(dataPath(dir, KEVName)); err == nil {
-		var kev map[string]kevEntry
-		if err := json.Unmarshal(b, &kev); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", KEVName, err))
-		}
-		for id, e := range kev {
-			if k, ok := Key(id); ok {
-				db.kev[k] = e
-			}
-		}
-	}
-	if b, err := os.ReadFile(dataPath(dir, EPSSName)); err == nil {
-		rows, date, err := ParseEPSS(b)
-		if err != nil {
-			errs = append(errs, err)
-		}
-		db.epss, db.epssDate = rows, date
-	}
-	return db, errors.Join(errs...)
+	return DefaultMinRatio
 }
 
 // Enricher implements module.Enricher (a no-op per event) and module.Runner.
@@ -399,14 +246,14 @@ func (e *Enricher) Provision(_ context.Context, d module.Deps, c module.Config) 
 	if e.clock == nil {
 		e.clock = clock.Real{}
 	}
-	e.db.Store(&DB{kev: map[uint64]kevEntry{}})
+	e.db.Store(&DB{})
 	e.reload()
 	return nil
 }
 
 func (e *Enricher) stampsNow() string {
 	var b strings.Builder
-	for _, n := range []string{KEVName, EPSSName} {
+	for _, n := range factSources {
 		m, _ := intel.ReadMeta(e.cfg.Dir, n)
 		b.WriteString(m.Updated.String() + "|")
 	}
@@ -418,16 +265,16 @@ func (e *Enricher) reload() {
 	if st == e.stamps {
 		return
 	}
-	db, err := Load(e.cfg.Dir)
+	db, err := LoadFacts(e.cfg.Dir)
 	if err != nil {
 		e.log.Warn("cve data: part did not load; keeping what loaded", "err", err)
 	}
-	if len(db.kev) == 0 && len(db.epss) == 0 && err != nil {
+	if db.Count(KEVName) == 0 && db.Count(EPSSName) == 0 && err != nil {
 		return // keep the previous copy
 	}
 	e.db.Store(db)
 	e.stamps = st
-	e.log.Info("cve data loaded", "kev", len(db.kev), "epss", len(db.epss), "epss_date", db.epssDate)
+	e.log.Info("cve data loaded", "kev", db.Count(KEVName), "epss", db.Count(EPSSName))
 }
 
 func (e *Enricher) Run(ctx context.Context) error {

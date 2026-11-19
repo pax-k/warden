@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pax-k/warden/internal/intel/usnoval"
 	"github.com/pax-k/warden/modules/enricher/cve"
 	"github.com/pax-k/warden/pkg/model"
 )
@@ -71,16 +72,59 @@ func TestCVEFindingsKEV(t *testing.T) {
 // `warden intel update` filled on, or for, Debian bookworm).
 func TestRealDebianMapping(t *testing.T) {
 	dir := os.Getenv("CVE_INTEL_DIR")
-	deb, err := cve.LoadDebian(dir, "bookworm")
-	if dir == "" || err != nil {
+	db, err := cve.LoadConfig(cve.Config{Dir: dir, DebianRelease: "bookworm", UbuntuRelease: "none"})
+	if dir == "" || err != nil || !db.HasFixes() {
 		t.Skip("set CVE_INTEL_DIR")
 	}
-	db, _ := cve.Load(dir)
 	ups := []Update{{"libssl3", "3.0.11-1~deb12u1", "3.0.17-1~deb12u3"}, {"openssh-server", "1:9.2p1-2+deb12u1", "1:9.2p1-2+deb12u7"}}
-	for _, f := range cveFindings(aptFixes(ups, deb), db, func(p string) string { return p }) {
+	for _, f := range cveFindings(aptFixes(ups, db), db, func(p string) string { return p }) {
 		t.Logf("%s [%s] %s", f.Title, f.Severity, f.Detail)
 	}
-	if len(aptFixes(ups, deb)) == 0 {
+	if len(aptFixes(ups, db)) == 0 {
 		t.Fatal("no fixes found for long-outdated packages")
+	}
+}
+
+// On Ubuntu 24.04 (G7a): `apt-get -s upgrade` output, the stored Ubuntu feed
+// and KEV data name the known exploited CVE a pending update fixes, as on
+// Debian.
+func TestUbuntuPendingKEV(t *testing.T) {
+	dir := t.TempDir()
+	feed := &usnoval.DB{Fixes: map[string][]usnoval.Fix{
+		"libssl3t64": {{Version: "3.0.13-0ubuntu3.1", CVEs: []string{"CVE-2024-0727"}}, {Version: "3.0.13-0ubuntu3.4", CVEs: []string{"CVE-2024-5535", "CVE-2024-6119"}}},
+		"openssl":    {{Version: "3.0.13-0ubuntu3.4", CVEs: []string{"CVE-2024-5535", "CVE-2024-6119"}}},
+		"curl":       {{Version: "8.5.0-2ubuntu10.1", CVEs: []string{"CVE-2024-2398"}}},
+	}}
+	stored, err := feed.Store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "ubuntu-security.json.gz"), stored, 0o644)
+	os.WriteFile(filepath.Join(dir, "cisa-kev.json"), []byte(`{"CVE-2024-6119":{"added":"2024-12-01"}}`), 0o644)
+	db, err := cve.LoadConfig(cve.Config{Dir: dir, DebianRelease: "none", UbuntuRelease: "noble"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := []byte(`NOTE: This is only a simulation!
+Inst libssl3t64 [3.0.13-0ubuntu3.1] (3.0.13-0ubuntu3.4 Ubuntu:24.04/noble-security [amd64])
+Inst openssl [3.0.13-0ubuntu3.1] (3.0.13-0ubuntu3.4 Ubuntu:24.04/noble-security [amd64])
+Inst curl [8.5.0-2ubuntu10.1] (8.5.0-2ubuntu10.6 Ubuntu:24.04/noble-updates [amd64])
+`)
+	fs := aptCVEFindings(out, db)
+	if len(fs) != 2 {
+		t.Fatalf("findings: %+v", fs)
+	}
+	for _, f := range fs {
+		if f.Severity != model.SevHigh || !strings.Contains(f.Title, "1 known exploited (CISA KEV)") || !strings.HasPrefix(f.Detail, "CVE-2024-6119 (KEV since 2024-12-01)") ||
+			!strings.Contains(f.Detail, "CVE-2024-5535") || strings.Contains(f.Detail, "CVE-2024-0727") {
+			t.Fatalf("finding: %+v", f)
+		}
+	}
+	if fs[0].CheckID != "update-fixes-cves:libssl3t64" || fs[0].Remediation != "apt-get install --only-upgrade libssl3t64" {
+		t.Fatalf("first finding: %+v", fs[0])
+	}
+	// curl is already fixed for its CVE; no feed, no findings.
+	if none := aptCVEFindings(out, &cve.DB{}); none != nil {
+		t.Fatalf("without a feed: %+v", none)
 	}
 }
