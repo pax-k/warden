@@ -321,6 +321,33 @@ another address costs no call. `daily_budget` (5000 calls) and
 `llm.daily_tokens` bound the cost (about $0.0001 a call at jev-1.13.0's
 price). Without the key it is idle and health shows `scorer: off`.
 
+**The cascade** (`shadow: false`) lets the scores save LLM calls. The
+scorer answers first; the analyst (or the agent's Investigate job) is
+skipped only when the scores' malicious probability is at or above the
+`act` cutoff in the thresholds file `warden eval` wrote, the intent is not
+"not enough evidence", and a rule with label confidence 2 or more fired.
+The incident then gets an assessment made from the scores
+(`cascade:scorer.jev` in the decision log). Every other case runs the LLM
+as before: the scores unsure, saying benign where a rule fired, failing, or
+out of budget. The scores can agree with the rules; they can never be why a
+serious incident skips the LLM. An incident below
+`reporting.alert_min_severity` that the scorer rates most urgent (level 3)
+with a confidence at or above `act` is reported at once; urgency never holds
+a report back.
+
+```yaml
+scorer:
+  enabled: true
+  module: scorer.jev
+  shadow: false
+  thresholds: /var/lib/warden/eval-thresholds.yaml
+```
+
+The first thresholds file (2026-11-19, 15 labels) has `act` at never: on
+that corpus Jev called benign incidents hostile, so the cascade skips
+nothing until a run on more labels says otherwise. `warden ctl health`
+shows the cutoff in use.
+
 To see how the scorer and the analyst do on your own incidents, label them
 on the incident page (Malicious / Benign) or with `warden ctl mark`, then run
 `warden eval --from <a copy of /var/lib/warden/warden.db> --no-forecaster`.
