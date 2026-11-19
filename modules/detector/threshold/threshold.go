@@ -13,9 +13,9 @@
 //
 // Match values are globs: `*` matches any characters (including `/`), `?` one
 // character, `[...]` a character class; `a|b` matches either alternative.
-// `when:` is an optional expr-lang condition over the event (kind, src_ip,
-// user, source, the parser's fields by name, and fields["geo.country"] for
-// dotted names). `group_by` is a field or a list of fields.
+// `when:` is an optional condition over the event (kind, src_ip, user,
+// source, the parser's fields by name, and fields["geo.country"] for dotted
+// names), in expr-lang unless `lang:` names another registered language. `group_by` is a field or a list of fields.
 package threshold
 
 import (
@@ -29,8 +29,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/expr-lang/expr"
-	"github.com/expr-lang/expr/vm"
 	"gopkg.in/yaml.v3"
 
 	"github.com/pax-k/warden/modules/detector/internal/window"
@@ -96,7 +94,8 @@ type Rule struct {
 	Description string            `yaml:"description,omitempty"`
 	Type        string            `yaml:"type,omitempty"`
 	Match       map[string]string `yaml:"match,omitempty"` // field -> glob
-	When        string            `yaml:"when,omitempty"`  // expr-lang condition
+	When        string            `yaml:"when,omitempty"`  // condition, in Lang
+	Lang        string            `yaml:"lang,omitempty"`  // when's language: expr (default) or a registered one
 	Rules       []string          `yaml:"rules,omitempty"` // referenced match-only rules (the steps)
 	GroupBy     GroupBy           `yaml:"group_by,omitempty"`
 	Distinct    string            `yaml:"distinct,omitempty"` // value_count: the field whose distinct values are counted
@@ -113,7 +112,7 @@ type Rule struct {
 
 	win   *window.Windows
 	steps []step
-	cond  *vm.Program
+	cond  Condition
 	tmp   map[string]*temporalState
 	ops   int
 	maxK  int
@@ -149,7 +148,7 @@ type Then struct {
 type step struct {
 	id    string
 	match map[string]string
-	cond  *vm.Program
+	cond  Condition
 }
 
 type temporalState struct {
@@ -331,8 +330,8 @@ func (r *Rule) validate() error {
 	if err := validGlobs(r.Match); err != nil {
 		return fail("%v", err)
 	}
-	if r.When != "" {
-		if _, err := compileWhen(r.When); err != nil {
+	if r.When != "" || r.Lang != "" {
+		if _, err := compileWhen(r.Lang, r.When); err != nil {
 			return fail("when: %v", err)
 		}
 	}
@@ -416,7 +415,7 @@ func (r *Rule) validate() error {
 // references.
 func (r *Rule) compile(byID map[string]*Rule) error {
 	if r.When != "" {
-		p, err := compileWhen(r.When)
+		p, err := compileWhen(r.Lang, r.When)
 		if err != nil {
 			return fmt.Errorf("threshold rule %s: when: %w", r.ID, err)
 		}
@@ -429,7 +428,7 @@ func (r *Rule) compile(byID map[string]*Rule) error {
 			ref := byID[id]
 			s := step{id: id, match: ref.Match}
 			if ref.When != "" {
-				p, err := compileWhen(ref.When)
+				p, err := compileWhen(ref.Lang, ref.When)
 				if err != nil {
 					return fmt.Errorf("threshold rule %s: when: %w", ref.ID, err)
 				}
@@ -446,10 +445,6 @@ func (r *Rule) compile(byID map[string]*Rule) error {
 		r.tmp = map[string]*temporalState{}
 	}
 	return nil
-}
-
-func compileWhen(src string) (*vm.Program, error) {
-	return expr.Compile(src, expr.Env(map[string]any{}), expr.AsBool(), expr.AllowUndefinedVariables())
 }
 
 func validGlobs(m map[string]string) error {
@@ -525,9 +520,7 @@ func (s *step) matches(e *model.Event, ev *env) bool {
 	if s.cond == nil {
 		return true
 	}
-	out, err := expr.Run(s.cond, ev.get())
-	b, _ := out.(bool)
-	return err == nil && b
+	return s.cond.Match(ev.get())
 }
 
 // key builds the correlation key ("src_ip:1.2.3.4" or
