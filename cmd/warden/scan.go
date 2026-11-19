@@ -119,6 +119,7 @@ their findings into the last full run's.`,
 			opts := scan.Options{Roots: roots, Files: files, MaxFileSize: cfg.Scan.MaxFileSize, FileTimeout: cfg.Scan.FileTimeout, Budget: cfg.Scan.Budget, Clock: clock.Real{}}
 			if submit {
 				opts.CachePath = cfg.Scan.Cache
+				opts.CleanRoots = cfg.Scan.CleanRoots // the backtest (I7b) goes with what the daemon gets
 			}
 			rep, err := scan.Run(ctx, opts, ps)
 			if err != nil {
@@ -128,6 +129,9 @@ their findings into the last full run's.`,
 				fmt.Fprintf(out, "%d queued files; ", len(files))
 			}
 			summary := fmt.Sprintf("%d files: %d read, %d unchanged, %d over the size cap, %d unreadable; %d hits", rep.Files, rep.Scanned, rep.Cached, rep.Skipped, rep.Errors, len(rep.Hits))
+			if c := rep.Clean; c != nil {
+				summary += fmt.Sprintf("; clean copies: %d files, %d hits (the backtest's false positives)", c.Files, len(c.Hits))
+			}
 			if rep.Partial {
 				summary += " (scan.budget ran out; the next run continues)"
 			}

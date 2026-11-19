@@ -154,6 +154,10 @@ func TestStoreRetention(t *testing.T) {
 		{"scan: {roots: [/]}\n", 0, 0, "scan.roots[0]"},
 		{"scan: {roots: [/var/www/]}\n", 0, 0, "scan.roots[0]"},
 		{"scan: {user: warden}\n", 0, 0, "scan.user"},
+		{"scan: {roots: [/var/www], clean_roots: [/srv/clean/wordpress]}\n", 0, 0, ""},
+		{"scan: {roots: [/var/www], clean_roots: [/var/www/clean]}\n", 0, 0, "overlaps scan.roots"},
+		{"scan: {roots: [/var/www/site], clean_roots: [/var/www]}\n", 0, 0, "overlaps scan.roots"},
+		{"scan: {clean_roots: [srv/clean]}\n", 0, 0, "scan.clean_roots[0]"},
 		{"scan: {max_file_size: 1000000000}\n", 0, 0, "scan.max_file_size"},
 	} {
 		c, err := Parse([]byte(base + tc.yaml))

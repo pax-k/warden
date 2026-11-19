@@ -206,6 +206,11 @@ export interface PackInfo {
   declared_mode?: string;
   promoted?: boolean;
   backtest?: BacktestSummary;
+  /**
+   * YaraBacktest is a pack's yara section's backtest (I7b), from the scan
+   * job, apart from the log replay above.
+   */
+  yara_backtest?: BacktestSummary;
   source: string; // file path, or builtin:<name>
   hash?: string; // sha256 of the file
   builtin?: boolean; // shipped inside the binary
@@ -232,6 +237,18 @@ export interface BacktestSummary {
   would_ask: number /* int */;
   would_deny: number /* int */; // refused, e.g. never_touch: a sign the pack is too broad
   error?: string;
+  /**
+   * A YARA pack's backtest (I7b), from the first full scan after this
+   * version loaded: hits on the clean copies (scan.clean_roots) and on
+   * files unchanged since the run before, both likely false positives.
+   */
+  kind?: string; // "yara"; empty for a log replay
+  clean_roots?: string[];
+  clean_files?: number /* int */;
+  clean_hits?: number /* int */;
+  unchanged_hits?: number /* int */;
+  rule_hits?: { [key: string]: number /* int */}; // per rule id, both kinds
+  samples?: string[]; // up to 5 paths that hit
 }
 /**
  * PackDetector is a compiled detector from a rule pack.

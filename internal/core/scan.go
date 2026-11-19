@@ -49,6 +49,9 @@ type scanState struct {
 	last  atomic.Pointer[scanSubmission]
 	since time.Time
 	queue scanQueue
+
+	btMu      sync.Mutex
+	backtests map[string]BacktestSummary // per YARA pack id (I7b)
 }
 
 // scanQueue holds the paths source.fswatch saw written under scan.roots,
@@ -138,6 +141,10 @@ func (e *Engine) setupScan(ctx context.Context) {
 			e.scan.last.Store(&s)
 		}
 	}
+	e.scan.backtests = map[string]BacktestSummary{}
+	if v, ok, err := e.store.GetState(ctx, scanBacktestKey); err == nil && ok {
+		_ = json.Unmarshal([]byte(v), &e.scan.backtests)
+	}
 	e.RegisterHealth("scan", func() HealthItem { return e.scan.health(e.clock.Now()) })
 }
 
@@ -210,8 +217,14 @@ func (e *Engine) SubmitScan(ctx context.Context, rep scan.Report) (ScanResult, e
 		}
 	}
 	e.Metrics.Add("warden_scan_hits_dropped_total", uint64(res.Rejected+max(rep.DroppedHits, 0)))
+	if len(rep.Paths) == 0 {
+		e.backtestYara(ctx, rep, now)
+	}
 	drafts := rep.Drafts
 	rep.Hits, rep.Drafts = nil, nil
+	if rep.Clean != nil {
+		rep.Clean.Hits = nil
+	}
 	s := scanSubmission{Time: now, Report: rep, Findings: fs, Rejected: res.Rejected}
 	if len(rep.Paths) > 0 {
 		// Single paths from the queue: their findings replace those for

@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -322,6 +324,11 @@ type Scan struct {
 	// Cache is the job's mtime + hash cache (default
 	// /var/lib/warden-scan/cache.json, the unit's StateDirectory).
 	Cache string `yaml:"cache"`
+	// CleanRoots are known-clean copies (a pristine CMS release, a
+	// reviewed snapshot of the site) a new YARA pack is backtested on
+	// (I7b): their hits are counted as false positives, never findings.
+	// Empty: the backtest uses only files unchanged since the last run.
+	CleanRoots []string `yaml:"clean_roots"`
 }
 
 // Enabled reports whether any root is configured.
@@ -565,6 +572,14 @@ func (c *Config) Validate() error {
 	for i, r := range c.Scan.Roots {
 		if !filepath.IsAbs(r) || filepath.Clean(r) != r || r == "/" {
 			errs = append(errs, fmt.Errorf("scan.roots[%d]: %q must be an absolute, clean path other than /", i, r))
+		}
+	}
+	for i, r := range c.Scan.CleanRoots {
+		switch {
+		case !filepath.IsAbs(r) || filepath.Clean(r) != r || r == "/":
+			errs = append(errs, fmt.Errorf("scan.clean_roots[%d]: %q must be an absolute, clean path other than /", i, r))
+		case slices.ContainsFunc(c.Scan.Roots, func(s string) bool { return r == s || strings.HasPrefix(r, s+"/") || strings.HasPrefix(s, r+"/") }):
+			errs = append(errs, fmt.Errorf("scan.clean_roots[%d]: %q overlaps scan.roots: a clean copy lives outside what is scanned for findings", i, r))
 		}
 	}
 	switch {
