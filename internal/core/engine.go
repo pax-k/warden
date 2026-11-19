@@ -138,6 +138,9 @@ type Engine struct {
 	alerted     map[string]time.Time
 	healthMu    sync.Mutex
 	healthFns   map[string]func() HealthItem
+	// unrouted holds the tags of records no parser accepts (a source or a
+	// journald containers rule naming a parser that isn't configured).
+	unrouted unroutedTags
 	// shedSeen/shedAt: the shed-key total last seen and when it grew
 	// (detectorsHealth; guarded by healthMu).
 	shedSeen uint64
@@ -267,6 +270,7 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 			e.faults = &faultLog{}
 			e.RegisterHealth("faults", func() HealthItem { return e.faults.health(e.clock.Now()) })
 		}
+		e.RegisterHealth("parsers", e.unrouted.health)
 		if il := pipe.intelLists(); il != nil {
 			e.RegisterHealth("intel", func() HealthItem { return intelHealth(il.ListStatuses(), e.clock.Now()) })
 		}
@@ -577,6 +581,9 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 	}
 	if len(evs) == 0 {
 		e.Metrics.Inc("warden_records_unparsed_total")
+		if r.Tag != "" && !e.pipe.Routed(&r) && e.unrouted.note(r.Tag) {
+			e.log.Warn("records reach no parser", "tag", r.Tag, "source", r.Source)
+		}
 		return
 	}
 	for i := range evs {

@@ -93,6 +93,16 @@ func (p *Pipeline) Parse(r *model.RawRecord) ([]model.Event, string, int) {
 	return nil, "", errs
 }
 
+// Routed reports whether any parser accepts the record.
+func (p *Pipeline) Routed(r *model.RawRecord) bool {
+	for _, np := range p.parsers {
+		if np.p.Accepts(r) {
+			return true
+		}
+	}
+	return false
+}
+
 // Enrich runs every enricher on one event, in config order.
 func (p *Pipeline) Enrich(ev *model.Event) {
 	for _, en := range p.enrichers {

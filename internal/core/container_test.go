@@ -53,3 +53,23 @@ func TestAddContainerCap(t *testing.T) {
 		t.Fatalf("containers %v", inc.Containers)
 	}
 }
+
+// A tag no parser takes (a containers rule naming a missing parser) turns
+// the parsers health item to warn, naming the tag.
+func TestUnroutedTagHealth(t *testing.T) {
+	ctx := context.Background()
+	e, _, _ := newTestEngine(t, cfgYAML)
+	if h := healthOf(e, "parsers"); h.Status != HealthOK {
+		t.Fatalf("health %+v", h)
+	}
+	e.process(ctx, model.RawRecord{Tag: "sshd", Line: "Nov 18 10:00:00 h sshd[1]: nothing to see"}) // routed, just unparsed
+	if h := healthOf(e, "parsers"); h.Status != HealthOK {
+		t.Fatalf("a routed tag warned: %+v", h)
+	}
+	for range 3 {
+		e.process(ctx, model.RawRecord{Tag: "caddy", Source: "containers", Line: `{"msg":"x"}`})
+	}
+	if h := healthOf(e, "parsers"); h.Status != HealthWarn || h.Reason[:19] != "records tagged cadd" {
+		t.Fatalf("health %+v", h)
+	}
+}

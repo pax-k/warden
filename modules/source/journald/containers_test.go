@@ -108,29 +108,31 @@ func TestDaemonNeverReadsDocker(t *testing.T) {
 			t.Errorf("warden.service InaccessiblePaths lacks %s: %q", p, inaccessible)
 		}
 	}
-	root := "../../.."
-	err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() && (d.Name() == "node_modules" || d.Name() == ".git" || d.Name() == ".claude" || d.Name() == "web" || d.Name() == "testdata") {
-			return filepath.SkipDir
-		}
-		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		for _, p := range []string{"docker.sock", "/var/lib/docker", "containerd.sock"} {
-			if strings.Contains(string(b), p) {
-				t.Errorf("%s names %s", path, p)
+	// The daemon's code: cmd, internal, modules and pkg.
+	for _, dir := range []string{"cmd", "internal", "modules", "pkg"} {
+		err = filepath.WalkDir(filepath.Join("../../..", dir), func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
 			}
+			if d.IsDir() && (d.Name() == "testdata" || d.Name() == "dist") {
+				return filepath.SkipDir
+			}
+			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			for _, p := range []string{"docker.sock", "/var/lib/docker", "containerd.sock"} {
+				if strings.Contains(string(b), p) {
+					t.Errorf("%s names %s", path, p)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 }

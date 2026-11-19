@@ -290,6 +290,15 @@ parsers:
   `/v1/events?container=` and `/v1/incidents?container=`.
 - A source with `containers` reads nothing else. Keep `units`,
   `identifiers`, `matches` and `kernel` in other sources.
+- A container writes its own lines, as an app writes its own log file. A
+  compromised container can print made-up addresses, so map only the
+  containers whose logs you would trust as files, rather than `name: "*"`
+  with a parser that leads to bans.
+- journalctl can't filter on globs, so the source reads every container's
+  output and drops what no rule covers. A very chatty container you don't
+  map still costs a JSON decode per line.
+- If a rule's tag reaches no configured parser, `warden ctl health` shows
+  `parsers: warn` with the tag.
 
 ## What leaves the host
 

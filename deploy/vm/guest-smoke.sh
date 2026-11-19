@@ -58,6 +58,7 @@ refuses "daemon: /home is read-only"            ns "$DPID" sh -c 'touch /home/.w
 # Checked as root in the daemon's mount namespace: even root there finds no
 # container logs and no Docker daemon behind the socket (InaccessiblePaths).
 refuses "daemon: no /var/lib/docker/containers" ns "$DPID" ls /var/lib/docker/containers
+check   "curl is there for the socket check"   command -v curl
 refuses "daemon: no Docker API on the socket"    ns "$DPID" curl -sf --max-time 3 --unix-socket /run/docker.sock http://docker/_ping
 check   "enforcer: /home is empty (ProtectHome)" ns "$EPID" sh -c '[ -z "$(ls -A /home)" ]'
 rm -f "$probe" /usr/local/.warden-lab-probe /etc/.warden-lab-probe /home/.warden-lab-probe
