@@ -402,6 +402,16 @@ least folder and name), or it is the name of a file directly in a webroot.
 A looser match would propose bans for anyone loading `/index.php`. The
 upload rule dates the file by its mtime, because the scan runs hours later.
 
+How I8b landed: `source.fswatch` (inotify through golang.org/x/sys) emits
+names only, and `parser.fswatch` makes `file.created`. The daemon queues
+paths under `scan.roots` (1,000 at most, deduplicated). The "queue on the
+ctl socket" option was chosen over socket activation:
+`warden-scan-queue.timer` runs `warden scan --submit --queue` each minute,
+which takes up to 100 paths (`POST /v1/scan/queue`, allowed to the scan
+user). An empty queue exits before any pack is built. Single-path reports
+carry `paths`, and the daemon merges their findings into the last full
+run's. The nightly scan and the queue runs share the cache under a `flock`.
+
 - This is something warden can do that standalone scanners cannot. `file.yara`
   events land in the same store as nginx events, so a threshold rule can say:
   - Requests to a path that a YARA rule flagged → `critical`, keyed by the

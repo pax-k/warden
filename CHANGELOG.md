@@ -3,6 +3,13 @@
 ## Unreleased
 
 ### Added
+- `source.fswatch` and `parser.fswatch` (I8b): inotify on upload and tmp
+  dirs gives `file.created` events (names only). The daemon queues those
+  under `scan.roots`, and `warden-scan-queue.timer` scans just those files
+  every minute (`warden scan --submit --queue`, the same user and limits
+  as the nightly scan), merging their findings into the last full run's.
+  The daemon never opens the files. The two runs share the cache under a
+  lock. Off unless the source is configured.
 - **`sudo warden harden apply`, `confirm`, `rollback`, `status`.** apply
   backs up warden's two files and the live sysctl values, checks sshd with
   `sshd -t` before reloading, reads the result back with `sshd -T`, and puts

@@ -1048,6 +1048,32 @@ sent. `warden rules check FILE` refuses a rule yargo can't run.
 The `scan` health item warns when no results arrived for two days, when a
 run ran out of budget, and when hits were dropped or refused.
 
+To scan files as they are written, not only at night, watch the upload and
+tmp dirs with `source.fswatch` (inotify; Linux). The daemon only sees the
+names; it never opens the files. It queues each path under `scan.roots`, and
+`warden-scan-queue.service` takes up to 100 of them each minute and scans
+just those, as the same `warden-scan` user with the same limits. Their
+findings replace those for the same files in the last nightly run. A queue
+run never waits for the nightly scan: while that holds the cache, the paths
+stay queued.
+
+```yaml
+sources:
+  - name: uploads
+    module: source.fswatch
+    config: { paths: [/var/www/html/wp-content/uploads, /tmp, /dev/shm] }   # recursive by default; max_watches: 4096
+parsers:
+  - module: parser.fswatch
+```
+
+```bash
+sudo systemctl enable --now warden-scan-queue.timer
+```
+
+The `scan` health item warns when written files wait more than 10 minutes,
+which means the timer isn't running. The daemon's user must be able to list
+the watched dirs.
+
 To act on what a scan finds, add `detector.filetraffic`. A request for a
 flagged file, and a POST to an upload endpoint followed by a flagged file
 in an upload dir, become critical incidents keyed on the requester, with a
