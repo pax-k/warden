@@ -19,6 +19,15 @@ any address banned without compromising anything.
   once the scorer is wired. The Investigate job uses the first three. A test
   checks that no tool can unban, allowlist, edit config, load rules, run
   commands or fetch URLs.
+- **`warden eval` (P2a).** Replays a labelled corpus
+  (`testdata/eval/corpus.yaml`, 15 incidents) and reports accuracy, the
+  false-positive rate, recall, calibration (Brier, ECE), latency and cost
+  for Jev (`--jev`) and the analyst (`--analyst`), both opt-in, and whether
+  the Go forecaster catches a distributed spray without paging on a busy
+  hour. `--from` measures a host's own decision log and operator labels.
+  Writes the thresholds file the cascade will read.
+- Analyst decision-log rows record tokens and latency; a scorer cache hit
+  is logged as the incident's judgement with no tokens.
 - **The agent's inbox and briefing.** While the agent runs, the dashboard
   opens on the Inbox: pending approvals with the agent's case summary,
   investigations and briefings, with a one-tap dismiss whose reason labels

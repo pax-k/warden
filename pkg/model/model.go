@@ -283,6 +283,8 @@ type Assessment struct {
 	// model call it took. They are charged to the daily token ledger.
 	TokensIn  int `json:"tokens_in,omitempty"`
 	TokensOut int `json:"tokens_out,omitempty"`
+	// LatencyMS is how long the assessment took, model calls and tools.
+	LatencyMS int64 `json:"latency_ms,omitempty"`
 }
 
 // Answer is a model's answer to one typed question about an incident.
