@@ -10,6 +10,7 @@ import (
 	"github.com/pax-k/warden/internal/evidence"
 	"github.com/pax-k/warden/internal/ledger"
 	"github.com/pax-k/warden/internal/store"
+	"github.com/pax-k/warden/internal/thresholds"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
 )
@@ -39,10 +40,39 @@ type scorerRunner struct {
 	// cache holds answers by state hash. The questions and the model are
 	// fixed for a running config, so equal states get equal answers.
 	cache map[string]model.Scores
+	// inflight serializes the work on one incident, so the queue and a
+	// caller of ScoreNow (the cascade) never score it twice at once.
+	inflight map[string]*incidentLock
+}
+
+type incidentLock struct {
+	sync.Mutex
+	users int
+}
+
+// lockIncident holds the incident's lock until the returned func runs.
+func (r *scorerRunner) lockIncident(id string) func() {
+	r.mu.Lock()
+	l := r.inflight[id]
+	if l == nil {
+		l = &incidentLock{}
+		r.inflight[id] = l
+	}
+	l.users++
+	r.mu.Unlock()
+	l.Lock()
+	return func() {
+		l.Unlock()
+		r.mu.Lock()
+		if l.users--; l.users == 0 {
+			delete(r.inflight, id)
+		}
+		r.mu.Unlock()
+	}
 }
 
 func newScorerRunner(e *Engine, name string, s module.Scorer) *scorerRunner {
-	return &scorerRunner{e: e, name: name, s: s, ch: make(chan string, 256), queued: map[string]bool{}, cache: map[string]model.Scores{}}
+	return &scorerRunner{e: e, name: name, s: s, ch: make(chan string, 256), queued: map[string]bool{}, cache: map[string]model.Scores{}, inflight: map[string]*incidentLock{}}
 }
 
 func (r *scorerRunner) start(ctx context.Context) {
@@ -108,6 +138,7 @@ func (r *scorerRunner) spend() bool {
 }
 
 func (r *scorerRunner) handle(ctx context.Context, id string) {
+	defer r.lockIncident(id)()
 	e := r.e
 	inc, err := e.store.GetIncident(ctx, id)
 	if err != nil {
@@ -203,6 +234,7 @@ func (r *scorerRunner) attach(ctx context.Context, inc *model.Incident, sc *mode
 	snap := cloneIncident(inc)
 	e.mu.Unlock()
 	e.publish(UpdateIncident, snap)
+	e.cascadeUrgency(snap)
 }
 
 func (r *scorerRunner) logDecision(ctx context.Context, d store.DecisionRecord) {
@@ -222,6 +254,17 @@ func (r *scorerRunner) health() HealthItem {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	it := HealthItem{Component: "scorer", Status: HealthOK, Reason: "shadow mode: answers are recorded, nothing acts on them"}
+	if c := r.e.casc; c != nil {
+		if c.loadErr != "" {
+			it.Status, it.Reason = HealthWarn, "cascade: thresholds file not loaded, the LLM decides every incident: "+c.loadErr
+			return it
+		}
+		cut := c.th.Intent()
+		it.Reason = fmt.Sprintf("cascade on: the LLM is skipped at or above %.2f (%s, %d labels)", cut.Act, c.th.ModelVersion(), c.th.Labels)
+		if cut.Act >= thresholds.Never {
+			it.Reason = fmt.Sprintf("cascade on, act never (%s): the LLM decides every incident", c.th.ModelVersion())
+		}
+	}
 	switch {
 	case r.lastErr != "":
 		since := r.errSince

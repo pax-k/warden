@@ -133,6 +133,9 @@ func (r *analystRunner) handle(ctx context.Context, id string) {
 		e.log.Info("analyst skipped: evidence unchanged since the last assessment", "incident", id)
 		return
 	}
+	if e.Cascade(ctx, inc, ev) {
+		return // the scores were confident and agreed with the rules
+	}
 	actx, cancel := context.WithTimeout(ctx, e.cfg.Analyst.Timeout)
 	defer cancel()
 	start := time.Now()

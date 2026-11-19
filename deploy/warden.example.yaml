@@ -245,7 +245,9 @@ scorer:
   min_severity: low            # cheaper than the analyst, so it sees more
   daily_budget: 5000           # calls per UTC day
   timeout: 5s                  # per call, waiting out a 429 included
-  shadow: true                 # the only mode until the cascade (J3)
+  shadow: true                 # record only. false: the cascade (J3), which skips the
+                               # analyst when the scores are confident and agree with the rules
+  # thresholds: /var/lib/warden/eval-thresholds.yaml   # from `warden eval`; required with shadow: false
   config:
     model: jev-1.13.0          # pinned; aliases (jev-latest) are refused
     api_key_env: TYPESAFE_API_KEY   # in /etc/warden/warden.env

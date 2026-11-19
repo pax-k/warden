@@ -311,6 +311,7 @@ func (a *Agent) execute(ctx context.Context, t task) (store.AgentRun, error) {
 	if errors.Is(err, errUnchanged) {
 		return skip(err, "unchanged")
 	}
+
 	fin := a.e.Now()
 	r.Finished = &fin
 	status := store.RunDone

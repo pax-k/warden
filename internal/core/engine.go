@@ -99,6 +99,7 @@ type Engine struct {
 	feedbackHook func(kind model.ReportKind, acts []model.Action)
 	scorer       *scorerRunner
 	scorerIdle   string
+	casc         *cascade // scorer.shadow: false
 	// briefer, when set, turns each digest period into a briefing report
 	// (the agent's Briefing job). digest is nil when nothing happened.
 	briefer func(ctx context.Context, digest *model.Report, since, now time.Time) (*model.Report, error)
@@ -324,6 +325,7 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 			e.log.Info("scorer idle", "module", cfg.Scorer.Module, "reason", e.scorerIdle)
 		} else {
 			e.scorer = newScorerRunner(e, cfg.Scorer.DisplayName(), s)
+			e.loadCascade()
 		}
 	}
 	if err := errors.Join(errs...); err != nil {

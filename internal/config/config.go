@@ -132,8 +132,14 @@ type Scorer struct {
 	MinSeverity model.Severity `yaml:"min_severity"` // default low: cheaper than the analyst
 	DailyBudget int            `yaml:"daily_budget"` // max calls per UTC day (default 5000)
 	Timeout     time.Duration  `yaml:"timeout"`      // per call, retries included (default 5s)
-	// Shadow is the only mode until J3: false is refused.
+	// Shadow (the default) records the answers and changes nothing. false
+	// turns on the cascade (J3): the analyst is skipped when the scores are
+	// confident above the thresholds file's act cutoff and agree with the
+	// rules, and urgency may bring a notification forward.
 	Shadow *bool `yaml:"shadow"`
+	// Thresholds is the file `warden eval` wrote; required when shadow is
+	// false.
+	Thresholds string `yaml:"thresholds"`
 }
 
 type Audit struct {
@@ -525,8 +531,8 @@ func (c *Config) Validate() error {
 	if c.Scorer.Enabled {
 		check("scorer", []ModuleSpec{c.Scorer.ModuleSpec})
 	}
-	if c.Scorer.Shadow != nil && !*c.Scorer.Shadow {
-		errs = append(errs, errors.New("scorer.shadow: only shadow mode exists yet (the scorer records and shows its answers and changes nothing); remove the key or set it to true"))
+	if c.Scorer.Shadow != nil && !*c.Scorer.Shadow && c.Scorer.Thresholds == "" {
+		errs = append(errs, errors.New("scorer.shadow: false needs scorer.thresholds, the file warden eval writes"))
 	}
 	if c.Scorer.DailyBudget < 0 || c.Scorer.Timeout < 0 {
 		errs = append(errs, errors.New("scorer.daily_budget and scorer.timeout must not be negative"))

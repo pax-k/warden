@@ -309,6 +309,24 @@ LLM sees fewer, harder ones.
 sent now instead of waiting for the digest. Urgency can only bring a report
 forward, never hold one back.
 
+### As built (J3, 2026-11-19)
+
+`scorer.shadow: false` with `scorer.thresholds` (the file `warden eval`
+writes) turns the cascade on, in `analystRunner.handle` and the agent's
+Investigate job (triggered runs; a manual run always investigates). The
+table uses the malicious probability `warden eval` measures
+(`thresholds.MaliciousP`) against the file's `intent` cutoffs: skip at or
+above `act` when a rule of label confidence 2+ fired and the intent is not
+`not_enough_evidence`; run on `review` or below (the scores disagree),
+between the two, without such a rule, on a scorer error, an exhausted
+budget, scores for an older state, or scores from a model version other
+than the file's. `warden_cascade_total{result}` counts
+each outcome. A skipped incident is assessed by `cascade:<scorer>` from the
+scores (verdict, confidence, the templated summary), through the same
+decision log and report path as the analyst. Urgency level 3 at `act`
+confidence reports an incident below the alert threshold once, at once. A
+missing thresholds file skips nothing and warns in health.
+
 ## J4: disagreement as review items
 
 Rules cannot tell when they are wrong; a second, independent judgement can
