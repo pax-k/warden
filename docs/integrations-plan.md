@@ -35,6 +35,7 @@ starts in monitor mode (rule packs plan).
 | Falco / Tetragon / Tracee | Design reference for v0.9 Kernel and prevention ([prevention plan](prevention-plan.md)) | lists, macros, exceptions, maturity tags, monitor/enforce modes |
 | OCSF / ECS | Field names on export only | sightings, webhooks |
 | YARA C / go-yara / YARA-X Go bindings | **No** | all need cgo |
+| **Suricata EVE / Zeek JSON** | **Integrate as a source** | the operator's passive IDS is warden's network sensor; virtual patches exported for Coraza ([network plan](network-plan.md)) |
 | Coraza / CRS inline WAF | **No** | puts warden in the request path (rule packs plan, out of scope) |
 | XCCDF/OVAL, Wazuh 4.x XML | **No** | heavy; keep CIS IDs as metadata only |
 
