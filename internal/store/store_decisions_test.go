@@ -65,6 +65,7 @@ func TestDecisionLog(t *testing.T) {
 		{"by analyst", DecisionFilter{By: "analyst:local"}, []string{"d3"}, nil},
 		{"since", DecisionFilter{Since: t0.Add(time.Minute)}, []string{"d3", "d2"}, nil},
 		{"limit", DecisionFilter{Limit: 1}, []string{"d3"}, nil},
+		{"by id", DecisionFilter{ID: "d1"}, []string{"d1"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -99,5 +100,36 @@ func TestDecisionLog(t *testing.T) {
 	}
 	if got[0].Answers == nil || got[0].ActionIDs == nil {
 		t.Fatal("empty lists should be [] not null")
+	}
+
+	lt := []struct {
+		name string
+		f    LabelFilter
+		want []string // label values, newest first
+	}{
+		{"all", LabelFilter{}, []string{"confirm", "malicious", "reject", "benign"}},
+		{"incident", LabelFilter{IncidentID: "inc1"}, []string{"malicious"}},
+		{"decision", LabelFilter{DecisionID: "d2"}, []string{"reject"}},
+		{"action", LabelFilter{ActionID: "a1"}, []string{"confirm"}},
+		{"limit", LabelFilter{Limit: 2}, []string{"confirm", "malicious"}},
+		{"none", LabelFilter{IncidentID: "nope"}, []string{}},
+	}
+	for _, tt := range lt {
+		t.Run("labels "+tt.name, func(t *testing.T) {
+			got, err := s.FindLabels(ctx, tt.f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ls := []string{}
+			for _, l := range got {
+				ls = append(ls, l.Label)
+				if l.Actor == "" || l.Time.IsZero() {
+					t.Errorf("label lost fields: %+v", l)
+				}
+			}
+			if !slices.Equal(ls, tt.want) {
+				t.Fatalf("labels = %v, want %v", ls, tt.want)
+			}
+		})
 	}
 }

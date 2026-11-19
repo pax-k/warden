@@ -139,6 +139,7 @@ type DecisionLog interface {
 	SaveDecision(ctx context.Context, d DecisionRecord) error
 	FindDecisions(ctx context.Context, f DecisionFilter) ([]DecisionRecord, error)
 	SaveLabel(ctx context.Context, l DecisionLabel) (int64, error)
+	FindLabels(ctx context.Context, f LabelFilter) ([]DecisionLabel, error)
 }
 
 // Maintenance is retention, row counts, health and shutdown.

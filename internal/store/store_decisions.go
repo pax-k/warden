@@ -38,7 +38,7 @@ type DecisionLabel struct {
 	DecisionID string    `json:"decision_id,omitempty"`
 	IncidentID string    `json:"incident_id,omitempty"`
 	ActionID   string    `json:"action_id,omitempty"`
-	Label      string    `json:"label"` // confirm, reject, benign, malicious (P0d)
+	Label      string    `json:"label"` // benign, malicious (incidents); confirm, reject (assessments, actions)
 	Actor      string    `json:"actor"`
 	Note       string    `json:"note,omitempty"`
 	Time       time.Time `json:"time"`
@@ -46,6 +46,7 @@ type DecisionLabel struct {
 
 // DecisionFilter selects decision-log rows; empty fields match all.
 type DecisionFilter struct {
+	ID         string
 	IncidentID string
 	By         string
 	Since      time.Time
@@ -82,8 +83,8 @@ func (s *Store) FindDecisions(ctx context.Context, f DecisionFilter) ([]Decision
 		since = f.Since.UnixNano()
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id,incident_id,time,by,model,model_version,evidence_hash,verdict,confidence,answers,action_ids
-		FROM decision_log WHERE (?='' OR incident_id=?) AND (?='' OR by=?) AND time>=? ORDER BY time DESC, id DESC LIMIT ?`,
-		f.IncidentID, f.IncidentID, f.By, f.By, since, f.Limit)
+		FROM decision_log WHERE (?='' OR id=?) AND (?='' OR incident_id=?) AND (?='' OR by=?) AND time>=? ORDER BY time DESC, id DESC LIMIT ?`,
+		f.ID, f.ID, f.IncidentID, f.IncidentID, f.By, f.By, since, f.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -182,6 +183,40 @@ func (s *Store) SaveLabel(ctx context.Context, l DecisionLabel) (int64, error) {
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+// LabelFilter selects labels; empty fields match all. Labels are returned
+// newest first.
+type LabelFilter struct {
+	IncidentID string // labels on this incident (not on its assessments)
+	DecisionID string
+	ActionID   string
+	Limit      int // default 100, max 1000
+}
+
+// FindLabels returns operator labels, newest first.
+func (s *Store) FindLabels(ctx context.Context, f LabelFilter) ([]DecisionLabel, error) {
+	if f.Limit <= 0 || f.Limit > 1000 {
+		f.Limit = 100
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id,decision_id,incident_id,action_id,label,actor,note,time FROM decision_labels
+		WHERE (?='' OR incident_id=?) AND (?='' OR decision_id=?) AND (?='' OR action_id=?) ORDER BY time DESC, id DESC LIMIT ?`,
+		f.IncidentID, f.IncidentID, f.DecisionID, f.DecisionID, f.ActionID, f.ActionID, f.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []DecisionLabel{}
+	for rows.Next() {
+		var l DecisionLabel
+		var ts int64
+		if err := rows.Scan(&l.ID, &l.DecisionID, &l.IncidentID, &l.ActionID, &l.Label, &l.Actor, &l.Note, &ts); err != nil {
+			return nil, err
+		}
+		l.Time = time.Unix(0, ts).UTC()
+		out = append(out, l)
+	}
+	return out, rows.Err()
 }
 
 func emptyIfNilSlice[T any](s []T) []T {
