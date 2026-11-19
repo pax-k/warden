@@ -29,6 +29,7 @@ export interface EventSearch {
   src_ip?: string;
   user?: string;
   kind?: string;
+  container?: string;
   since?: string;
 }
 
@@ -71,6 +72,14 @@ const eventColumns: Column<Event>[] = [
     cell: (c) =>
       c.getValue() ? <span className="mono">{c.getValue()}</span> : <span className="text-faint">—</span>,
   }),
+  // Container names come from the Docker daemon's journal fields (R7).
+  col.accessor((e) => e.fields?.container ?? "", {
+    id: "container",
+    header: "Container",
+    enableSorting: false,
+    cell: (c) =>
+      c.getValue() ? <span className="mono">{c.getValue()}</span> : <span className="text-faint">—</span>,
+  }),
   // Attacker-controlled text: rendered as plain text only.
   col.accessor("raw", {
     header: "Raw line",
@@ -84,7 +93,14 @@ export function Events({ search }: { search: EventSearch }) {
   const [draft, setDraft] = useState(search);
   useEffect(() => setDraft(search), [search]);
   const since = search.since ?? "24h";
-  const filter = { q: search.q, src_ip: search.src_ip, user: search.user, kind: search.kind, since };
+  const filter = {
+    q: search.q,
+    src_ip: search.src_ip,
+    user: search.user,
+    kind: search.kind,
+    container: search.container,
+    since,
+  };
 
   const apply = (next: EventSearch) => {
     const clean = Object.fromEntries(Object.entries(next).filter(([, v]) => v)) as EventSearch;
@@ -150,6 +166,13 @@ export function Events({ search }: { search: EventSearch }) {
           className={`${inputClass} w-28`}
           value={draft.user ?? ""}
           onChange={(e) => setDraft({ ...draft, user: e.target.value.trim() })}
+        />
+        <Input
+          aria-label="Container"
+          placeholder="Container"
+          className={`${inputClass} mono w-32`}
+          value={draft.container ?? ""}
+          onChange={(e) => setDraft({ ...draft, container: e.target.value.trim() })}
         />
         <Choice
           label="Kind"

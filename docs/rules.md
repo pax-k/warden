@@ -52,7 +52,8 @@ and whatever the parser sets (`service`, `status`, `path`, `method`,
 (`waf`, `cdn`, `cloud`) and `cdn.provider`). Findings sent by EDR or SIEM
 integrations are events of kind `integration.finding` with `title`,
 `severity`, `integration` (the key name) and, when given, `host`, `ref`,
-`src_ip` and `user`; see [install.md](install.md#integrations-soar-edr-and-siem-with-scoped-keys). In `when`, a field with a dot or dash in its name is read as
+`src_ip` and `user`; see [install.md](install.md#integrations-soar-edr-and-siem-with-scoped-keys). Lines from a container (`source.journald` with `containers`) also carry
+`container` (its name) and `image`. In `when`, a field with a dot or dash in its name is read as
 `fields["geo.country"]`; the others are also available by name (`status`).
 
 ### Event kinds

@@ -162,6 +162,16 @@ Built in v0.4 (#19). What shipped, where it differs from the first sketch:
 - Do not read `/var/lib/docker/containers/*` (root-only) or the Docker socket
   (root-equivalent) from the daemon.
 
+As built (2026-11-19): a `source.journald` with `containers:` (rules of
+`name` and/or `image` globs and a `tag`) reads `_COMM=dockerd` entries and
+keeps only those journald marks `_UID=0`. A container no rule covers, or a
+line another process forged with `CONTAINER_NAME`, is skipped and counted.
+The core copies `container` and `image` onto events, and incidents list up
+to 8 containers. `warden.service` adds `InaccessiblePaths` for
+`/var/lib/docker`, `/run/docker.sock`, `/run/containerd` and
+`/var/lib/containerd`; a test checks the unit and that no daemon code names
+those paths, and the lab smoke checks it on a host with Docker.
+
 ## R8: container posture audit
 
 - Findings: privileged containers, added capabilities, running as root,

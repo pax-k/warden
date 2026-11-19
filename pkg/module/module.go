@@ -142,6 +142,8 @@ type EventQuery struct {
 	Source string
 	// Text is a case-insensitive substring match on the raw line.
 	Text string
+	// Container filters by the container field (R7).
+	Container string
 	// Cursor continues a previous query: pass the Cursor of its last row to
 	// get the next (older) page.
 	Cursor string

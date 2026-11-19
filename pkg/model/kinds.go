@@ -75,6 +75,10 @@ const (
 	// host.harden (F2)
 	FieldResult = "result" // applied, failed, rolled_back
 	FieldBackup = "backup" // the backup's name under /var/lib/warden/harden
+
+	// Any event from a container's log (R7, the Docker journald driver).
+	FieldContainer = "container" // the container's name
+	FieldImage     = "image"     // its image
 )
 
 // KindInfo describes one event kind.

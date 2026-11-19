@@ -391,6 +391,7 @@ export interface RuleHit {
  */
 export interface IncidentFilter {
   Key: string;
+  Container: string; // one of the incident's containers (R7)
   State: any /* model.IncidentState */;
   MinSeverity: Severity;
   Since: string /* RFC3339 */;
