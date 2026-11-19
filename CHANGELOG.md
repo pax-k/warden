@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+## v0.4.0 — 2026-11-19
+
+"Production on RareCloud": warden is ready to protect Debian 12 and Ubuntu
+22.04 / 24.04 Cloud VMs and VPSes (amd64 and arm64). The RareCloud first-boot
+script or `cloud-init.yaml` takes a fresh VM to `warden doctor` green in under
+2 minutes with no manual edits, and a snapshot made with
+`warden reset --for-image` gives each clone a new host id. `warden init`
+recognises the host's services and proposes a layered config in dry-run;
+`warden doctor` names the platform and says whether bans work there. Open
+incidents survive a restart, an upgrade from v0.3.0 keeps config, store and
+bans, every table can have a retention window and the store gives disk back,
+and every dropped record is counted in a metric. `auditor.updates` names
+exploited CVEs fixed by pending updates on Ubuntu as on Debian, `parser.json`
+and `parser.regex` read other log formats from config, and a decision log
+records each assessment with the operator's labels. Tested on the local VM lab
+(Debian 12, Ubuntu 22.04 and 24.04, with a 2-hour soak), not yet on RareCloud
+hosts; a 12-hour lab soak runs after the tag.
+
+This release is tagged on `main`, so it also carries early v0.5 work: the
+proactive agent and its inbox, warden-hub and shared bans, `warden harden
+plan`, the Jev scorer and the cascade, `detector.baseline`, service faults,
+`auditor.runtime` and YARA file scanning (`warden scan`). Each is off, idle
+without an API key, in monitor or in shadow by default, and changes nothing
+on its own: `warden init` writes the agent proactive, and it sends nothing
+until `ANTHROPIC_API_KEY` is set; the scorer, the hub, `auditor.runtime` and
+`scan.roots` are off; the cascade stays in shadow; `harden plan` only prints.
+They are verified in full with v0.5.
+
 Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
@@ -248,7 +276,7 @@ any address banned without compromising anything.
   starts anyway, counts `warden_incident_restore_errors_total` and shows
   `incidents: warn`.
 
-### Upgrading
+### Upgrading from v0.3.0
 - `warden init` no longer writes without `--write` (or the old `--force`).
   Scripts that ran plain `warden init` now get the proposal on stdout.
 - `warden init` writes the Anthropic analyst **on** (ADR 0011). It sends
@@ -259,9 +287,10 @@ any address banned without compromising anything.
 - A new config from `warden init` names profiles from
   `/usr/share/warden/catalogue/profiles/`, so a manual install must copy
   that directory too (docs/install.md).
-- The store migrates itself on first start (migrations 0007 to 0011: draft
-  modes, outbox refs, the decision log, indexes). Drafts approved before the
-  upgrade keep enforcing.
+- The store migrates itself on first start, once (migrations 0007 to 0015:
+  draft modes, outbox refs, the decision log, indexes, retention, the agent's
+  runs and inbox, scorer rows in the decision log, the runtime inventory, the
+  agent's follow-ups). Drafts approved before the upgrade keep enforcing.
 - Stores created before v0.4 don't shrink after a prune. Run
   `warden store vacuum` once, with the daemon stopped, to switch them to
   incremental auto-vacuum.

@@ -230,7 +230,7 @@ v0.4: I13c (#78), X2b (#86) and I6b (#98).
   above 1024 events, capped temporal state, `max_ttl` and escalation
   defaults, safer `warden init` defaults.
 
-### v0.4 Production on RareCloud
+### v0.4 Production on RareCloud — released as v0.4.0
 
 Goal: what already ships (SSH and web bans, intel, the nightly audit, alerts,
 the dashboard) runs in production on RareCloud's Debian 12 and Ubuntu 22.04 /
@@ -238,37 +238,45 @@ the dashboard) runs in production on RareCloud's Debian 12 and Ubuntu 22.04 /
 real RareCloud hosts is the exit gate. Scope and acceptance: [MVP plan](mvp-plan.md).
 Milestone brief: [v0.4-production.md](milestones/v0.4-production.md).
 
+Shipped in v0.4.0 (2026-11-19, see [CHANGELOG](../CHANGELOG.md) and the
+[milestone brief](milestones/v0.4-production.md)): every phase below except
+D11, verified on the local VM lab (Step 4, PR #231) with a 2-hour soak; the
+12-hour lab soak runs after the tag. The tag is on `main`, so v0.4.0 also
+carries early v0.5 work, off, idle or in shadow by default. Left over: D11
+(#173), deferred until there is RareCloud access, and #168 (CI), which stays
+open while `/pr-review` is the gate.
+
 - ✅ **G5** (#132, PR #143) Store role interfaces; P0c, J1 and A1 add their tables behind
   them rather than on `*store.Store`. (Done under the old v0.4 Adaptive.)
-- **CI** (#168): GitHub Actions running again, or `/pr-review` made the
-  documented release gate.
-- **G10** (#133) One source for release facts: arch list, `WARDEN_REPO`, actions
+- ✅ **CI** (#168, PR #181): `/pr-review` plus the local matrix is the
+  documented release gate. Fixing GitHub Actions is deferred; #168 stays open.
+- ✅ **G10** (#133, PR #188) One source for release facts: arch list, `WARDEN_REPO`, actions
   pinned by SHA, a Debian 12, Ubuntu 22.04 and 24.04 test matrix and a package
   upgrade test from v0.3.0. The RHEL family is G10b (#175, v0.6).
-- Platforms, proposed ([plan](distribution-plan.md#d6-platform-facts-probes-and-the-doctor-verdict)):
-  **D6** (#157) warden detects where it runs (metal, VM, LXC, OpenVZ,
+- Platforms ([plan](distribution-plan.md#d6-platform-facts-probes-and-the-doctor-verdict)):
+  ✅ **D6** (#157, PR #187) warden detects where it runs (metal, VM, LXC, OpenVZ,
   container, Kubernetes pod, gVisor, WSL) and probes what works there.
   `warden doctor` says whether bans work, fails when they would land in the
   wrong network namespace, and `warden init --target auto` picks a target
   profile kept as data.
-- **T1** (#144) Store fast paths and counted drops: event queries that use
+- ✅ **T1** (#144, PR #189) Store fast paths and counted drops: event queries that use
   their indexes, bounded `SourceCounts`, cached status counts, one GeoIP set,
   cached feed parses, metrics for every drop nothing counts today, store
   size and free-space health.
-- **T3** (#146) Retention for the tables that are never pruned (off by
+- ✅ **T3** (#146, PR #192) Retention for the tables that are never pruned (off by
   default), batched prunes, incremental vacuum, sightings file rotation,
   orphaned-file checks in `warden doctor`.
-- **G1** (#128) Generic parsers: `parser.regex` and `parser.json` mapped onto
+- ✅ **G1** (#128, PR #186) Generic parsers: `parser.regex` and `parser.json` mapped onto
   events by config, kinds and fields declared once in `pkg/model` (and
   exported to the dashboard), fixtures with parser config, `detector.pathprobe`
   not tied to `http.req`, a journald `fields:` list. Before E2 (#117), which
   adds `service.fault` and needs `UNIT=` / `COREDUMP_*`.
   [Extensibility map](extensibility-map.md#g1-generic-parsers-and-an-event-schema).
-- **G7a** (#135) A `CVESource` interface and Ubuntu CVE data, so
+- ✅ **G7a** (#135, PR #194) A `CVESource` interface and Ubuntu CVE data, so
   `auditor.updates` flags exploited CVEs fixed by pending updates on Ubuntu as
   it does on Debian (I13's leftover). The `pkgmgr` interface for dnf, zypper
   and apk is G7b (#174, v0.6).
-- **R6** (#19) `warden init`: fingerprint the host, pick profiles (ssh, nginx,
+- ✅ **R6** (#19, PR #191) `warden init`: fingerprint the host, pick profiles (ssh, nginx,
   wordpress, docker…), merge them (maps deep, scalars override, lists
   append), propose a config in dry-run; `warden config explain`.
   `--analyst=` replaces the hardcoded default model. Profiles use the
@@ -276,17 +284,17 @@ Milestone brief: [v0.4-production.md](milestones/v0.4-production.md).
   waits for #51 (v0.6). H1's service catalogue is v0.6 and the agent-provider
   prompt comes with A1 (v0.5); how R6 makes log discovery data before H1 is
   an open question in the [brief](milestones/v0.4-production.md#gates).
-- **P0c** (#3) Decision log: model id/version, evidence hash, per-question
+- ✅ **P0c** (#3, PR #185) Decision log: model id/version, evidence hash, per-question
   probabilities, operator feedback.
-- **P0d** (#4) Feedback loop: confirm/reject in the web UI and
+- ✅ **P0d** (#4, PR #190) Feedback loop: confirm/reject in the web UI and
   `warden ctl mark benign|malicious`. P0c and P0d are in v0.4 so incidents
   (the lab's now, the pilot's later) get labels for J2.
-- **T4** (#171) Open incidents survive a daemon restart (check first that the
+- ✅ **T4** (#171, PR #193) Open incidents survive a daemon restart (check first that the
   v0.1.0 limitation still holds).
-- **D5** (#172) RareCloud kit: snapshot recipe and `warden reset --for-image`,
+- ✅ **D5** (#172, PR #197) RareCloud kit: snapshot recipe and `warden reset --for-image`,
   a Terraform example, RareCloud management ranges for never-touch,
   `docs/rarecloud-pilot.md`. The first-boot scripts shipped in v0.3.0.
-- ~~**D11** (#173) Pilot soak~~: deferred on 2026-11-19 until there is
+- ~~**D11** (#173) Pilot soak~~: **deferred** on 2026-11-19, not in v0.4.0, until there is
   RareCloud access (see [Later](#later)). v0.4 is verified on the local VM
   lab instead, with a 12-hour lab soak
   ([brief](milestones/v0.4-production.md)).
@@ -445,7 +453,7 @@ Goal: see every service and the host state, and fix what the audit finds.
   and skipped by detectors. The host's own addresses join loopback as
   always protected. Needs an amendment to ADR 0006 point 2 (reach the host's
   own addresses only).
-- Platforms, proposed ([plan](distribution-plan.md#platforms-detect-then-configure)):
+- Platforms ([plan](distribution-plan.md#platforms-detect-then-configure)):
   **D7** (#158) `host_root:` for every auditor, and globs,
   `format: docker-json|cri` and fields from the path in `source.file`;
   **D8** (#159) `source.syslog`, `actuator.edge` and a Kubernetes ingress

@@ -9,11 +9,12 @@ The rule that shapes everything: **detectors and models propose, a
 deterministic policy decides, and a tiny root process executes.** The LLM is
 optional, read-only and never bans anyone on its own.
 
-> **Status:** v0.3.0 is the latest release (threat intel, integrations and
-> one-command install). Tested end to end in containers and on the local VM
-> lab under systemd (Debian 12, Ubuntu 22.04 and 24.04 on arm64; install and
-> smoke tests on emulated amd64), not yet on RareCloud hosts or busy
-> internet-facing servers.
+> **Status:** v0.4.0 is the latest release (production readiness for
+> RareCloud customer VMs: first-boot kit, platform verdict, upgrades that keep
+> bans, retention, Ubuntu CVE data). Tested end to end in containers and on
+> the local VM lab under systemd (Debian 12, Ubuntu 22.04 and 24.04 on arm64;
+> install, smoke and upgrade tests on emulated amd64; a 2-hour soak), not yet
+> on RareCloud hosts or busy internet-facing servers.
 > warden always starts in **dry-run**: it records
 > what it would do until you switch it to enforce. See the
 > [CHANGELOG](CHANGELOG.md).
