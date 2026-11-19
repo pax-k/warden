@@ -121,6 +121,30 @@ recreated on every run), [guest-upgrade.sh](../deploy/vm/guest-upgrade.sh):
 
 `WARDEN_UPGRADE_FROM=0.3.0` sets the release it starts from.
 
+## MVP demo
+
+```bash
+make demo-mvp FAKE=1      # chat.offline and a recorded Jev answer, no keys
+make demo-mvp             # live: ANTHROPIC_API_KEY and TYPESAFE_API_KEY set
+```
+
+[deploy/demo/mvp/run.sh](../deploy/demo/mvp/run.sh) runs the 14 steps of the
+v0.5 brief's milestone demo on two Debian 12 VMs, `warden-mvp1` and
+`warden-mvp2` (`WARDEN_DEMO_VM1`, `WARDEN_DEMO_VM2`). Host 1 gets nginx,
+php-fpm, auditd and Docker, a PHP site with an upload form that keeps any
+file, and warden with the v0.5 features on in their default posture
+(monitor detectors, the scorer's cascade, the agent at `proactive`, every
+ban `ask`). Host 2 runs `warden-hub` with TLS from a CA it makes, and its
+own warden. Host 1 reaches the hub through Lima's port forward as
+`host.lima.internal:9480`, so that port must be free on the Mac.
+
+The attackers send from inside host 1; nginx takes their address from
+`X-Forwarded-For`, trusted from loopback only. Each step prints PASS, FAIL
+or NOTE (it ran, but needs a model to show everything), and a table ends
+the run. `deploy/demo/mvp/run.sh 7 8` runs single steps after a `setup`.
+In live mode the keys reach host 1's `warden.env` over stdin and are never
+printed.
+
 ## Notes
 
 - The images follow Debian's `latest` bookworm build and Ubuntu's current
