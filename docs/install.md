@@ -377,7 +377,9 @@ sudo install -m 0644 packs/*.yaml /usr/share/warden/packs/   # shipped packs (nu
 sudo install -d -m 0755 /usr/share/warden/catalogue /usr/share/warden/catalogue/profiles
 sudo install -m 0644 catalogue/*.yaml /usr/share/warden/catalogue/   # targets and services for warden init
 sudo install -m 0644 catalogue/profiles/*.yaml /usr/share/warden/catalogue/profiles/   # config profiles
-sudo install -m 0644 deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/   # includes warden-firstboot and the timers
+sudo install -m 0644 deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/   # includes warden-firstboot, warden-hub and the timers
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin warden-hub   # only for the hub
+sudo install -m 0644 deploy/hub.example.yaml /usr/share/doc/warden/          # the hub's example config
 sudo warden init --write                     # or copy and edit deploy/warden.example.yaml
 ```
 

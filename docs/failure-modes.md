@@ -75,9 +75,10 @@ The hub (`warden hub serve`, W1) is a separate server. Hosts send to it with
 `exporter.http`, whose outbox keeps every record until the hub takes it, so
 none of these failures loses data on a host.
 
-| Failure | Behaviour | Setting | Metric (on the hub, `/metrics` on loopback) | Seen as |
+| Failure | Behaviour | Setting | Metric (on the hub, `/metrics` with the operator token) | Seen as |
 |---|---|---|---|---|
 | **A bad, revoked or under-scoped key** | `401`; the host's outbox retries and its `export` health item warns. | `warden hub key add\|revoke` | `warden_hub_ingest_total{result="unauthorized"}` | the host's `export` health |
+| **Bad keys from one address** (30 failed authentications in a minute) | `429` for that address for the rest of the minute; other addresses are unaffected. | (hardcoded) | `{result="rate_limited"}` | (none) |
 | **A host sends too fast** (over 120 requests a minute) | `429` with `Retry-After`; the outbox retries. | (hardcoded) | `{result="rate_limited"}` | the host's `export` health |
 | **A batch is too big or malformed** (body over 4 MiB, a line over 64 KiB, a line that isn't a JSON record with `metadata.uid`) | `400`; the whole batch is refused, nothing of it stored. | (hardcoded) | `{result="too_large"\|"malformed"}` | the host's `export` health |
 | **The hub can't write hub.db** (disk full, locked) | `500`; the outbox retries. | `data_dir` | `{result="store_error"}` | the hub's journal |

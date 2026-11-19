@@ -115,7 +115,10 @@ default; key and record limits are constants in `internal/hub` (120
 requests a minute per key, 4 MiB bodies, 64 KiB lines); a batch with a
 malformed line is refused whole (`400`) so the host's outbox retries it
 unchanged; `/hub/v1/bans` also accepts a host key with `bans:read` (for W2);
-`/metrics` answers on loopback only. Keys look like `whk_<64 hex>`;
+`/metrics` needs the operator token (a local TLS proxy would make every
+caller look like loopback). Failed authentications are limited to 30 a
+minute per address, record ids are kept for a week for dedup, and
+`/hub/v1/incidents` takes `limit` (at most 1,000) and says `more`. Keys look like `whk_<64 hex>`;
 `warden hub key add` runs as `warden-hub` so `hub.db` keeps its owner.
 
 ## W2: shared bans as `ask` proposals
