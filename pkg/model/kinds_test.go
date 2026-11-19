@@ -4,7 +4,7 @@ import "testing"
 
 func TestKnownKind(t *testing.T) {
 	for k, want := range map[string]bool{
-		KindAuthFail: true, KindHTTPRequest: true, KindIntegrationFinding: true, KindServiceFault: true, KindFileYara: true,
+		KindAuthFail: true, KindHTTPRequest: true, KindIntegrationFinding: true, KindServiceFault: true, KindFileYara: true, KindFileCreated: true,
 		"derived.scan_then_login": true, "custom.myapp_login": true,
 		"derived.": false, "custom.": false, "": false, "http.request": false, "auth": false,
 	} {
