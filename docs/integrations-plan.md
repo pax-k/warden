@@ -337,10 +337,13 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
 
 Split on 2026-11-19: **I7a** (#52) is the job, yargo, roots/caps/cache, results
 to the daemon, the `yara` pack section in monitor, `warden rules check` and a
-small pack of our own. **I7b** (#224) is the `yr` engine, the curated
-third-party pack and the clean-snapshot backtest.
+small pack of our own. **I7b** (#224) is the clean-snapshot backtest.
+**I7c** (#247) is the `yr` engine (with the engine interface) and the curated
+third-party pack. I7c was split out because it needs a third-party binary
+downloaded and run, and third-party rule sets fetched and vendored; an
+unattended run waits for the operator to approve those.
 
-How I7a landed (for I7b and I8):
+How I7a landed (for I7b, I7c and I8):
 - The job reads the packs in `rules.dirs` itself (files the operator, the
   daemon or a feed put there; the job fetches nothing) and sends only rule
   ids, paths, hashes, sizes and mtimes. The daemon looks the rule up in its
@@ -350,7 +353,7 @@ How I7a landed (for I7b and I8):
 - On the ctl socket, `ctl.Restrict` lets `ctl:<scan.user>` call only
   `POST /v1/scan`. The unit adds the `warden` group for the socket.
 - There is no engine interface yet: yargo is the only engine, in
-  `internal/scan`. I7b adds the interface with `yr`.
+  `internal/scan`. I7c adds the interface with `yr`.
 - yara rules have no fixtures or log backtest; `warden rules coverage`
   skips them. I7b's clean-snapshot backtest is their false-positive check.
 
@@ -360,7 +363,7 @@ How I7a landed (for I7b and I8):
     (`PrivateNetwork=yes`) and `CPUQuota=`, `IOWeight=` and `Nice=`.
   - `MemoryDenyWriteExecute` stays on: with yargo v0.4.3 the scan needs no
     executable memory. [ADR 0006](adr/0006-one-shot-jobs.md) lets this unit
-    drop it, which I7b's `yr` may need.
+    drop it, which I7c's `yr` may need.
   - Results go to the daemon over the ctl socket as findings and `file.yara` events.
 - **Engines** sit behind one small interface:
   - **`yargo`** (default): pure Go and in the static binary. Rules must stay inside its
