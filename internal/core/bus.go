@@ -2,6 +2,7 @@ package core
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -46,6 +47,7 @@ type Rate struct {
 type Bus struct {
 	mu   sync.Mutex
 	subs map[*subscriber]struct{}
+	lost atomic.Uint64 // updates not delivered to lagged subscribers
 }
 
 type subscriber struct {
@@ -82,6 +84,9 @@ func (b *Bus) Subscribers() int {
 	return len(b.subs)
 }
 
+// Lost is how many updates lagged subscribers missed.
+func (b *Bus) Lost() uint64 { return b.lost.Load() }
+
 // Publish delivers u to every subscriber without blocking.
 func (b *Bus) Publish(u Update) {
 	b.mu.Lock()
@@ -91,6 +96,7 @@ func (b *Bus) Publish(u Update) {
 			// Keep one slot free so the lagged marker always fits once the
 			// reader catches up.
 			if len(s.ch) > 0 {
+				b.lost.Add(1)
 				continue
 			}
 			s.ch <- Update{Type: UpdateLagged, Time: u.Time}
@@ -98,6 +104,7 @@ func (b *Bus) Publish(u Update) {
 		}
 		if len(s.ch) >= cap(s.ch)-1 {
 			s.lagged = true
+			b.lost.Add(1)
 			continue
 		}
 		s.ch <- u

@@ -27,6 +27,9 @@ func TestBusFanOutAndLag(t *testing.T) {
 	if len(got) == 0 || len(got) >= 20 {
 		t.Fatalf("slow subscriber got %d updates", len(got))
 	}
+	if lost := b.Lost(); lost != uint64(20-len(got)) {
+		t.Fatalf("lost = %d, want %d", lost, 20-len(got))
+	}
 	b.Publish(Update{Type: UpdateAction})
 	if u := <-slow; u.Type != UpdateLagged {
 		t.Fatalf("want lagged marker first, got %q", u.Type)

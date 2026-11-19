@@ -36,7 +36,11 @@ func (h Health) signature() string {
 	var b strings.Builder
 	b.WriteString(h.Status)
 	for _, it := range h.Items {
-		fmt.Fprintf(&b, "|%s=%s:%s", it.Component, it.Status, it.Reason)
+		reason := it.Reason
+		if it.Component == "store" && it.Status == HealthOK {
+			reason = "" // sizes change all the time; publish only status changes
+		}
+		fmt.Fprintf(&b, "|%s=%s:%s", it.Component, it.Status, reason)
 	}
 	return b.String()
 }
@@ -51,7 +55,7 @@ func (e *Engine) RegisterHealth(component string, fn func() HealthItem) {
 
 // Health reports every component's state.
 func (e *Engine) Health() Health {
-	items := []HealthItem{e.enforcerHealth(), e.eventsHealth(), e.analystHealth(), e.sourcesHealth(), e.detectorsHealth()}
+	items := []HealthItem{e.enforcerHealth(), e.eventsHealth(), e.storeHealth(), e.analystHealth(), e.sourcesHealth(), e.detectorsHealth()}
 	e.healthMu.Lock()
 	names := make([]string, 0, len(e.healthFns))
 	for n := range e.healthFns {
@@ -152,6 +156,48 @@ func (e *Engine) eventsHealth() HealthItem {
 		it.Reason = fmt.Sprintf("%d events dropped in the last %s (below the alert threshold)", recent, e.cfg.Store.DropWindow)
 	}
 	return it
+}
+
+// Free space in data_dir below which the store item warns and fails. SQLite
+// stops writing when the disk is full, and every event after that is lost.
+const (
+	storeFreeWarn = 1 << 30   // 1 GiB
+	storeFreeFail = 100 << 20 // 100 MiB
+)
+
+// storeHealth reports the store's size and the free space left for it.
+func (e *Engine) storeHealth() HealthItem {
+	return storeItem(e.store.Size(), func() (uint64, bool) { return diskFree(e.store.Dir()) })
+}
+
+func storeItem(size int64, free func() (uint64, bool)) HealthItem {
+	it := HealthItem{Component: "store", Status: HealthOK}
+	avail, ok := free()
+	if !ok {
+		it.Reason = fmt.Sprintf("%s on disk; free space unknown", bytesText(uint64(max(size, 0))))
+		return it
+	}
+	it.Reason = fmt.Sprintf("%s on disk, %s free", bytesText(uint64(max(size, 0))), bytesText(avail))
+	switch {
+	case avail < storeFreeFail:
+		it.Status = HealthFail
+		it.Reason += ": the disk is nearly full and the store will stop writing"
+	case avail < storeFreeWarn:
+		it.Status = HealthWarn
+		it.Reason += ": less than 1 GiB left in data_dir"
+	}
+	return it
+}
+
+func bytesText(n uint64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
+	default:
+		return fmt.Sprintf("%d KiB", n>>10)
+	}
 }
 
 func (e *Engine) analystHealth() HealthItem {

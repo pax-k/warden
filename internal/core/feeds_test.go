@@ -81,8 +81,12 @@ policy:
 		t.Fatalf("set content: %s (never_touch and Cloudflare must be cut out)", joined)
 	}
 
-	// No change: no new action.
+	// No change: no new action, and the list is not parsed and split again.
+	hits := e.Metrics.Get("warden_feed_split_cache_hits_total")
 	e.syncFeeds(ctx)
+	if e.Metrics.Get("warden_feed_split_cache_hits_total") <= hits {
+		t.Fatal("unchanged list was parsed again")
+	}
 	if rows, _ := st.ActionsFor(ctx, model.ActBlockSet, "test-feed", model.ActionApplied); len(rows) != 1 || rows[0].Action.ID != first.Action.ID {
 		t.Fatalf("unchanged feed re-applied: %+v", rows)
 	}
