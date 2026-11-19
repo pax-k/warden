@@ -573,6 +573,10 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 		if ev, ok := scanEvent(r); ok {
 			evs = []model.Event{ev}
 		}
+	case hardenTag:
+		if ev, ok := hardenEvent(r, e.clock.Now()); ok {
+			evs = []model.Event{ev}
+		}
 	default:
 		evs, _, perrs = e.pipe.Parse(&r)
 	}

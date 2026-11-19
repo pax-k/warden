@@ -457,3 +457,22 @@ func TestRestrictScanUser(t *testing.T) {
 		}
 	})
 }
+
+// Only root (warden harden) may send a harden result.
+func TestHardenOnlyFromRoot(t *testing.T) {
+	withReplayed(t, func(e *core.Engine, _ *httptest.Server) {
+		body := `{"result":"applied","backup":"20261119T120000Z","title":"2 fixes"}`
+		for actor, want := range map[string]int{"ctl:alice": http.StatusForbidden, "ctl:warden": http.StatusForbidden, "ctl:root": http.StatusServiceUnavailable} {
+			srv := httptest.NewServer(ctl.WithActor(ctl.Handler(e), actor))
+			resp, err := http.Post(srv.URL+"/v1/harden", "application/json", strings.NewReader(body))
+			srv.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != want {
+				t.Errorf("%s: %d, want %d", actor, resp.StatusCode, want)
+			}
+		}
+	})
+}

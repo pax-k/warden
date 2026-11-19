@@ -519,6 +519,41 @@ Run it as root. Some drop-ins (cloud-init's `50-cloud-init.conf`) are
 readable by root only; without root the plan lists them and says it is
 partial. `-o` saves the plan with a SHA-256 of every file it read.
 
+To apply it:
+
+```bash
+sudo warden harden apply                 # works out the plan, shows it, asks
+sudo warden harden apply plan.json       # a saved plan; refused if a file changed since
+sudo warden harden apply --only password-auth   # a risky fix, by name
+```
+
+apply backs up both files and the live sysctl values under
+`/var/lib/warden/harden/<time>/`, then writes them. For sshd it runs
+`sshd -t` before the reload and reads the result back with `sshd -T`; any
+failure puts the backup back. On Ubuntu 24.04, where only `ssh.socket` may
+be running, there is nothing to reload: the next connection reads the new
+file. `PasswordAuthentication no` is refused unless you (`SUDO_USER`) have a
+key in `authorized_keys`.
+
+After an sshd change apply opens a **confirm window** of 120 seconds. Keep
+your session open, log in from a new one, and run:
+
+```bash
+sudo warden harden confirm
+```
+
+If you don't, a timer restores the backup. `--confirm 0` skips the window,
+for config management.
+
+```bash
+sudo warden harden status                # backups, and an open window
+sudo warden harden rollback              # the last apply (or --to <time>)
+```
+
+Nothing runs apply on its own: no unit, timer, API or agent does. If you
+edit warden's files by hand or another file overrides a fix, the next audit
+reports `warden-file-edited` or `warden-fix-lost`.
+
 ### Disk and retention
 
 Raw events are kept for `pipeline.retention` (7 days). Everything else

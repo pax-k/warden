@@ -103,4 +103,23 @@ Shared bans (W2), on the host that pulls them:
 | **The hub lost this host's position** (a restored hub.db) | It sends a snapshot; what the host already has is refused as a duplicate, and a pending hub proposal missing from it is withdrawn. | (none) | `{reason="duplicate"}`, `warden_hub_bans_withdrawn_total` | the daemon's log |
 | **A delete never arrives** (the host was down when its origin unbanned) | The startup snapshot still reports it. Each pull also withdraws a pending hub proposal whose time has run out, or whose address this host has banned itself since. | (none) | `warden_hub_bans_withdrawn_total` | the daemon's log |
 
+## warden harden
+
+`warden harden apply` and `rollback` run as root from the operator's shell,
+not in the daemon. Each failure is printed with the backup it restored, and
+the command exits non-zero. A running daemon also gets a `host.harden` event.
+
+| Failure | Behaviour | Setting | Metric (on the daemon) | Seen as |
+|---|---|---|---|---|
+| **`sshd -t` rejects the new drop-in** | The backup goes back; sshd is never reloaded. | (none) | `warden_harden_total{result="failed"}` | the terminal; a `host.harden` event |
+| **The sshd reload fails** | The backup goes back and sshd is reloaded again. | (none) | `{result="failed"}` | the terminal; a `host.harden` event |
+| **`sshd -T` disagrees with what was written** (another file or a Match block won after all) | The backup goes back and sshd is reloaded again. | (none) | `{result="failed"}` | the terminal; a `host.harden` event |
+| **The kernel refuses a sysctl key** | That key is named; the other fixes stay. | (none) | `{result="failed"}` | the terminal; `warden-fix-lost` in the next audit |
+| **`/proc/sys` is read-only** (a container) | No sysctl fix is written; apply says so. | (none) | (none) | the terminal |
+| **The confirm window can't start** (no systemd-run) | The backup goes back; use `--confirm 0` to apply without a window. | `--confirm` | `{result="failed"}` | the terminal |
+| **The confirm window expires** (no `warden harden confirm`) | The timer restores the backup and reloads sshd. | `--confirm` (120s) | `{result="rolled_back"}` | a `host.harden` event; `warden harden status` |
+| **A key cannot be set back on rollback** (`kernel.unprivileged_bpf_disabled` until a reboot) | Rollback names it; the files are restored. | (none) | `{result="rolled_back"}` | the terminal |
+| **warden's file is edited by hand, or another file overrides a fix** | Nothing is changed back. | (none) | (none) | `warden-file-edited` or `warden-fix-lost` in the sshd or sysctl audit |
+| **The daemon isn't running** | The result is only on the terminal and in the backup's manifest. | (none) | (none) | `warden harden status` |
+
 Alerts go to the configured notifiers at most once per 15 minutes per kind.

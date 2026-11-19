@@ -106,5 +106,5 @@ func UnsetEnv(s System, path, key string) (bool, error) {
 	if !found {
 		return false, nil
 	}
-	return true, writeAtomic(s, path, []byte(strings.Join(keep, "")), 0o600)
+	return true, writeAtomic(s, path, []byte(strings.Join(keep, "")), 0o600, true)
 }

@@ -56,10 +56,14 @@ type config struct {
 	Skip     []string `yaml:"skip"`
 }
 
-type Auditor struct{ cfg config }
+type Auditor struct {
+	cfg        config
+	wardenFile string // warden harden's file (a field so tests can move it)
+}
 
 func (a *Auditor) Provision(_ context.Context, _ module.Deps, c module.Config) error {
 	a.cfg = config{ProcRoot: "/proc"}
+	a.wardenFile = "/etc/sysctl.d/99-warden.conf"
 	return c.Decode(&a.cfg)
 }
 
@@ -85,5 +89,39 @@ func (a *Auditor) Audit(context.Context) ([]model.Finding, error) {
 			Fix:         &model.Fix{Kind: model.FixSysctl, Key: c.Key, Value: c.Want[0], Risk: risky[c.Key]},
 		})
 	}
-	return fs, nil
+	return append(fs, a.drift()...), nil
+}
+
+// drift reports warden's own sysctl file edited by hand, and a value in it
+// the kernel no longer has.
+func (a *Auditor) drift() []model.Finding {
+	b, err := os.ReadFile(a.wardenFile)
+	if err != nil {
+		return nil
+	}
+	lines, edited, ok := model.HardenLines(b)
+	if !ok {
+		return nil
+	}
+	var fs []model.Finding
+	if edited {
+		fs = append(fs, model.Finding{CheckID: "warden-file-edited", Severity: model.SevMedium,
+			Title: a.wardenFile + " was changed by hand since warden harden apply wrote it", Remediation: "Run warden harden plan to see what it would write now, or warden harden rollback"})
+	}
+	for _, l := range lines {
+		k, v, found := strings.Cut(l, "=")
+		if !found {
+			continue
+		}
+		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+		got, err := os.ReadFile(filepath.Join(a.cfg.ProcRoot, "sys", strings.ReplaceAll(k, ".", "/")))
+		if err != nil {
+			continue
+		}
+		if g := strings.Join(strings.Fields(string(got)), " "); g != v {
+			fs = append(fs, model.Finding{CheckID: "warden-fix-lost", Severity: model.SevMedium,
+				Title: "warden's fix " + k + " = " + v + " no longer holds: the kernel has " + g, Remediation: "Run warden harden plan to see which file overrides it"})
+		}
+	}
+	return fs
 }

@@ -177,6 +177,25 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 		res, err := e.SubmitScan(r.Context(), in)
 		write(w, res, err)
 	})
+	// warden harden apply/rollback (run by root) report what they did. The
+	// daemon records an event and a counter; it acts on nothing. Only root
+	// may send one ("ctl" alone is a peer the kernel can't name, off Linux).
+	mux.HandleFunc("POST /v1/harden", func(w http.ResponseWriter, r *http.Request) {
+		if a := core.Actor(r.Context()); a != "ctl:root" && a != "ctl" {
+			http.Error(w, "only root (warden harden) sends harden results", http.StatusForbidden)
+			return
+		}
+		var in struct {
+			Result string `json:"result"`
+			Backup string `json:"backup"`
+			Title  string `json:"title"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
+			badRequest(w, err)
+			return
+		}
+		write(w, map[string]bool{"recorded": true}, e.SubmitHarden(in.Result, in.Backup, in.Title))
+	})
 	mux.HandleFunc("GET /v1/findings", func(w http.ResponseWriter, r *http.Request) {
 		run, fs, err := st.LatestFindings(r.Context(), "")
 		if err != nil {

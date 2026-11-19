@@ -131,7 +131,8 @@ docs/install.md, docs/extensibility-map.md, CHANGELOG.
   - It never runs from the daemon, the enforcer, a job or an API (ADR 0012).
     There is no ctl or web endpoint that starts it.
   - Risky fixes need `--only`. For `password-auth`, apply first checks that
-    `SUDO_USER` (and root, when root logins stay allowed) has a non-empty
+    `SUDO_USER` (and root, when `PermitRootLogin yes` lets root log in with a
+    password today) has a non-empty
     `authorized_keys` under the configured `AuthorizedKeysFile`, and refuses
     otherwise.
 - **Backup first:** the current content of both files (or "absent"), plus
@@ -168,12 +169,14 @@ docs/install.md, docs/extensibility-map.md, CHANGELOG.
 - `warden harden status` lists the backups, what each apply changed, and
   whether a confirm window is open.
 - **The daemon hears about it:**
-  - apply, rollback and an expired confirm window each send a typed
-    `harden.applied` / `harden.failed` / `harden.rolled_back` event over the
-    ctl socket when the daemon runs. The daemon counts them in
+  - apply, rollback and an expired confirm window each send a `host.harden`
+    event (`result`: `applied`, `failed` or `rolled_back`) over the ctl
+    socket when the daemon runs. The daemon counts them in
     `warden_harden_total{result}` and keeps the events.
   - The sshd and sysctl auditors report a finding when a warden-written file
-    was changed by hand, or when a fix no longer holds.
+    was changed by hand (`warden-file-edited`: each file carries a
+    `# warden-sum:` line over its settings), or when a fix no longer holds
+    (`warden-fix-lost`).
 - No config keys. Nothing applies on its own: no unit, no schedule, no
   `--auto`.
 
