@@ -154,6 +154,10 @@ type Agent interface {
 	ItemFor(ctx context.Context, job, ref string) (AgentItem, error)
 	Items(ctx context.Context, state string, limit int) ([]AgentItem, error)
 	DismissItem(ctx context.Context, id, reason string, at time.Time) error
+	SaveFollowup(ctx context.Context, f AgentFollowup) error
+	CountFollowups(ctx context.Context, ref string) (int, error)
+	DueFollowups(ctx context.Context, now time.Time, limit int) ([]AgentFollowup, error)
+	MarkFollowupDone(ctx context.Context, id string) error
 }
 
 // Maintenance is retention, row counts, health and shutdown.

@@ -35,17 +35,25 @@ type Watch struct {
 	Created   time.Time  `json:"created"`
 	LastFired *time.Time `json:"last_fired,omitempty"`
 	LastCount int        `json:"last_count"`
+	// Expires stops the watch (agent watches have a TTL); nil never expires.
+	Expires *time.Time `json:"expires,omitempty"`
+	// Tag marks who it belongs to ("agent" for the agent's watches).
+	Tag string `json:"tag,omitempty"`
 }
 
-const watchCols = `id,name,query,window,threshold,severity,notify,enabled,by,created,last_fired,last_count`
+const watchCols = `id,name,query,window,threshold,severity,notify,enabled,by,created,last_fired,last_count,expires,tag`
 
 func scanWatch(sc interface{ Scan(...any) error }) (Watch, error) {
 	var w Watch
 	var q string
-	var window, created, fired int64
+	var window, created, fired, expires int64
 	var sev int
-	if err := sc.Scan(&w.ID, &w.Name, &q, &window, &w.Threshold, &sev, &w.Notify, &w.Enabled, &w.By, &created, &fired, &w.LastCount); err != nil {
+	if err := sc.Scan(&w.ID, &w.Name, &q, &window, &w.Threshold, &sev, &w.Notify, &w.Enabled, &w.By, &created, &fired, &w.LastCount, &expires, &w.Tag); err != nil {
 		return w, err
+	}
+	if expires > 0 {
+		t := time.Unix(0, expires).UTC()
+		w.Expires = &t
 	}
 	_ = json.Unmarshal([]byte(q), &w.Query)
 	w.Window, w.Severity, w.Created = time.Duration(window), model.Severity(sev), time.Unix(0, created).UTC()
@@ -59,8 +67,12 @@ func scanWatch(sc interface{ Scan(...any) error }) (Watch, error) {
 // SaveWatch inserts a watch.
 func (s *Store) SaveWatch(ctx context.Context, w Watch) error {
 	q, _ := json.Marshal(w.Query)
-	_, err := s.w.ExecContext(ctx, `INSERT INTO watches(id,name,query,window,threshold,severity,notify,enabled,by,created) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-		w.ID, w.Name, string(q), int64(w.Window), w.Threshold, int(w.Severity), w.Notify, w.Enabled, w.By, w.Created.UnixNano())
+	var expires int64
+	if w.Expires != nil {
+		expires = w.Expires.UnixNano()
+	}
+	_, err := s.w.ExecContext(ctx, `INSERT INTO watches(id,name,query,window,threshold,severity,notify,enabled,by,created,expires,tag) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+		w.ID, w.Name, string(q), int64(w.Window), w.Threshold, int(w.Severity), w.Notify, w.Enabled, w.By, w.Created.UnixNano(), expires, w.Tag)
 	return err
 }
 

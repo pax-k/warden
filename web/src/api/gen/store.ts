@@ -118,6 +118,17 @@ export interface AgentItem {
   created: string /* RFC3339 */;
   updated: string /* RFC3339 */;
 }
+/**
+ * AgentFollowup is a follow-up the agent scheduled on one of its own cases.
+ */
+export interface AgentFollowup {
+  id: string;
+  job: string;
+  ref: string;
+  depth: number /* int */;
+  due: string /* RFC3339 */;
+  created: string /* RFC3339 */;
+}
 
 //////////
 // source: store_chat.go
@@ -332,6 +343,14 @@ export interface Watch {
   created: string /* RFC3339 */;
   last_fired?: string /* RFC3339 */;
   last_count: number /* int */;
+  /**
+   * Expires stops the watch (agent watches have a TTL); nil never expires.
+   */
+  expires?: string /* RFC3339 */;
+  /**
+   * Tag marks who it belongs to ("agent" for the agent's watches).
+   */
+  tag?: string;
 }
 
 //////////
