@@ -312,7 +312,11 @@ ua_classes become registered sections; fixtures, backtest, coverage (through
 `RuleLister`) and drafts work for any section; `internal/packs` and
 `internal/drafts` stop importing concrete detectors; `ua_classes` in operator
 packs; a `Condition` interface with `lang:` on threshold rules (expr stays the
-default). In v0.5 because I7's YARA packs need it; the runtime-exploits plan
+default). Split on 2026-11-19: G6a (#134, v0.5) is the registry and
+packs, fixtures, backtest and coverage through it (what I7's YARA packs
+need); G6b (#195, v0.6) is drafts for any section and the `Condition`
+interface (H6's drafted parsers need it). In v0.5 because I7's YARA packs
+need it; the runtime-exploits plan
 adds two more sections in v0.7: `attribution:` (E3, #122) and `shape:` (E4b,
 #123). Land G6 before E3, so those are registered sections instead of two more
 special cases.
