@@ -6,11 +6,11 @@ amd64 and arm64 builds ship for each; AlmaLinux 9 and CentOS Stream 9 use the
 same packages.
 
 > **Which release has what.** `install.sh`, the `.deb` / `.rpm` packages,
-> `warden init` and `warden doctor` are on `main` and ship with **v0.3.0**.
-> The latest release, v0.2.0, has tarballs only: install it with the
-> [manual steps](#manual-install), starting from
-> [deploy/warden.example.yaml](../deploy/warden.example.yaml) instead of
-> `warden init`, or build `main` yourself (`make cross`).
+> `warden init` and `warden doctor` ship since **v0.3.0**. The latest release,
+> **v0.4.0**, adds `warden init` profiles, `warden config explain`, the
+> platform verdict in `warden doctor` and the RareCloud kit
+> (`warden reset --for-image`, the first-boot unit). v0.2.0 has tarballs only:
+> install it with the [manual steps](#manual-install).
 
 ## Quick install
 
