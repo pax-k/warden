@@ -203,6 +203,25 @@ clock counts in the current minute and is counted
 (`warden_detector_future_events_total`), so one future-dated line can't
 fill the history with quiet minutes.
 
+## Files × traffic
+
+`detector.filetraffic` ties the files `warden scan` flags
+([YARA rules](#yara-rules)) to the web requests around them. Like the
+baselines, it is configured, not a rule file, and it starts in monitor: the
+bans it proposes are dry runs until you set `mode: enforce`.
+
+| Rule | Fires when | Key, action |
+|---|---|---|
+| `file-request-flagged` | a request names a flagged file: the file's path ends with the request path (at least its folder and name), or the request is the name of a file directly in one of `webroots`. Once per source and file every 10 minutes | the requester, `block_ip` |
+| `upload-then-flagged` | a POST to an upload endpoint (a path containing one of `upload_paths`, answered 2xx or 3xx), then a file flagged in an upload dir (`upload_dirs`) whose modification time is within `window` after the POST | the uploader, `block_ip` |
+
+Both are critical, with confidence 3 and ATT&CK T1505.003 (web shell).
+The scan may run hours after the upload: the file's mtime dates it, so the
+detector keeps upload POSTs for 48 hours and flagged files for 30 days, in
+the state table, across restarts. A request for a file that only shares a
+folder name and file name with a flagged one, under another path, does not
+match.
+
 ## Labels
 
 ```yaml
