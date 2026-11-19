@@ -265,10 +265,12 @@ The dashboard over the same sample data (needs Node and pnpm):
 ```bash
 make dev          # replayed sample logs on http://127.0.0.1:9478 (token is printed)
 make dev-live     # a real daemon tailing generated attack traffic, updating live
-make dev-claude   # same as dev, with the real chat agent (ANTHROPIC_API_KEY from .env)
 ```
 
-`make dev` uses a scripted offline chat provider, so it needs no API key.
+Both read `.env`. With `ANTHROPIC_API_KEY` there, the chat and the proactive
+agent answer with Claude (capped at 500k agent tokens a day); with
+`TYPESAFE_API_KEY`, the Jev scorer runs in shadow. Without the keys they use a
+scripted offline provider and need no API key.
 `make vm-lab` builds a Debian 12 VM and runs a real ban and unban under the
 real systemd units ([docs/vm-lab.md](docs/vm-lab.md)).
 

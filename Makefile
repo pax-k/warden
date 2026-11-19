@@ -40,25 +40,37 @@ check-types: gen-types
 web-check:
 	cd web && pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck && pnpm test
 
+# The dev config: testdata/dev.yaml as a conf.d layer, under
+# testdata/dev-llm.yaml when .env sets ANTHROPIC_API_KEY (chat and agent on
+# Claude; warden.yaml wins over conf.d). The dev targets export .env, so
+# TYPESAFE_API_KEY turns on the Jev scorer too. testdata/dev.yaml itself
+# stays offline: the e2e tests and local-ci use it.
+DEV_CFG = tmp/dev-cfg/warden.yaml
+DEV_ENV = set -a; [ ! -f .env ] || . ./.env; set +a
+
+dev-config:
+	@mkdir -p tmp/dev-cfg/conf.d && cp testdata/dev.yaml tmp/dev-cfg/conf.d/00-dev.yaml
+	@$(DEV_ENV); if [ -n "$${ANTHROPIC_API_KEY:-}" ]; then \
+		cp testdata/dev-llm.yaml $(DEV_CFG); echo "dev: chat and agent on Claude (ANTHROPIC_API_KEY from .env)"; \
+	else echo "{}" > $(DEV_CFG); echo "dev: no ANTHROPIC_API_KEY in .env; chat and agent use the offline script"; fi
+	@$(DEV_ENV); if [ -n "$${TYPESAFE_API_KEY:-}" ]; then echo "dev: Jev scorer on (TYPESAFE_API_KEY from .env)"; \
+	else echo "dev: no TYPESAFE_API_KEY in .env; the Jev scorer stays idle"; fi
+
 # Dashboard over replayed sample data on http://127.0.0.1:9478 (token is printed).
-dev: build-ui
-	./$(BIN) replay -c testdata/dev.yaml --now 2026-11-18T12:00:00Z --serve 127.0.0.1:9478 \
+dev: build-ui dev-config
+	$(DEV_ENV); ./$(BIN) replay -c $(DEV_CFG) --now 2026-11-18T12:00:00Z --serve 127.0.0.1:9478 \
 		testdata/auth.log testdata/access.log:nginx testdata/auth-repeat.log:sshd
 
 # A real daemon tailing tmp/dev/*.log while a script appends synthetic attack
 # traffic, so the dashboard updates live. Dry-run actuator; nothing is blocked.
-dev-live: build-ui
+dev-live: build-ui dev-config
 	mkdir -p tmp/dev
 	@echo "dashboard: http://127.0.0.1:9478  (login token: $${WARDEN_WEB_TOKEN:-local-dev-token-0123456789})"
-	WARDEN_WEB_TOKEN=$${WARDEN_WEB_TOKEN:-local-dev-token-0123456789} sh -c \
-		'scripts/dev-traffic.sh tmp/dev & trap "kill $$!" EXIT INT TERM; ./$(BIN) daemon -c testdata/dev.yaml'
+	$(DEV_ENV); WARDEN_WEB_TOKEN=$${WARDEN_WEB_TOKEN:-local-dev-token-0123456789} sh -c \
+		'scripts/dev-traffic.sh tmp/dev & trap "kill $$!" EXIT INT TERM; ./$(BIN) daemon -c $(DEV_CFG)'
 
-# Same, with the real chat agent. Needs ANTHROPIC_API_KEY (read from .env if present).
-dev-claude: build-ui
-	sed 's/module: chat.offline/module: chat.anthropic/' testdata/dev.yaml > bin/dev-claude.yaml
-	set -a; [ -f .env ] && . ./.env; set +a; \
-	./$(BIN) replay -c bin/dev-claude.yaml --now 2026-11-18T12:00:00Z --serve 127.0.0.1:9478 \
-		testdata/auth.log testdata/access.log:nginx testdata/auth-repeat.log:sshd
+# Kept for habit: make dev now uses Claude whenever .env has the key.
+dev-claude: dev
 
 test:
 	go test -race -count=1 ./...
