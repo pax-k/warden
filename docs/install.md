@@ -276,7 +276,11 @@ parsers:
   - module: parser.auditd
 ```
 
-- Each exec becomes one event: `exe`, `argv`, `cwd`, `uid`, `pid`, `ppid`,
+- The rule records only processes with no login uid (`auid=unset`): the
+  web server and its workers, started by systemd. A cron job or an admin's
+  `sudo -u www-data` has a login uid and is not recorded, so a `www-data`
+  crontab raises nothing.
+- Each exec becomes one event: `exe`, `argv`, `cwd`, `uid`, `auid`, `pid`, `ppid`,
   `comm`, `audit_key` and, when the parent's own exec was seen,
   `parent_comm`. `user` is the name from auditd's ENRICHED format (the
   default on Debian and Ubuntu), else the uid. The arguments are the
@@ -284,7 +288,8 @@ parsers:
   bytes each.
 - `rules/exec.yaml` alerts (critical, no ban: there is no address) when a
   user under the `warden-exec` key starts a shell, `curl`/`wget`/`nc`/`socat`,
-  an interpreter with `-c`/`-e`/`-r`, or anything in `/tmp`, `/var/tmp` or
+  an interpreter with code on its command line (`python -c`, `perl`/`ruby`/`node`/`lua -e`,
+  `php -r`), or anything in `/tmp`, `/var/tmp` or
   `/dev/shm`. Each user and program is its own incident.
 - `warden doctor` says whether auditd is installed, whether the rule is
   loaded (as root) or in `/etc/audit/rules.d`, and whether a source feeds

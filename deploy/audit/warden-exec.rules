@@ -3,12 +3,14 @@
 ##   sudo cp /usr/share/doc/warden/warden-exec.rules /etc/audit/rules.d/
 ##   (edit the users below), then: sudo augenrules --load
 ## Each line names one service user; auditctl refuses a user that does not
-## exist, so keep only yours. Execs by these users are rare on a healthy
-## host, so the log stays small.
--a always,exit -F arch=b64 -S execve,execveat -F uid=www-data -k warden-exec
+## exist, so keep only yours. auid=unset keeps only processes no one logged
+## in for: the web server and its workers, started by systemd. A cron job or
+## an admin's sudo -u www-data has a login uid and is not recorded, so a
+## www-data crontab raises nothing. Such execs are rare on a healthy host.
+-a always,exit -F arch=b64 -S execve,execveat -F auid=unset -F uid=www-data -k warden-exec
 ## nginx's own user (RHEL, Alpine), a PHP-FPM pool user, the Jira user:
-#-a always,exit -F arch=b64 -S execve,execveat -F uid=nginx -k warden-exec
-#-a always,exit -F arch=b64 -S execve,execveat -F uid=php-app -k warden-exec
-#-a always,exit -F arch=b64 -S execve,execveat -F uid=jira -k warden-exec
+#-a always,exit -F arch=b64 -S execve,execveat -F auid=unset -F uid=nginx -k warden-exec
+#-a always,exit -F arch=b64 -S execve,execveat -F auid=unset -F uid=php-app -k warden-exec
+#-a always,exit -F arch=b64 -S execve,execveat -F auid=unset -F uid=jira -k warden-exec
 ## 32-bit programs on x86_64 hosts:
-#-a always,exit -F arch=b32 -S execve,execveat -F uid=www-data -k warden-exec
+#-a always,exit -F arch=b32 -S execve,execveat -F auid=unset -F uid=www-data -k warden-exec

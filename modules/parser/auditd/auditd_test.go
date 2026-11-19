@@ -52,7 +52,7 @@ func TestExecFixtures(t *testing.T) {
 	}
 	sh, id, x := evs[0], evs[1], evs[2]
 	want := map[string]string{model.FieldExe: "/usr/bin/dash", model.FieldComm: "sh", model.FieldArgv: "sh -c id", model.FieldUID: "33",
-		model.FieldPID: "1172", model.FieldPPID: "1171", model.FieldCwd: "/", model.FieldAuditKey: "warden-exec", "success": "yes"}
+		model.FieldPID: "1172", model.FieldPPID: "1171", model.FieldAUID: "501", model.FieldCwd: "/", model.FieldAuditKey: "warden-exec", "success": "yes"}
 	for k, v := range want {
 		if sh.Fields[k] != v {
 			t.Errorf("sh %s = %q, want %q", k, sh.Fields[k], v)
@@ -105,6 +105,15 @@ func TestHostile(t *testing.T) {
 	}
 	if a := evs[1].Fields[model.FieldArgv]; a != `python3 -c "import os"` {
 		t.Fatalf("split arg %q", a)
+	}
+	// More than 64 arguments: the cut is marked.
+	var args []string
+	for i := range 70 {
+		args = append(args, "a"+itoa(i)+`="x"`)
+	}
+	more := feed(t, p, []string{sys("13", `"/bin/sh"`), "type=EXECVE msg=audit(1795073511.000:13): argc=70 " + strings.Join(args, " "), "type=EOE msg=audit(1795073511.000:13): "})
+	if len(more) != 1 || !strings.HasSuffix(more[0].Fields[model.FieldArgv], "x …") || strings.Count(more[0].Fields[model.FieldArgv], "x") != maxArgs {
+		t.Fatalf("70 args: %+v", more)
 	}
 	// An EXECVE whose SYSCALL never came is counted, not emitted.
 	feed(t, p, []string{"type=EXECVE msg=audit(1795073520.000:20): argc=1 a0=\"x\"", "type=PROCTITLE msg=audit(1795073520.000:20): proctitle=78"})

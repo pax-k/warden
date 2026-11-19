@@ -159,6 +159,7 @@ func (p *Parser) flush(out []model.Event, g *group) []model.Event {
 		model.FieldComm:     clip(comm, 64),
 		model.FieldArgv:     argv(g.args),
 		model.FieldUID:      s["uid"],
+		model.FieldAUID:     s["auid"],
 		model.FieldPID:      s["pid"],
 		model.FieldPPID:     s["ppid"],
 		model.FieldAuditKey: clip(untrusted(s["key"]), 64),
@@ -258,8 +259,8 @@ func isHex(s string) bool {
 // aN[i] parts for a long one), each shown as it would be typed: plain, or
 // Go-quoted when it has spaces, quotes or control characters.
 func argv(rec map[string]string) string {
-	n, _ := strconv.Atoi(rec["argc"])
-	n = min(max(n, 0), maxArgs)
+	argc, _ := strconv.Atoi(rec["argc"])
+	n := min(max(argc, 0), maxArgs)
 	var b strings.Builder
 	for i := range n {
 		k := "a" + strconv.Itoa(i)
@@ -289,6 +290,9 @@ func argv(rec map[string]string) string {
 			b.WriteByte(' ')
 		}
 		b.WriteString(a)
+	}
+	if argc > n && !strings.HasSuffix(b.String(), " …") {
+		b.WriteString(" …")
 	}
 	return b.String()
 }

@@ -84,7 +84,7 @@ harden` apply, failure or rollback, with `result`), and
 ### Exec auditing
 
 `proc.exec` events come from `parser.auditd` (see
-[install.md](install.md#exec-auditing)), with `exe`, `argv`, `cwd`, `uid`,
+[install.md](install.md#exec-auditing)), with `exe`, `argv`, `cwd`, `uid`, `auid`,
 `pid`, `ppid`, `comm`, `parent_comm` and `audit_key`, and `user`. `argv` is
 the process's own text: match it in `when` (`fields["argv"] matches ...`),
 never trust it. `rules/exec.yaml` matches `audit_key: warden-exec`, so execs

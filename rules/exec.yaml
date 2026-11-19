@@ -26,10 +26,15 @@ rules:
     labels: { confidence: 3, spoofable: 0, attack: [T1105], attack_version: v19 }
 
   - id: exec-service-inline-code
-    description: A service user ran an interpreter with code on its command line (-c, -e, -r)
+    description: A service user ran an interpreter with code on its command line (python -c, perl/ruby/node/lua -e, php -r)
     type: event_count
-    match: { kind: proc.exec, audit_key: warden-exec, exe: "*/python*|*/perl*|*/php*|*/ruby*|*/node|*/nodejs|*/lua*|*/awk|*/gawk|*/mawk" }
-    when: 'fields["argv"] matches "(^| )-[a-zA-Z]*[cer]( |$)"'
+    match: { kind: proc.exec, audit_key: warden-exec, exe: "*/python*|*/perl*|*/php*|*/ruby*|*/node|*/nodejs|*/lua*" }
+    # Each interpreter's own flag, alone or last in a short bundle (-Ic, -we):
+    # php's -c is a config path, not code.
+    when: >-
+      (fields["exe"] matches "/python[0-9.]*$" && fields["argv"] matches " -[a-zA-Z]{0,3}c( |$)") ||
+      (fields["exe"] matches "/(perl|ruby|node|nodejs|lua)[0-9.]*$" && fields["argv"] matches " -[a-zA-Z]{0,3}[eE]( |$)") ||
+      (fields["exe"] matches "/php[0-9.]*$" && fields["argv"] matches " -r( |$)")
     group_by: [user, exe]
     count: 1
     timespan: 10m
@@ -68,7 +73,7 @@ tests:
       incidents: 2
       keys: ["user:33|exe:/usr/bin/dash", "user:33|exe:/tmp/x"]
 
-  - name: curl and python -c, each its own incident
+  - name: curl, python -c and php -r, each its own incident
     log_type: auditd
     log: |
       type=SYSCALL msg=audit(1795073600.000:501): arch=c000003e syscall=59 success=yes exit=0 ppid=900 pid=901 auid=4294967295 uid=33 gid=33 euid=33 comm="curl" exe="/usr/bin/curl" key="warden-exec"
@@ -77,11 +82,14 @@ tests:
       type=SYSCALL msg=audit(1795073601.000:502): arch=c000003e syscall=59 success=yes exit=0 ppid=900 pid=902 uid=33 gid=33 euid=33 comm="python3" exe="/usr/bin/python3.11" key="warden-exec"
       type=EXECVE msg=audit(1795073601.000:502): argc=3 a0="python3" a1="-c" a2=696D706F727420736F636B6574
       type=PROCTITLE msg=audit(1795073601.000:502): proctitle=707974686F6E33
+      type=SYSCALL msg=audit(1795073602.000:503): arch=c000003e syscall=59 success=yes exit=0 ppid=900 pid=903 uid=33 euid=33 comm="php" exe="/usr/bin/php8.2" key="warden-exec"
+      type=EXECVE msg=audit(1795073602.000:503): argc=3 a0="php" a1="-r" a2=73797374656D28226964222927
+      type=PROCTITLE msg=audit(1795073602.000:503): proctitle=706870
     expect:
-      rules: { exec-service-downloader: 1, exec-service-inline-code: 1 }
-      incidents: 2
+      rules: { exec-service-downloader: 1, exec-service-inline-code: 2 }
+      incidents: 3
 
-  - name: ordinary work by a service user, and execs under another key, stay quiet
+  - name: ordinary work by a service user (php -c ini, a node flag), and execs under another key, stay quiet
     log_type: auditd
     log: |
       type=SYSCALL msg=audit(1795073700.000:601): arch=c000003e syscall=59 success=yes exit=0 ppid=1 pid=1001 uid=33 euid=33 comm="php-fpm8.2" exe="/usr/sbin/php-fpm8.2" key="warden-exec"
@@ -90,6 +98,12 @@ tests:
       type=SYSCALL msg=audit(1795073701.000:602): arch=c000003e syscall=59 success=yes exit=0 ppid=1001 pid=1002 uid=33 euid=33 comm="python3" exe="/usr/bin/python3.11" key="warden-exec"
       type=EXECVE msg=audit(1795073701.000:602): argc=2 a0="python3" a1="/var/www/app/manage.py"
       type=PROCTITLE msg=audit(1795073701.000:602): proctitle=707974686F6E33
+      type=SYSCALL msg=audit(1795073701.500:610): arch=c000003e syscall=59 success=yes exit=0 ppid=1001 pid=1010 uid=33 euid=33 comm="php" exe="/usr/bin/php8.2" key="warden-exec"
+      type=EXECVE msg=audit(1795073701.500:610): argc=4 a0="php" a1="-c" a2="/etc/php/cron.ini" a3="artisan"
+      type=PROCTITLE msg=audit(1795073701.500:610): proctitle=706870
+      type=SYSCALL msg=audit(1795073701.600:611): arch=c000003e syscall=59 success=yes exit=0 ppid=1001 pid=1011 uid=33 euid=33 comm="node" exe="/usr/bin/node" key="warden-exec"
+      type=EXECVE msg=audit(1795073701.600:611): argc=3 a0="node" a1="-require" a2="app.js"
+      type=PROCTITLE msg=audit(1795073701.600:611): proctitle=6E6F6465
       type=SYSCALL msg=audit(1795073702.000:603): arch=c000003e syscall=59 success=yes exit=0 ppid=1 pid=1003 uid=0 euid=0 comm="bash" exe="/usr/bin/bash" key="admin-exec"
       type=EXECVE msg=audit(1795073702.000:603): argc=1 a0="bash"
       type=PROCTITLE msg=audit(1795073702.000:603): proctitle=62617368

@@ -89,6 +89,7 @@ const (
 	FieldPPID       = "ppid"        // parent process id
 	FieldParentComm = "parent_comm" // the parent's program, when its exec was seen
 	FieldAuditKey   = "audit_key"   // the audit rule's key, e.g. warden-exec
+	FieldAUID       = "auid"        // the login uid; 4294967295 (unset) for a service
 
 	// Any event from a container's log (R7, the Docker journald driver).
 	FieldContainer = "container" // the container's name
@@ -121,7 +122,7 @@ var Kinds = []KindInfo{
 	{Kind: KindFileYara, Type: "file", Owner: "warden scan", Description: "A file matched a YARA rule (no src_ip)", Fields: []string{FieldFile, FieldRule, FieldPack, FieldSHA256, FieldAuthor, FieldLicense, FieldSeverity, FieldMTime}},
 	{Kind: KindHarden, Type: "host", Owner: "warden harden", Description: "warden harden applied fixes, failed, or rolled back (no src_ip)", Fields: []string{FieldResult, FieldBackup, FieldTitle}},
 	{Kind: KindFileCreated, Type: "file", Owner: "parser.fswatch", Description: "A file was written or moved into a watched directory (no src_ip)", Fields: []string{FieldFile, FieldOp}},
-	{Kind: KindProcExec, Type: "runtime", Owner: "parser.auditd", Description: "A process was executed (auditd; no src_ip)", Fields: []string{FieldExe, FieldArgv, FieldCwd, FieldUID, FieldPID, FieldPPID, FieldComm, FieldParentComm, FieldAuditKey}},
+	{Kind: KindProcExec, Type: "runtime", Owner: "parser.auditd", Description: "A process was executed (auditd; no src_ip)", Fields: []string{FieldExe, FieldArgv, FieldCwd, FieldUID, FieldPID, FieldPPID, FieldComm, FieldParentComm, FieldAuditKey, FieldAUID}},
 	{Kind: FamilyDerived, Type: "derived", Owner: "planned (E6)", Description: "Events warden derives from other events", Family: true},
 	{Kind: FamilyCustom, Type: "custom", Owner: "parser.regex, parser.json", Description: "An operator's own kinds", Family: true},
 }
