@@ -244,7 +244,7 @@ func (e *Engine) Approve(ctx context.Context, id string) (model.Action, error) {
 		return a, fmt.Errorf("%w: %s", ErrRefusedNow, why)
 	}
 	key := activeKey(a.Kind, a.Target)
-	reason := "approved by operator"
+	reason := "approved by " + Actor(ctx)
 	var rec *model.Receipt
 	if dryrun {
 		a.Status = model.ActionDryRun
@@ -302,7 +302,7 @@ func (e *Engine) Reject(ctx context.Context, id string) (model.Action, error) {
 	}
 	a.Status = model.ActionRejected
 	// keep the hold so the same proposal is not re-asked immediately
-	if err := e.store.SaveAction(ctx, a, "rejected by operator", nil); err != nil {
+	if err := e.store.SaveAction(ctx, a, "rejected by "+Actor(ctx), nil); err != nil {
 		return a, err
 	}
 	e.publish(UpdateAction, a)
@@ -330,7 +330,7 @@ func (e *Engine) Unban(ctx context.Context, target string) (int, error) {
 			return n, err
 		}
 		r.Action.Status = model.ActionReverted
-		if err := e.store.SaveAction(ctx, r.Action, "reverted by operator", nil); err != nil {
+		if err := e.store.SaveAction(ctx, r.Action, "reverted by "+Actor(ctx), nil); err != nil {
 			return n, err
 		}
 		e.publish(UpdateAction, r.Action)
