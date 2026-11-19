@@ -1,7 +1,8 @@
 # Plan: installing warden on Linux, in Docker and in Kubernetes
 
 Status: D1 and D2 shipped in v0.3.0 (2026-11-18), with the first-boot bootstrap from
-D5 (cloud-init and Virtualizor recipes); the rest proposed. Phases are marked D0…D10. They pull part of R6
+D5 (cloud-init and Virtualizor recipes). D5 (the RareCloud kit, PR #197) and D6 (PR #187) shipped in
+v0.4.0 (2026-11-19), with G10 (PR #188); D11 (#173) is deferred until there is RareCloud access. The rest is proposed. Phases are marked D0…D10. They pull part of R6
 (`warden init`, v0.4) and R7 (container logs, v0.5) forward and use X1 (the
 decisions stream, [ADR 0008](adr/0008-deployment-model-and-integrations.md)).
 D6–D10 (proposed 2026-11-18, issues #157–#163) make the platform a detected

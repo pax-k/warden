@@ -7,14 +7,14 @@ Replanned 2026-11-19: see [MVP plan](mvp-plan.md).
 **Progress:**
 - 0a and 0b shipped in v0.2.0: sequence rules with `ssh-login-after-failures`
   (#24), and `internal/evidence` with `Assessment.EvidenceHash` (#32).
-- 0c landed in v0.4 (#3): the `decision_log` and `decision_labels` tables
+- 0c shipped in v0.4.0 (#3, PR #185): the `decision_log` and `decision_labels` tables
   behind the `DecisionLog` store role. Each analyst assessment writes a row
   with model id and served version, evidence hash, answers (the verdict for
   now) and the ids of the actions it proposed. Read with `GET /v1/decision-log`
   and `warden ctl decision-log`. Labels on an assessment apply to it only;
   labels on an incident or an action apply to every assessment of it. P0d
   writes them.
-- 0d landed in v0.4 (#4): operator labels from the incident page (Malicious /
+- 0d shipped in v0.4.0 (#4, PR #190): operator labels from the incident page (Malicious /
   Benign; Right / Wrong on the newest assessment) and `warden ctl mark ID
   benign|malicious|confirm|reject`, through `POST /v1/labels`. benign and
   malicious go on incidents; confirm and reject on assessments and actions.
