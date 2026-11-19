@@ -389,6 +389,13 @@ Anthropic keeps API inputs and outputs under its commercial terms and
 retention policy; check them before you set a key. A config written by
 hand without an `analyst:` block sends nothing.
 
+`analyst.anthropic` and `chat.anthropic` have a `fallbacks` setting, **on
+by default**: when the model declines a request (attack strings in logs
+can trip its safety classifiers), the Anthropic API serves it again on a
+fallback model it picks. The request stays with Anthropic. Set
+`fallbacks: false` under `config:` to turn it off. Whether this stays on
+by default is open in #294.
+
 
 ### The Jev scorer (shadow mode)
 
@@ -1031,6 +1038,10 @@ rules name CVEs (the shipped `nuclei-cves` pack):
   ```yaml
   auditors:
     - module: auditor.runtime
+      # config:
+      #   proc_root: /proc        # where processes are read
+      #   root_fs: /              # where executables and the package database are read
+      #   intel_dir: /var/lib/warden/intel   # enricher.cve's dir, for the CVEs an update fixed
   ```
 
   ```bash
