@@ -1333,6 +1333,30 @@ What it gets and does:
   `sends hub` line with the URL, and `warden ctl health` shows `hub`: `ok`,
   or `warn` after 10 minutes of failed pulls.
 
+### The fleet dashboard
+
+A hub built with the dashboard (the release packages are) serves it on its
+own address, `http://127.0.0.1:9480/` by default. Log in with
+`WARDEN_HUB_TOKEN` (at least 16 characters; with a shorter one the hub logs
+a warning and serves only the API). It shows one page, the fleet, and
+nothing else:
+
+- each host with when it last pushed (`quiet` after 15 minutes), its open
+  incidents, its bans in force, and the shared bans waiting there for its
+  operator, from which host;
+- hosts with shared bans waiting come first, then those with the most open
+  incidents.
+
+It is read only: approve, reject and unban on each host's own dashboard.
+To link each host to its dashboard, add its URL to `hub.yaml`:
+
+```yaml
+dashboards:
+  web1: https://web1.example.net:9478
+```
+
+The same view is `GET /hub/v1/fleet` with the operator token.
+
 ## Sending warden's conclusions to a SIEM
 
 Exporters ship **incidents, actions and audit findings** (not raw log lines)

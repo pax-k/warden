@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- **The fleet dashboard (W3).** `warden hub serve` serves the dashboard in
+  a hub mode, behind `WARDEN_HUB_TOKEN`: each host's last push, open
+  incidents, bans in force and the shared bans waiting there, with a link
+  to its own dashboard (`dashboards:` in `hub.yaml`). Read only. Also
+  `GET /hub/v1/fleet`.
 - Rule drafts work for any pack section that allows them, written as
   `<section>: [entry]`; a bare rule is still a threshold draft. Threshold
   rules take `lang:` for their `when:` condition (`expr`, the default); an
