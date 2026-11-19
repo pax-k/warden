@@ -6,6 +6,7 @@ import {
   Bot,
   FileSearch,
   Inbox,
+  ListChecks,
   LogOut,
   type LucideIcon,
   MessageSquare,
@@ -47,6 +48,7 @@ const NAV: NavItem[] = [
   { to: "/system", label: "System", icon: Server, key: "7" },
   { to: "/inbox", label: "Inbox", icon: Inbox, key: "8" },
   { to: "/agent", label: "Agent activity", icon: Bot, key: "9" },
+  { to: "/decisions", label: "Decisions", icon: ListChecks, key: "0" },
 ];
 
 function isTyping(e: KeyboardEvent): boolean {

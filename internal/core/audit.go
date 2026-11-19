@@ -156,6 +156,35 @@ func (e *Engine) RunAudit(ctx context.Context) (*AuditResult, error) {
 	return res, nil
 }
 
+// hardenAuditors are the auditors whose findings carry typed fixes (F1).
+var hardenAuditors = map[string]bool{"auditor.sshd": true, "auditor.sysctl": true}
+
+// HardenFindings runs the configured sshd and sysctl auditors now and
+// returns their findings with the typed fixes the store does not keep, for
+// the dashboard's harden plan. They only read files. ok is false when
+// neither auditor is configured.
+func (e *Engine) HardenFindings(ctx context.Context) (fs []model.Finding, ok bool, err error) {
+	for _, a := range e.auditors {
+		if !hardenAuditors[a.module] {
+			continue
+		}
+		ok = true
+		actx, cancel := context.WithTimeout(ctx, time.Minute)
+		got, aerr := a.a.Audit(actx)
+		cancel()
+		if aerr != nil {
+			return nil, true, fmt.Errorf("%s: %w", a.name, aerr)
+		}
+		for i := range got {
+			if got[i].Auditor == "" {
+				got[i].Auditor = a.name
+			}
+		}
+		fs = append(fs, got...)
+	}
+	return fs, ok, nil
+}
+
 func (e *Engine) auditLoop(ctx context.Context) {
 	if len(e.auditors) == 0 {
 		return

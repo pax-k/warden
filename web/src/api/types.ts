@@ -8,7 +8,7 @@
 
 import type { AuditNote, AuditSummary, Rate, WatchStatus } from "./gen/core";
 import type { Evidence } from "./gen/evidence";
-import type { Action, Event, Finding, Incident, Receipt, Severity } from "./gen/model";
+import type { Action, Event, Finding, Fix, Incident, Receipt, Runtime, Severity } from "./gen/model";
 import type { ActionRow, Bucket, SourceStat } from "./gen/store";
 
 export type {
@@ -22,6 +22,7 @@ export type {
   PackInfo,
   Rate,
   RuleStatus,
+  ScanStatus,
   Status,
 } from "./gen/core";
 export type { Outcome as SimOutcome, Result as SimResult } from "./gen/drafts";
@@ -40,8 +41,10 @@ export type {
   Finding,
   Incident,
   Labels,
+  Link,
   Proposal,
   Receipt,
+  Runtime,
   Severity,
   Signal,
   Verdict,
@@ -143,10 +146,47 @@ export interface IpSummary {
   ban?: Receipt;
 }
 
+/** What a module sends off the host (ADR 0011, pkg/module.Sends). */
+export type Sends = "nothing" | "own" | "attacker" | "host";
+
 export interface ModuleView {
   name: string;
   module: string;
   tag?: string;
+  /** The module's declared outbound label; absent when it declares none. */
+  sends?: Sends;
+  /** Where it sends to, for every label but "nothing". */
+  to?: string;
+}
+
+/** GET /v1/runtimes: auditor.runtime's last inventory (E1a). */
+export interface RuntimesView {
+  time?: string;
+  runtimes: Runtime[];
+}
+
+/** One fix in a harden plan (internal/harden.Entry). */
+export interface HardenEntry {
+  check: string;
+  fix: Fix;
+  file: string;
+  line: string;
+  status: "apply" | "risky" | "overridden" | "skipped";
+  reason?: string;
+}
+
+/** GET /v1/harden/plan: what `sudo warden harden apply` would write (F1). */
+export interface HardenPlanView {
+  /** False when neither auditor.sshd nor auditor.sysctl is configured. */
+  auditors: boolean;
+  plan?: {
+    created: string;
+    entries: HardenEntry[];
+    /** Target file to unified diff. */
+    diffs: Record<string, string>;
+    /** Files the daemon could not read; the plan may miss an override. */
+    partial?: string[];
+  };
 }
 
 /** A policy rule with every matcher (internal/ctl policyRuleView). Empty matches anything. */
@@ -170,6 +210,11 @@ export interface PolicyRule {
 export interface ConfigView {
   host: string;
   data_dir: string;
+  /** The files and profiles this config was merged from, in order. */
+  layers: string[];
+  profiles: string[];
+  /** Every enabled module that sends data off the host (as warden doctor lists them). */
+  outbound: ModuleView[];
   pipeline: { queue_size: number; retention: number };
   correlation_window: number;
   policy: {
@@ -187,6 +232,7 @@ export interface ConfigView {
   detectors: ModuleView[];
   auditors: ModuleView[];
   notifiers: ModuleView[];
+  exporters: ModuleView[];
   actuators: ModuleView[];
   enforcer: {
     embedded: boolean;
@@ -196,6 +242,8 @@ export interface ConfigView {
   };
   rules: { dirs: string[]; on_error: "keep" | "fail" };
   analyst: { enabled: boolean; module: string; min_severity: Severity; daily_budget: number };
+  /** The Jev scorer (J1); the cascade (J3) runs when it is enabled and shadow is false. */
+  scorer: { enabled: boolean; module: string; min_severity: Severity; shadow: boolean; thresholds: string };
   audit: { every: number; summarize: boolean };
   reporting: { alert_min_severity: Severity; digest_every: number };
 }

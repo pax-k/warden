@@ -19,11 +19,14 @@ import (
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/core"
 	"github.com/pax-k/warden/internal/ctl"
+	"github.com/pax-k/warden/internal/harden"
 	"github.com/pax-k/warden/internal/replay"
 	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/pkg/model"
+	"gopkg.in/yaml.v3"
 
 	_ "github.com/pax-k/warden/modules/actuator/dryrun"
+	_ "github.com/pax-k/warden/modules/auditor/sshd"
 	_ "github.com/pax-k/warden/modules/detector/pathprobe"
 	_ "github.com/pax-k/warden/modules/detector/threshold"
 	_ "github.com/pax-k/warden/modules/parser/nginx"
@@ -473,6 +476,109 @@ func TestHardenOnlyFromRoot(t *testing.T) {
 			if resp.StatusCode != want {
 				t.Errorf("%s: %d, want %d", actor, resp.StatusCode, want)
 			}
+		}
+	})
+}
+
+// The dashboard's harden plan audits sshd now and reads files only (F1);
+// the root command still applies it.
+func TestHardenPlanAPI(t *testing.T) {
+	withReplayed(t, func(_ *core.Engine, srv *httptest.Server) {
+		var out struct {
+			Auditors bool         `json:"auditors"`
+			Plan     *harden.Plan `json:"plan"`
+		}
+		if code := get(t, srv, "/v1/harden/plan", &out); code != 200 || out.Auditors || out.Plan != nil {
+			t.Fatalf("no sshd or sysctl auditor: %d %+v", code, out)
+		}
+	})
+
+	root := t.TempDir()
+	conf := filepath.Join(root, "etc/ssh/sshd_config")
+	if err := os.MkdirAll(filepath.Dir(conf), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(conf, []byte("Include /etc/ssh/sshd_config.d/*.conf\nPermitRootLogin yes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	defer ctl.SetHardenRoot(root)()
+	// withReplayed left the working directory at the repository root.
+	cfg, err := config.Load("testdata/replay.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec config.ModuleSpec
+	if err := yaml.Unmarshal([]byte("module: auditor.sshd\nconfig: {path: "+conf+"}\n"), &spec); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Auditors = append(cfg.Auditors, spec)
+	_, err = replay.Run(context.Background(), cfg, []replay.Input{{Path: "testdata/auth.log"}},
+		replay.Options{Now: time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC), After: func(_ context.Context, e *core.Engine) error {
+			srv := httptest.NewServer(ctl.Handler(e))
+			defer srv.Close()
+			var out struct {
+				Auditors bool         `json:"auditors"`
+				Plan     *harden.Plan `json:"plan"`
+			}
+			if code := get(t, srv, "/v1/harden/plan", &out); code != 200 || !out.Auditors || out.Plan == nil {
+				t.Fatalf("plan: %d %+v", code, out)
+			}
+			var root *harden.Entry
+			for i, en := range out.Plan.Entries {
+				if en.Fix.Key == "PermitRootLogin" {
+					root = &out.Plan.Entries[i]
+				}
+			}
+			if root == nil || root.File != harden.SSHDDropIn || root.Status != harden.StatusApply {
+				t.Fatalf("PermitRootLogin entry = %+v in %+v", root, out.Plan.Entries)
+			}
+			return nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, harden.SSHDDropIn)); !os.IsNotExist(err) {
+		t.Fatalf("the plan wrote the drop-in: %v", err)
+	}
+}
+
+// Scan status is off without scan.roots, and says so.
+func TestScanStatusAPI(t *testing.T) {
+	withReplayed(t, func(_ *core.Engine, srv *httptest.Server) {
+		var out core.ScanStatus
+		if code := get(t, srv, "/v1/scan/status", &out); code != 200 || out.Enabled || out.Roots == nil || out.LastRun != nil {
+			t.Fatalf("scan status: %d %+v", code, out)
+		}
+	})
+}
+
+// The config view names its layers, the cascade's state and what each
+// module sends off the host (ADR 0011).
+func TestConfigViewSends(t *testing.T) {
+	withReplayed(t, func(_ *core.Engine, srv *httptest.Server) {
+		var v struct {
+			Layers  []string `json:"layers"`
+			Sources []struct {
+				Module string `json:"module"`
+				Sends  string `json:"sends"`
+			} `json:"sources"`
+			Outbound []any `json:"outbound"`
+			Scorer   struct {
+				Enabled bool `json:"enabled"`
+				Shadow  bool `json:"shadow"`
+			} `json:"scorer"`
+		}
+		if code := get(t, srv, "/v1/config", &v); code != 200 {
+			t.Fatalf("config: %d", code)
+		}
+		if len(v.Layers) == 0 || v.Layers[len(v.Layers)-1] != "testdata/replay.yaml" {
+			t.Errorf("layers = %v, want warden's file last", v.Layers)
+		}
+		if v.Outbound == nil {
+			t.Error("outbound is null, want a list")
+		}
+		if v.Scorer.Enabled || !v.Scorer.Shadow {
+			t.Errorf("scorer = %+v, want off and in shadow by default", v.Scorer)
 		}
 	})
 }

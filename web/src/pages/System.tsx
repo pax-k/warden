@@ -1,7 +1,7 @@
 import { useConfig, useHealth, useStatus } from "../api/queries";
-import type { ModuleView, PolicyRule } from "../api/types";
+import type { ModuleView, PolicyRule, Sends } from "../api/types";
 import { KeysPanel } from "../components/Keys";
-import { cn, ErrorNote, Field, PageHeader, Panel, Spinner, TimeAgo } from "../components/kit";
+import { Badge, cn, Empty, ErrorNote, Field, PageHeader, Panel, Spinner, TimeAgo } from "../components/kit";
 import { compactNumber, formatDuration } from "../lib/format";
 
 export function System() {
@@ -68,6 +68,21 @@ export function System() {
             <Field label="Data directory">
               <span className="mono">{c.data_dir}</span>
             </Field>
+            <Field label="Config">
+              <ol className="space-y-0.5">
+                {c.layers.map((l) => (
+                  <li key={l} className="mono text-[12px]">
+                    {l}
+                  </li>
+                ))}
+              </ol>
+              {c.layers.length > 1 && (
+                <div className="text-[11px] text-faint">
+                  Merged in this order; later files win. warden config explain shows where each value came
+                  from.
+                </div>
+              )}
+            </Field>
             <Field label="Event retention">{formatDuration(c.pipeline.retention)}</Field>
             <Field label="Pipeline queue">
               <span className="tnum">{c.pipeline.queue_size}</span> records per stage
@@ -133,6 +148,7 @@ export function System() {
             <Mods label="Actuators" items={c.actuators} />
             <Mods label="Auditors" items={c.auditors} />
             <Mods label="Notifiers" items={c.notifiers} />
+            <Mods label="Exporters" items={c.exporters} />
             <Field label="Analyst">
               {c.analyst.enabled ? (
                 <span>
@@ -143,8 +159,20 @@ export function System() {
                 <span className="text-faint">off</span>
               )}
             </Field>
+            <Field label="Scorer">
+              {c.scorer.enabled ? (
+                <span>
+                  <span className="mono">{c.scorer.module}</span>, {c.scorer.min_severity}+ incidents,{" "}
+                  {c.scorer.shadow ? "shadow (recorded only)" : "cascade on"}
+                </span>
+              ) : (
+                <span className="text-faint">off</span>
+              )}
+            </Field>
           </dl>
         </Panel>
+
+        <OutboundPanel items={c.outbound} />
 
         <Panel title="Enforcement and reporting">
           <dl>
@@ -231,10 +259,78 @@ function Mods({ label, items }: { label: string; items: ModuleView[] }) {
               {m.module}
               {m.name !== m.module && <span className="text-muted-foreground"> ({m.name})</span>}
               {m.tag && <span className="text-faint"> tag={m.tag}</span>}
+              {m.sends && m.sends !== "nothing" && <SendsBadge sends={m.sends} />}
             </li>
           ))}
         </ul>
       )}
     </Field>
+  );
+}
+
+const SENDS_TEXT: Record<Sends, string> = {
+  nothing: "nothing",
+  own: "own requests",
+  attacker: "attacker data",
+  host: "host data",
+};
+
+const SENDS_HINT: Record<Sends, string> = {
+  nothing: "No outbound traffic.",
+  own: "Only this host's own requests, such as feed and GeoIP downloads.",
+  attacker: "Attacker addresses or text they sent: log lines, user agents, paths.",
+  host: "Facts about this host: evidence, audit findings, config.",
+};
+
+function SendsBadge({ sends }: { sends: Sends }) {
+  return (
+    <Badge
+      title={SENDS_HINT[sends]}
+      className={cn(
+        "ml-1.5 font-sans",
+        sends === "host" || sends === "attacker" ? "bg-warn/15 text-warn" : "",
+      )}
+    >
+      sends {SENDS_TEXT[sends]}
+    </Badge>
+  );
+}
+
+/** Every enabled module that sends data off the host, with where it goes (ADR 0011). */
+function OutboundPanel({ items }: { items: ModuleView[] }) {
+  return (
+    <Panel title="What leaves this host">
+      {items.length === 0 ? (
+        <Empty title="Nothing">No enabled module sends data off this host.</Empty>
+      ) : (
+        <ul>
+          {items.map((m) => (
+            <li
+              key={m.name}
+              className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 border-b border-border/60 px-3 py-2 last:border-0"
+            >
+              <span className="mono text-[12px]">{m.name}</span>
+              {m.sends ? (
+                <SendsBadge sends={m.sends} />
+              ) : (
+                <Badge className="bg-warn/15 text-warn">undeclared</Badge>
+              )}
+              <span className="col-span-2 text-[12px] text-muted-foreground">
+                {m.sends ? (
+                  <>
+                    to <span className="mono">{m.to}</span>. {SENDS_HINT[m.sends]}
+                  </>
+                ) : (
+                  "This module declares no sends label: what it sends is unknown."
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="border-t border-border/60 px-3 py-2 text-[11px] text-faint">
+        A module that needs an API key sends nothing until the key is set. warden doctor says which are idle.
+      </p>
+    </Panel>
   );
 }

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Added
+- **The dashboard catches up with v0.4 and v0.5.** An incident lists the
+  signals that joined it through a shared file, folder or pid, with the
+  reason, and its containers. Events filter on every kind, including
+  `service.fault`, `proc.exec`, `file.created`, `file.yara` and
+  `host.harden`. Posture shows the hardening plan for the sshd and sysctl
+  findings (`GET /v1/harden/plan`, read only: applying stays
+  `sudo warden harden apply`) with the applies recorded on the host, the
+  YARA scan's last run, unrun packs and queue (`GET /v1/scan/status`), and
+  the running services from `auditor.runtime`. A new **Decisions** page
+  lists the whole decision log and every label, per model with failures,
+  tokens, latency and how often you marked it right or wrong, and says
+  whether the cascade is off, in shadow or on. System lists the config
+  files merged, the exporters, the scorer, and what each enabled module
+  sends off the host. `GET /v1/config` gains `layers`, `profiles`,
+  `outbound`, `exporters`, `scorer` and a `sends` label per module.
+
 ## v0.5.0 — 2026-11-19
 
 "MVP": one thin slice of every pillar, working together on one host and

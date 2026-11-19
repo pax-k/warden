@@ -6,6 +6,20 @@ import { Search } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { api } from "../api/client";
+import {
+  type Kind,
+  KindAuthFail,
+  KindAuthInvalid,
+  KindAuthOK,
+  KindAuthPreauth,
+  KindFileCreated,
+  KindFileYara,
+  KindHarden,
+  KindHTTPRequest,
+  KindIntegrationFinding,
+  KindProcExec,
+  KindServiceFault,
+} from "../api/gen/model";
 import { useHistogram } from "../api/queries";
 import type { Event } from "../api/types";
 import { type Column, columnHelper, features } from "../components/DataTable";
@@ -33,7 +47,20 @@ export interface EventSearch {
   since?: string;
 }
 
-const KINDS = ["auth.fail", "auth.invalid_user", "auth.preauth_disconnect", "auth.ok", "http.req"];
+/** Every event kind the daemon declares (pkg/model), from the generated types. */
+const KINDS: Kind[] = [
+  KindAuthFail,
+  KindAuthInvalid,
+  KindAuthPreauth,
+  KindAuthOK,
+  KindHTTPRequest,
+  KindServiceFault,
+  KindProcExec,
+  KindFileCreated,
+  KindFileYara,
+  KindHarden,
+  KindIntegrationFinding,
+];
 const RANGES = ["15m", "1h", "6h", "24h", "7d"];
 
 const GRID = "grid grid-cols-[9.5rem_11rem_10rem_6rem_1fr] gap-2";

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useFindings, useRunAudit } from "../api/queries";
 import { type Finding, SEVERITIES, type Severity } from "../api/types";
 import { useAsk } from "../components/chat-context";
+import { HardenPanel, RuntimesPanel, ScanPanel } from "../components/HostChecks";
 import { Button, cn, Empty, ErrorNote, PageHeader, Panel, SeverityBadge, Spinner } from "../components/kit";
 import { relativeTime, severityRank, ulidTime } from "../lib/format";
 
@@ -29,7 +30,7 @@ export function Posture() {
         title="Posture"
         sub={
           ranAt
-            ? `Last host audit ${relativeTime(ranAt.toISOString(), Date.now())}. Findings are read-only observations; warden does not change system settings.`
+            ? `Last host audit ${relativeTime(ranAt.toISOString(), Date.now())}. Findings are read-only observations; only sudo warden harden apply changes settings, on the host.`
             : "Host audit findings."
         }
       >
@@ -130,6 +131,12 @@ export function Posture() {
           </ul>
         )}
       </Panel>
+
+      <HardenPanel />
+      <div className="grid gap-3 lg:grid-cols-2">
+        <ScanPanel />
+        <RuntimesPanel />
+      </div>
     </div>
   );
 }

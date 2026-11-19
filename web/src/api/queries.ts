@@ -59,6 +59,18 @@ export const useDecisionLog = (incident: string) =>
 export const useLabels = (incident: string) =>
   useQuery({ queryKey: ["labels", incident], queryFn: () => api.labels({ incident }) });
 
+/** The whole decision log, newest first (P0c). */
+export const useDecisions = (f: { by?: string; since?: string; limit?: number }) =>
+  useQuery({
+    queryKey: ["decision-log", "all", f],
+    queryFn: () => api.decisionLog(f),
+    placeholderData: keepPreviousData,
+  });
+
+/** Every operator label, newest first (P0d). */
+export const useAllLabels = (limit = 200) =>
+  useQuery({ queryKey: ["labels", "all", limit], queryFn: () => api.labels({ limit }) });
+
 export const useActions = (f: Parameters<typeof api.actions>[0]) =>
   useQuery({ queryKey: ["actions", f], queryFn: () => api.actions(f), placeholderData: keepPreviousData });
 
@@ -68,6 +80,13 @@ export const useAction = (id: string) =>
 export const useBans = () => useQuery({ queryKey: ["bans"], queryFn: api.bans, refetchInterval: 60_000 });
 
 export const useFindings = () => useQuery({ queryKey: ["findings"], queryFn: api.findings });
+/** auditor.runtime's inventory; it changes with each audit. */
+export const useRuntimes = () => useQuery({ queryKey: ["findings", "runtimes"], queryFn: api.runtimes });
+/** Audits sshd and sysctl on each fetch, so it is fetched on demand. */
+export const useHardenPlan = (enabled: boolean) =>
+  useQuery({ queryKey: ["findings", "harden"], queryFn: api.hardenPlan, enabled, staleTime: 60_000 });
+export const useScanStatus = () =>
+  useQuery({ queryKey: ["findings", "scan"], queryFn: api.scanStatus, refetchInterval: 60_000 });
 
 /** The hub's fleet view (hub mode only). */
 export const useFleet = () => useQuery({ queryKey: ["fleet"], queryFn: api.fleet, refetchInterval: 30_000 });

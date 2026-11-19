@@ -367,12 +367,58 @@ type moduleView struct {
 	Name   string `json:"name"`
 	Module string `json:"module"`
 	Tag    string `json:"tag,omitempty"`
+	// Sends and To are the module's declared outbound label (ADR 0011);
+	// Sends is empty when the module declares none.
+	Sends module.Sends `json:"sends,omitempty"`
+	To    string       `json:"to,omitempty"`
+}
+
+func newModuleView(sp config.ModuleSpec) moduleView {
+	v := moduleView{Name: sp.DisplayName(), Module: sp.Module, Tag: sp.Tag}
+	if o, ok := module.SendsOf(sp.Module); ok {
+		v.Sends, v.To = o.Sends, o.To
+	}
+	return v
 }
 
 func moduleViews(specs []config.ModuleSpec) []moduleView {
 	out := make([]moduleView, 0, len(specs))
 	for i := range specs {
-		out = append(out, moduleView{Name: specs[i].DisplayName(), Module: specs[i].Module, Tag: specs[i].Tag})
+		out = append(out, newModuleView(specs[i]))
+	}
+	return out
+}
+
+// outboundViews lists every enabled module that sends data off the host,
+// as warden doctor does: the module lists, then the analyst, chat, scorer
+// and the proactive agent. The hub pull is not a module and is left out.
+func outboundViews(c *config.Config) []moduleView {
+	var specs []config.ModuleSpec
+	for _, l := range [][]config.ModuleSpec{c.Sources, c.Parsers, c.Enrichers, c.Detectors, c.Auditors, c.Notifiers, c.Exporters, c.Enforcer.Actuators} {
+		specs = append(specs, l...)
+	}
+	if c.Analyst.Enabled {
+		specs = append(specs, c.Analyst.ModuleSpec)
+	}
+	if c.Chat.Enabled {
+		specs = append(specs, c.Chat.ModuleSpec)
+	}
+	if c.Scorer.Enabled {
+		specs = append(specs, c.Scorer.ModuleSpec)
+	}
+	if c.Agent.Proactive() {
+		sp := c.Agent.ModuleSpec
+		if sp.Name == "" {
+			sp.Name = "agent (" + sp.Module + ")"
+		}
+		specs = append(specs, sp)
+	}
+	out := []moduleView{}
+	for _, sp := range specs {
+		v := newModuleView(sp)
+		if v.Sends != module.SendsNothing {
+			out = append(out, v) // undeclared ones too: what they send is unknown
+		}
 	}
 	return out
 }
@@ -409,6 +455,9 @@ func configView(e *core.Engine) map[string]any {
 	return map[string]any{
 		"host":               c.Host,
 		"data_dir":           c.DataDir,
+		"layers":             emptyIfNil(c.Layers),
+		"profiles":           emptyIfNil(c.Profiles),
+		"outbound":           outboundViews(c),
 		"pipeline":           map[string]any{"queue_size": c.Pipeline.QueueSize, "retention": c.Pipeline.Retention},
 		"correlation_window": c.Correlation.Window,
 		"policy": map[string]any{
@@ -422,12 +471,16 @@ func configView(e *core.Engine) map[string]any {
 		"detectors": moduleViews(c.Detectors),
 		"auditors":  moduleViews(c.Auditors),
 		"notifiers": moduleViews(c.Notifiers),
+		"exporters": moduleViews(c.Exporters),
 		"actuators": moduleViews(c.Enforcer.Actuators),
 		"enforcer": map[string]any{"embedded": c.Enforcer.Embedded, "on_unreachable": c.Enforcer.OnUnreachable,
 			"queue_size": c.Enforcer.QueueSize, "queue_timeout": c.Enforcer.QueueTimeout},
 		"rules": map[string]any{"dirs": emptyIfNil(c.Rules.Dirs), "on_error": c.Rules.OnError},
 		"analyst": map[string]any{"enabled": c.Analyst.Enabled, "module": c.Analyst.Module, "min_severity": c.Analyst.MinSeverity,
 			"daily_budget": c.Analyst.DailyBudget},
+		// The cascade (J3) runs only when the scorer is on and shadow is false.
+		"scorer": map[string]any{"enabled": c.Scorer.Enabled, "module": c.Scorer.Module, "min_severity": c.Scorer.MinSeverity,
+			"shadow": c.Scorer.Shadow == nil || *c.Scorer.Shadow, "thresholds": c.Scorer.Thresholds},
 		"audit":     map[string]any{"every": c.Audit.Every, "summarize": c.Audit.Summarize},
 		"reporting": map[string]any{"alert_min_severity": c.Reporting.AlertMinSeverity, "digest_every": c.Reporting.DigestEvery},
 	}

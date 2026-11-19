@@ -4,6 +4,7 @@ import { useAgent } from "./api/queries";
 import type { Severity } from "./api/types";
 import { Actions } from "./pages/Actions";
 import { Agent } from "./pages/Agent";
+import { Decisions } from "./pages/Decisions";
 import { type EventSearch, Events } from "./pages/Events";
 import { Inbox } from "./pages/Inbox";
 import { IncidentDetail, type IncidentSearch, Incidents } from "./pages/Incidents";
@@ -50,6 +51,12 @@ const incidentRoute = createRoute({
   },
 });
 
+const decisionsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/decisions",
+  component: Decisions,
+});
+
 const actionsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/actions", component: Actions });
 
 const eventsRoute = createRoute({
@@ -93,6 +100,7 @@ const routeTree = rootRoute.addChildren([
   incidentsRoute,
   incidentRoute,
   actionsRoute,
+  decisionsRoute,
   eventsRoute,
   postureRoute,
   rulesRoute,
