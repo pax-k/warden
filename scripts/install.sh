@@ -33,16 +33,6 @@ ARCHES="amd64 arm64"
 say() { printf 'warden-install: %s\n' "$*"; }
 die() { printf 'warden-install: error: %s\n' "$*" >&2; exit 1; }
 
-REPO=${WARDEN_REPO:-$DEFAULT_REPO}
-case "$REPO" in
-  */*/* | /* | */ | *[!A-Za-z0-9._/-]*) die "WARDEN_REPO must be owner/name, got: $REPO" ;;
-  */*) ;;
-  *) die "WARDEN_REPO must be owner/name, got: $REPO" ;;
-esac
-# The cosign identity is the release workflow of that repository, at a tag.
-# Dots are escaped because the identity is a regular expression.
-SIGNER="^https://github\\.com/$(printf '%s' "$REPO" | sed 's/\./\\./g')/\\.github/workflows/release\\.yml@refs/tags/v"
-ISSUER=https://token.actions.githubusercontent.com
 has() { command -v "$1" >/dev/null 2>&1; }
 
 fetch() { # url dest
@@ -97,6 +87,17 @@ uninstall() {
 [ "$(id -u)" = 0 ] || die "run as root: curl -fsSL .../install.sh | sudo sh"
 [ "${1:-}" = --uninstall ] && { uninstall; exit 0; }
 [ $# -eq 0 ] || die "unknown argument: $1 (only --uninstall)"
+
+REPO=${WARDEN_REPO:-$DEFAULT_REPO}
+case "$REPO" in
+  */*/* | /* | */ | *[!A-Za-z0-9._/-]*) die "WARDEN_REPO must be owner/name, got: $REPO" ;;
+  */*) ;;
+  *) die "WARDEN_REPO must be owner/name, got: $REPO" ;;
+esac
+# The cosign identity is the release workflow of that repository, at a tag.
+# Dots are escaped because the identity is a regular expression.
+SIGNER="^https://github\\.com/$(printf '%s' "$REPO" | sed 's/\./\\./g')/\\.github/workflows/release\\.yml@refs/tags/v"
+ISSUER=https://token.actions.githubusercontent.com
 
 case "$(uname -m)" in
   x86_64 | amd64) arch=amd64 ;;

@@ -103,7 +103,8 @@ make vm-lab-upgrade
 ```
 
 On a fresh VM (`warden-lab-upgrade` for debian-12; `WARDEN_VM_DISTRO` picks
-another distro), [guest-upgrade.sh](../deploy/vm/guest-upgrade.sh):
+another distro, `WARDEN_UPGRADE_VM` another name; the VM is deleted and
+recreated on every run), [guest-upgrade.sh](../deploy/vm/guest-upgrade.sh):
 
 1. installs the v0.3.0 `.deb` from the GitHub release, checked against that
    release's `checksums.txt` and cached in `build/vm-lab/`;

@@ -170,6 +170,7 @@ func TestInstallScriptRepo(t *testing.T) {
 	cases := []struct {
 		name       string
 		repo       string // WARDEN_REPO, empty for the default
+		args       []string
 		machine    string // uname -m
 		wantSigner string // the --certificate-identity-regexp passed to cosign
 		wantErr    string
@@ -182,6 +183,8 @@ func TestInstallScriptRepo(t *testing.T) {
 		{name: "extra path", repo: "a/b/c", machine: "x86_64", wantErr: "WARDEN_REPO must be owner/name"},
 		{name: "regexp chars", repo: "a/b.*", machine: "x86_64", wantErr: "WARDEN_REPO must be owner/name"},
 		{name: "unknown arch", machine: "riscv64", wantErr: "releases exist for " + facts["WARDEN_ARCHES"]},
+		// --uninstall never uses the repository, so a bad one must not block it.
+		{name: "uninstall ignores repo", repo: "evil", machine: "x86_64", args: []string{"--uninstall"}, wantErr: "warden is not installed"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -214,7 +217,7 @@ func TestInstallScriptRepo(t *testing.T) {
 				writeFile(t, filepath.Join(bin, name), "#!/bin/sh\n"+body+"\n", 0o755)
 			}
 
-			cmd := exec.Command(sh, script)
+			cmd := exec.Command(sh, append([]string{script}, tc.args...)...)
 			cmd.Env = []string{
 				"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 				"STUB_ASSETS=" + assets,

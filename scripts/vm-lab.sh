@@ -18,9 +18,12 @@
 # (default: warden-lab for debian-12, else warden-lab-<distro>, e.g.
 # warden-lab-ubuntu-2404). WARDEN_VM_ARCH=x86_64|aarch64 picks the VM's
 # architecture (default: the host's; the other one runs emulated, slowly).
-# WARDEN_UPGRADE_FROM sets the release the upgrade test starts from (0.3.0).
+# WARDEN_UPGRADE_FROM sets the release the upgrade test starts from (0.3.0);
+# WARDEN_UPGRADE_VM names its VM, deleted and recreated on every run
+# (default: <lab VM name>-upgrade).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+SELF="$PWD/scripts/vm-lab.sh"   # for re-running this script after the cd
 . ./release-facts.env
 
 DISTRO="${WARDEN_VM_DISTRO:-debian-12}"
@@ -53,13 +56,14 @@ up() {
     Running) echo "$VM is running" ;;
     "")
       check_distro "$DISTRO"
-      local tpl args=()
-      tpl=$(mktemp -d)/warden-lab.yaml
-      cat "deploy/vm/images/$DISTRO.yaml" "$TEMPLATE" > "$tpl"
+      local tmpd args=() rc=0
+      tmpd=$(mktemp -d)
+      cat "deploy/vm/images/$DISTRO.yaml" "$TEMPLATE" > "$tmpd/warden-lab.yaml"
       [ -n "${WARDEN_VM_ARCH:-}" ] && args+=(--arch="$WARDEN_VM_ARCH")
       echo "creating $VM ($DISTRO${WARDEN_VM_ARCH:+, $WARDEN_VM_ARCH})"
-      limactl start --tty=false --name="$VM" ${args[@]+"${args[@]}"} "$tpl"
-      rm -rf "$(dirname "$tpl")"
+      limactl start --tty=false --name="$VM" ${args[@]+"${args[@]}"} "$tmpd/warden-lab.yaml" || rc=$?
+      rm -rf "$tmpd"
+      return "$rc"
       ;;
     *) limactl start --tty=false "$VM" ;;
   esac
@@ -116,12 +120,12 @@ matrix() {
   local d failed=0 results=()
   for d in $WARDEN_LAB_DISTROS; do
     echo "===== $d"
-    if WARDEN_VM_DISTRO="$d" WARDEN_VM="$(default_vm "$d")" "$0" all; then
+    if WARDEN_VM_DISTRO="$d" WARDEN_VM="$(default_vm "$d")" "$SELF" all; then
       results+=("$d PASS")
     else
       results+=("$d FAIL"); failed=1
     fi
-    WARDEN_VM_DISTRO="$d" WARDEN_VM="$(default_vm "$d")" "$0" stop || true
+    WARDEN_VM_DISTRO="$d" WARDEN_VM="$(default_vm "$d")" "$SELF" stop || true
   done
   echo "===== matrix"
   printf '  %s\n' "${results[@]}"
@@ -148,7 +152,8 @@ fetch_release_deb() {
   done
   want=$(awk -v f="$file" '$2 == f { print $1 }' "$dir/checksums.txt")
   got=$(shasum -a 256 "$dir/$file" | cut -d' ' -f1)
-  [ -n "$want" ] && [ "$want" = "$got" ] || { rm -f "$dir/$file"; echo "checksum mismatch for $file" >&2; return 1; }
+  # On a mismatch drop both cached files, so the next run downloads them again.
+  [ -n "$want" ] && [ "$want" = "$got" ] || { rm -f "$dir/$file" "$dir/checksums.txt"; echo "checksum mismatch for $file" >&2; return 1; }
   echo "$dir/$file"
 }
 
@@ -167,7 +172,8 @@ build_branch_deb() {
 # attacker banned, then install this tree's package over it and check that
 # config, state and the ban are kept and that migrations ran once.
 upgrade() {
-  [ "${WARDEN_VM:-}" ] || VM="$(default_vm "$DISTRO")-upgrade"
+  # Its own VM, never the one WARDEN_VM names: this one is deleted first.
+  VM="${WARDEN_UPGRADE_VM:-$(default_vm "$DISTRO")-upgrade}"
   [ -z "$(vm_status)" ] || limactl delete --force "$VM"
   up
   local goarch old new
@@ -192,5 +198,5 @@ case "${1:-all}" in
   shell)   require_running; limactl shell "$VM" ;;
   stop)    limactl stop "$VM" ;;
   destroy) limactl delete --force "$VM" ;;
-  *) sed -n '2,21p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,23p' "$SELF" >&2; exit 2 ;;
 esac
