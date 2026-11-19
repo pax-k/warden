@@ -56,8 +56,14 @@ type Section struct {
 	// inside its module (its fixtures run through them).
 	BuiltinUnits func(r Rules) ([]Unit, error)
 	// Install, for data sections, hands the section's content from every
-	// active pack (built-in first) to the module that uses it.
-	Install func(all []Rules) error
+	// active operator pack to the module that uses it.
+	Install func(all []Installed) error
+}
+
+// Installed is one active pack's content for a section.
+type Installed struct {
+	PackID string
+	Rules  Rules
 }
 
 var (

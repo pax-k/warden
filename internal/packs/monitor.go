@@ -113,7 +113,8 @@ func (r *Reloader) scheduleBacktests(res *Result) {
 		}
 		p := res.pack(in.ID)
 		key := in.ID + "@" + in.Hash
-		if p == nil || r.btQueue[key] {
+		// Data-only packs (ua_classes, yara) have no detector to replay.
+		if p == nil || !res.compiles(in.ID) || r.btQueue[key] {
 			continue
 		}
 		r.btQueue[key] = true

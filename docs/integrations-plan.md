@@ -128,11 +128,14 @@ incidents / operator verdicts ─► notifier.sighting ─► OpenCTI / MISP
     modules (pe/elf/hash/math), uses RE2 regex semantics, and is young (24 stars,
     last pushed 2026-10-31).
   - It is built for webshell and source scanning, which is warden's main use case.
-  - Its regex runs RE2-in-WASM through wazero.
+  - Its regex runs RE2 through go-re2. Since go-re2 v1.13 (what yargo v0.4.3
+    uses) that is WASM translated to Go (wasm2go), not wazero: no cgo and no
+    executable memory (checked 2026-11-19, I7a).
 - **`yr` CLI:** has `scan -o ndjson`, `--compiled-rules` and `check`/`fmt`. Its
   release binaries are glibc-only, and its JIT needs executable memory.
-- **The daemon sets `MemoryDenyWriteExecute=yes`.** Neither engine should run inside it:
-  wazero's compiler and wasmtime's JIT both want `PROT_EXEC` mappings.
+- **The daemon sets `MemoryDenyWriteExecute=yes`.** wasmtime's JIT in `yr` wants
+  `PROT_EXEC` mappings; yargo no longer does. The daemon still never scans: it
+  parses and compiles pack rules to check them (I7a), and the job scans.
 - **How other tools use it:**
   - Loki-RS and THOR Lite: on-demand sweeps as root.
   - osquery and Wazuh: scans triggered by file-create events.
@@ -337,12 +340,27 @@ to the daemon, the `yara` pack section in monitor, `warden rules check` and a
 small pack of our own. **I7b** (#224) is the `yr` engine, the curated
 third-party pack and the clean-snapshot backtest.
 
+How I7a landed (for I7b and I8):
+- The job reads the packs in `rules.dirs` itself (files the operator, the
+  daemon or a feed put there; the job fetches nothing) and sends only rule
+  ids, paths, hashes, sizes and mtimes. The daemon looks the rule up in its
+  own loaded packs and makes the finding (`yara:<rule>:<path>`, auditor
+  `scan`) and the `file.yara` event; hits for unknown rules or paths
+  outside `scan.roots` are refused.
+- On the ctl socket, `ctl.Restrict` lets `ctl:<scan.user>` call only
+  `POST /v1/scan`. The unit adds the `warden` group for the socket.
+- There is no engine interface yet: yargo is the only engine, in
+  `internal/scan`. I7b adds the interface with `yr`.
+- yara rules have no fixtures or log backtest; `warden rules coverage`
+  skips them. I7b's clean-snapshot backtest is their false-positive check.
+
 - **The scan runs out of the daemon.** `warden scan` is a one-shot job started by a systemd timer
   (`warden-scan.service`, the same pattern as R8):
   - It runs as a dedicated user with group read on webroots, with no network
     (`PrivateNetwork=yes`) and `CPUQuota=`, `IOWeight=` and `Nice=`.
-  - `MemoryDenyWriteExecute` is off for this unit only, as
-    [ADR 0006](adr/0006-one-shot-jobs.md) allows.
+  - `MemoryDenyWriteExecute` stays on: with yargo v0.4.3 the scan needs no
+    executable memory. [ADR 0006](adr/0006-one-shot-jobs.md) lets this unit
+    drop it, which I7b's `yr` may need.
   - Results go to the daemon over the ctl socket as findings and `file.yara` events.
 - **Engines** sit behind one small interface:
   - **`yargo`** (default): pure Go and in the static binary. Rules must stay inside its
@@ -350,7 +368,6 @@ third-party pack and the clean-snapshot backtest.
   - **`yr`** (optional): a pinned, checksum-verified YARA-X binary, used for modules
     (elf, hash, math). It reads rules precompiled with `yr compile` and is invoked as
     `yr scan -o ndjson`.
-  - Fall back to wazero's interpreter if the compiler cannot get exec memory.
 - **Scope:**
   - Configured roots (webroots, upload dirs, `/tmp`, `/var/tmp`, `/dev/shm`,
     `/etc/cron*`, systemd unit dirs, `~/.ssh` when readable).

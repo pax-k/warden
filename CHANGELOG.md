@@ -19,6 +19,12 @@ any address banned without compromising anything.
   It marks each fix `apply`, `risky` (left out unless named),
   `overridden` (another file wins) or `skipped`, and changes nothing.
   `PermitRootLogin` is fixed to `prohibit-password`. Applying comes later.
+- **Shared bans through warden-hub (W2).** With `hub: {url: ...}` and a
+  `bans:read` key, a host pulls the bans operators approved on the
+  customer's other hosts and offers each as an `ask` proposal
+  (`by: hub:<host>`), through its own policy and never_touch. An unban at
+  the origin withdraws one still pending. Off by default. New health item
+  `hub` and `warden_hub_*` metrics on the host.
 - **False-positive review.** After you reject a rule's proposal or unban an
   address a rule banned, the agent drafts a narrower rule with its
   simulation under Suggestions in the Inbox. It never suggests an allowlist
@@ -30,6 +36,19 @@ any address banned without compromising anything.
   each), add notes and raise a case to urgent (`agent.urgent_per_day`,
   default 5). The agent's watches expire after 7 days (`ttl_days` up to 30)
   and are capped by `agent.max_watches` (default 10).
+- YARA file scanning (I7a): `warden scan` matches files under
+  `scan.roots` against the `yara:` sections of your rule packs, with
+  yargo (pure Go, compiled in). It runs nightly as `warden-scan.service`:
+  its own `warden-scan` user, no network, capped CPU, IO and memory, no
+  symlinks followed, size, per-file and per-run limits, and an mtime +
+  hash cache so a run reads only new and changed files. Hits go to the
+  daemon over the ctl socket, where that user may do nothing else, and
+  become audit findings with the rule's author and licence, plus a
+  `file.yara` event per new hit. Nothing is quarantined or deleted. The
+  shipped `warden-webshells` pack (webshell and miner markers, MIT) starts
+  in monitor, so its findings are `info` until you promote it. Off while
+  `scan.roots` is empty. `warden rules check FILE` refuses a YARA rule
+  yargo can't run. Packages create the `warden-scan` user.
 - Rule pack sections are a registry: `threshold`, `pathprobe` and
   `ua_classes` register from their own engines, and fixtures, backtests and
   coverage work for any section. A key no engine knows fails the pack as an

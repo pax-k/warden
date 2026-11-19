@@ -67,7 +67,21 @@ CREATE TABLE IF NOT EXISTS actions (
   approved_by TEXT NOT NULL DEFAULT '',
   incident_id TEXT NOT NULL DEFAULT '',
   data        TEXT NOT NULL,
+  proposed_by TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (host, action_id)
+);
+-- W2: the shared bans each host has been sent, and whether the hub still
+-- knows where each host's stream is.
+CREATE TABLE IF NOT EXISTS delivered (
+  host    TEXT NOT NULL,
+  origin  TEXT NOT NULL,
+  target  TEXT NOT NULL,
+  expires INTEGER NOT NULL,
+  PRIMARY KEY (host, origin, target)
+);
+CREATE TABLE IF NOT EXISTS positions (
+  host  TEXT PRIMARY KEY,
+  since INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS incidents_time ON incidents(time);
 CREATE INDEX IF NOT EXISTS actions_ban ON actions(kind, status, time);
@@ -87,7 +101,35 @@ func OpenStore(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("hub.db: %w", err)
 	}
+	if err := addColumn(db, "actions", "proposed_by", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("hub.db: %w", err)
+	}
 	return &Store{db: db}, nil
+}
+
+// addColumn adds a column a hub.db written by an older hub lacks.
+func addColumn(db *sql.DB, table, col, def string) error {
+	rows, err := db.Query(`SELECT name FROM pragma_table_info(?)`, table)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return err
+		}
+		if name == col {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	_, err = db.Exec(fmt.Sprintf(`ALTER TABLE %s ADD COLUMN %s %s`, table, col, def))
+	return err
 }
 
 // Close closes the store.

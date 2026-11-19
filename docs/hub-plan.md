@@ -188,6 +188,23 @@ Proof:
 - With the hub stopped, both hosts keep detecting and banning, host 2 shows
   `hub: warn`, and host 1's exporter counts the failed deliveries.
 
+### As built (2026-11-19)
+
+As planned, with these details:
+- The hub keeps each action's `by` (`proposed_by`), what it sent each host
+  (`delivered`) and whether it knows the host's position (`positions`). A
+  host with no position gets a snapshot, so a restored hub.db needs nothing
+  from the operator.
+- A pending `hub:` proposal holds no target: a local rule that fires on the
+  same address still decides at once. The hub client dedups against the
+  store instead (pending or applied ban on the target).
+- A withdrawal is `Engine.Withdraw`, not a reject: no rejection feedback and
+  no false-positive review. Refusals are counted with `reason` `invalid`,
+  `never_touch`, `expired` or `duplicate`; never_touch is checked before
+  proposing, and the enforcer re-checks as for every ban.
+- Withdrawals are counted in `warden_hub_bans_withdrawn_total`; the hub
+  counts `warden_hub_stream_total{result}`.
+
 Files: `internal/hubclient` (new), `internal/hub` (the stream),
 `internal/config`, `internal/policy`, `cmd/warden` (wiring),
 `internal/setup` (doctor), docs/install.md, docs/policy.md,

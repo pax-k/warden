@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"time"
 
@@ -283,7 +285,47 @@ type Config struct {
 	TrustedProxies []string `yaml:"trusted_proxies"`
 	// Integrations is the API for other systems with scoped keys (ADR 0008).
 	Integrations Integrations `yaml:"integrations"`
+	// Scan is YARA file scanning by warden-scan.service (I7a); off while
+	// Roots is empty.
+	Scan Scan `yaml:"scan"`
+	// Hub pulls the bans other hosts' operators approved, as ask proposals
+	// (W2, ADR 0013). Off while URL is empty.
+	Hub Hub `yaml:"hub"`
 }
+
+// Hub is the pull side of warden-hub. The push side is an exporter.http
+// aimed at /hub/v1/ingest.
+type Hub struct {
+	URL       string        `yaml:"url"`        // the hub's base URL, e.g. https://hub.example:9480; empty = off
+	TokenEnv  string        `yaml:"token_env"`  // the variable with this host's key (bans:read); default WARDEN_HUB_KEY
+	PullEvery time.Duration `yaml:"pull_every"` // default 1m, at least 10s
+	CAFile    string        `yaml:"ca_file"`    // pins the hub's CA (a hub with its own certificate)
+}
+
+// Scan configures `warden scan`, the one-shot YARA job (ADR 0006). The job
+// and the daemon read the same block: the job walks the roots, the daemon
+// accepts hits only for files under them.
+type Scan struct {
+	// Roots are the directories to scan (webroots, upload dirs, /tmp,
+	// /dev/shm, cron and systemd unit dirs). Empty: scanning is off.
+	Roots []string `yaml:"roots"`
+	// User is the job's user (default warden-scan). On the ctl socket the
+	// daemon lets it send scan results and nothing else.
+	User string `yaml:"user"`
+	// MaxFileSize skips larger files (bytes, default 8 MiB).
+	MaxFileSize int64 `yaml:"max_file_size"`
+	// FileTimeout bounds one file's match (default 10s).
+	FileTimeout time.Duration `yaml:"file_timeout"`
+	// Budget bounds one run; what it does not reach waits for the next
+	// run (default 1h).
+	Budget time.Duration `yaml:"budget"`
+	// Cache is the job's mtime + hash cache (default
+	// /var/lib/warden-scan/cache.json, the unit's StateDirectory).
+	Cache string `yaml:"cache"`
+}
+
+// Enabled reports whether any root is configured.
+func (s Scan) Enabled() bool { return len(s.Roots) > 0 }
 
 // Integrations configures the integration listener (off when Listen is
 // empty). Off loopback it needs TLS: keys travel in headers.
@@ -359,6 +401,12 @@ func (c *Config) applyDefaults() {
 	if c.DataDir == "" {
 		c.DataDir = "/var/lib/warden"
 	}
+	if c.Hub.TokenEnv == "" {
+		c.Hub.TokenEnv = "WARDEN_HUB_KEY"
+	}
+	if c.Hub.PullEvery == 0 {
+		c.Hub.PullEvery = time.Minute
+	}
 	if c.CtlSocket == "" {
 		c.CtlSocket = "/run/wardend/ctl.sock"
 	}
@@ -367,6 +415,21 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Pipeline.QueueSize == 0 {
 		c.Pipeline.QueueSize = 10000
+	}
+	if c.Scan.User == "" {
+		c.Scan.User = "warden-scan"
+	}
+	if c.Scan.MaxFileSize == 0 {
+		c.Scan.MaxFileSize = 8 << 20
+	}
+	if c.Scan.FileTimeout == 0 {
+		c.Scan.FileTimeout = 10 * time.Second
+	}
+	if c.Scan.Budget == 0 {
+		c.Scan.Budget = time.Hour
+	}
+	if c.Scan.Cache == "" {
+		c.Scan.Cache = "/var/lib/warden-scan/cache.json"
 	}
 	if c.Pipeline.Retention == 0 {
 		c.Pipeline.Retention = 7 * 24 * time.Hour
@@ -489,6 +552,19 @@ func (c *Config) Validate() error {
 	if c.Store.WarnBytes < 0 {
 		errs = append(errs, errors.New("store.warn_bytes: must be 0 (off) or a size in bytes"))
 	}
+	for i, r := range c.Scan.Roots {
+		if !filepath.IsAbs(r) || filepath.Clean(r) != r || r == "/" {
+			errs = append(errs, fmt.Errorf("scan.roots[%d]: %q must be an absolute, clean path other than /", i, r))
+		}
+	}
+	switch {
+	case c.Scan.User == "root" || c.Scan.User == "warden":
+		errs = append(errs, fmt.Errorf("scan.user: %q would limit that user's ctl access to scan results; use a user of its own (warden-scan)", c.Scan.User))
+	case c.Scan.MaxFileSize < 0 || c.Scan.MaxFileSize > 256<<20:
+		errs = append(errs, errors.New("scan.max_file_size: up to 256 MiB"))
+	case c.Scan.FileTimeout < 0 || c.Scan.Budget < 0:
+		errs = append(errs, errors.New("scan.file_timeout and scan.budget: must be positive durations"))
+	}
 	check := func(section string, specs []ModuleSpec) {
 		seen := map[string]bool{}
 		for i := range specs {
@@ -590,10 +666,32 @@ func (c *Config) Validate() error {
 			errs = append(errs, fmt.Errorf("integrations.listen %q is not loopback: set tls_cert and tls_key (keys travel in headers)", l))
 		}
 	}
+	if c.Hub.URL != "" {
+		u, err := url.Parse(c.Hub.URL)
+		switch {
+		case err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "":
+			errs = append(errs, fmt.Errorf("hub.url %q: want https://host:port", c.Hub.URL))
+		case u.Scheme == "http" && !loopbackHost(u.Hostname()):
+			errs = append(errs, fmt.Errorf("hub.url %q is not loopback: use https (the host key travels in a header)", c.Hub.URL))
+		case c.Hub.CAFile != "" && u.Scheme != "https":
+			errs = append(errs, errors.New("hub.ca_file needs an https:// url"))
+		}
+		if c.Hub.PullEvery < 10*time.Second {
+			errs = append(errs, fmt.Errorf("hub.pull_every %s: at least 10s", c.Hub.PullEvery))
+		}
+	}
 	if err := c.Policy.Validate(); err != nil {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
+}
+
+func loopbackHost(h string) bool {
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }
 
 // NeverTouch returns the parsed never-touch prefixes.

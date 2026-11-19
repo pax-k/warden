@@ -61,7 +61,8 @@ Every event kind is declared once, in `pkg/model/kinds.go`, with the module
 that emits it and its usual fields: `auth.fail`, `auth.ok`,
 `auth.invalid_user`, `auth.preauth_disconnect` (parser.sshd), `http.req`
 (parser.nginx, and parser.json or parser.regex mapped onto it),
-`integration.finding`, `service.fault` (parser.fault, below), and
+`integration.finding`, `service.fault` (parser.fault, below), `file.yara`
+(`warden scan`, see [YARA rules](#yara-rules)), and
 `proc.exec` for a parser still to come. `derived.*` is kept for events warden derives from others, and
 `custom.*` is yours. `parser.regex` and `parser.json` refuse any other kind.
 
@@ -298,8 +299,9 @@ whatever the status.
 
 A rule pack is a `pack:` header, `tests:`, and sections. Each section
 belongs to the engine that registered it: `threshold:` (this page's rules),
-`pathprobe:` (path patterns, scored per pack), and `ua_classes:` (User-Agent
-classes, data rather than rules). Fixtures, the backtest on load,
+`pathprobe:` (path patterns, scored per pack), `ua_classes:` (User-Agent
+classes, data rather than rules) and `yara:` (file rules for `warden scan`,
+below). Fixtures, the backtest on load,
 `warden rules coverage` and monitor → promote work the same for every
 section. A key no engine registered fails the pack as an unknown section.
 
@@ -315,6 +317,55 @@ ua_classes:
   - name: monitor          # lower-case letters, digits and '-'
     markers: ["uptimerobot", "pingdom"]   # case-insensitive substrings, 3+ characters
 ```
+
+### YARA rules
+
+A `yara:` section holds YARA source for `warden scan`
+([install.md](install.md#yara-file-scanning)). The engine is
+[yargo](https://github.com/sansecio/yargo), a pure-Go YARA subset: text,
+hex and regex strings, the usual modifiers and conditions, and no modules
+(`pe`, `elf`, `math`, `hash`). The pack is refused when yargo can't parse
+or compile a rule, or would never match one. `warden rules check FILE`
+shows why.
+
+```yaml
+pack: { id: our-webshells, version: 1 }   # starts in monitor
+yara:
+  author: Example Ltd      # for rules without meta.author
+  license: MIT             # for rules without meta.license
+  source: |
+    rule php_eval_post {
+      meta:
+        description = "eval of request input"
+        severity = "high"          # info | low | medium | high (default) | critical
+      strings:
+        $a = /eval\s*\(\s*\$_POST\s*\[/
+      condition:
+        $a
+    }
+  tests:                   # run whenever the pack loads
+    - name: a one-line shell
+      content: '<?php eval($_POST["x"]); ?>'
+      expect: [php_eval_post]          # YARA rule names; [] must match nothing
+```
+
+- `tests:` are file contents and the rules each must match. A sample that
+  matches anything else fails the pack, on the host and in
+  `warden rules test --pack FILE --fixtures`. A pack whose sections are
+  all YARA needs no log `tests:` at the top level.
+- Every rule needs an author and a licence, from its meta or the section.
+  Both appear on every finding.
+- A rule's id is the pack id and the rule name in lower case with `-` for
+  `_`: `our-webshells-php-eval-post`. Two names that give the same id fail
+  the pack.
+- A pack holds up to 500 rules and 1 MiB of source.
+- In monitor, the pack's findings are `info`; promoted, they get the rule's
+  severity. YARA rules have no log backtest, and `warden rules coverage`
+  doesn't list them (their samples are checked on load). Scan a clean copy of your
+  sites with `warden scan PATH` before promoting a pack.
+- The shipped pack is `warden-webshells` (`/usr/share/warden/packs/`):
+  code that runs request input or decoded blobs, marker strings of known
+  PHP shells, and miner pool configs. A stock WordPress tree raises nothing.
 
 ## CVE path packs from Nuclei templates
 

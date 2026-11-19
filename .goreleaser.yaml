@@ -23,7 +23,7 @@ archives:
       - deploy/hub.example.yaml
       - deploy/**/*
       - rules/*
-      - packs/*.yaml     # shipped packs (nuclei-cves)
+      - packs/*.yaml     # shipped packs (nuclei-cves, yara-webshells)
       - packs/examples/*
       - catalogue/*.yaml # deployment targets and services for warden init
       - catalogue/profiles/*.yaml # config profiles warden.yaml names
@@ -67,6 +67,10 @@ nfpms:
         dst: /usr/lib/systemd/system/warden-runtime.service
       - src: build/pkg/systemd/warden-runtime.timer
         dst: /usr/lib/systemd/system/warden-runtime.timer
+      - src: build/pkg/systemd/warden-scan.service
+        dst: /usr/lib/systemd/system/warden-scan.service
+      - src: build/pkg/systemd/warden-scan.timer
+        dst: /usr/lib/systemd/system/warden-scan.timer
       - src: build/pkg/systemd/warden-firstboot.service
         dst: /usr/lib/systemd/system/warden-firstboot.service
       - src: build/pkg/systemd/warden-hub.service

@@ -48,4 +48,5 @@ var moduleDataNotes = map[string]string{
 	"enricher.geoip":       "DB-IP Lite country and ASN databases, CC BY 4.0 (https://db-ip.com), downloaded by `warden geoip update`",
 	"enricher.iplist":      "IP reputation lists you enable (Spamhaus DROP, abuse.ch Feodo, blocklist.de, your own), each under its own terms: `warden intel lists`",
 	"enricher.warninglist": "MISP warninglists subset, CC0 1.0 (https://github.com/MISP/misp-warninglists), bundled",
+	"warden scan":          "YARA engine yargo v0.4.3 by Sansec, MIT (https://github.com/sansecio/yargo, rechecked 2026-11-19), compiled in; packs/yara-webshells.yaml is warden's own, MIT",
 }

@@ -414,3 +414,37 @@ func TestRuntimesAPI(t *testing.T) {
 		}
 	})
 }
+
+// The scan job's user may send results and nothing else (I7a).
+func TestRestrictScanUser(t *testing.T) {
+	withReplayed(t, func(e *core.Engine, _ *httptest.Server) {
+		h := ctl.Restrict(ctl.Handler(e), "ctl:warden-scan", "POST /v1/scan")
+		job := httptest.NewServer(ctl.WithActor(h, "ctl:warden-scan"))
+		defer job.Close()
+		admin := httptest.NewServer(ctl.WithActor(h, "ctl:root"))
+		defer admin.Close()
+		do := func(srv *httptest.Server, method, path, body string) int {
+			req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			return resp.StatusCode
+		}
+		for _, c := range []struct{ method, path string }{
+			{"GET", "/v1/health"}, {"POST", "/v1/block"}, {"POST", "/v1/rules/reload"}, {"GET", "/v1/events"}, {"POST", "/v1/scan/"},
+		} {
+			if code := do(job, c.method, c.path, "{}"); code != http.StatusForbidden {
+				t.Errorf("job %s %s: %d", c.method, c.path, code)
+			}
+		}
+		// The route is open to the job; the replay config has no scan.roots, so the engine refuses the report.
+		if code := do(job, "POST", "/v1/scan", `{"hits":[]}`); code != 400 {
+			t.Errorf("job POST /v1/scan: %d", code)
+		}
+		if code := do(admin, "GET", "/v1/health", ""); code != 200 {
+			t.Errorf("another actor: %d", code)
+		}
+	})
+}
