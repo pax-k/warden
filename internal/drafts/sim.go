@@ -8,6 +8,7 @@ package drafts
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -42,6 +43,8 @@ type draft struct {
 	unit    section.Unit
 	canon   []byte
 	kind    string // the action kind it proposes
+	data    bool   // a data section's entry (yara): no detector
+	body    *yaml.Node
 }
 
 // parseDraft reads a draft: `<section>: [entry]` for a section that allows
@@ -64,15 +67,15 @@ func parseDraft(text string) (*draft, error) {
 			name, body = key, root.Content[1]
 		}
 	}
-	if body.Kind == yaml.MappingNode {
-		body = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: []*yaml.Node{body}}
-	}
 	sec, ok := section.Lookup(name)
 	if !ok {
 		return nil, fmt.Errorf("no %s section is registered", name)
 	}
 	if sec.Draft == nil {
 		return nil, fmt.Errorf("%s entries can't be drafted", name)
+	}
+	if body.Kind == yaml.MappingNode && !sec.Draft.Data {
+		body = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: []*yaml.Node{body}}
 	}
 	rules, err := sec.Decode(body)
 	if err != nil {
@@ -89,6 +92,12 @@ func parseDraft(text string) (*draft, error) {
 		if err := sec.Draft.Validate(rules); err != nil {
 			return nil, err
 		}
+	}
+	if sec.Draft.Data {
+		// Its pack is named after the rule, so the rule id is the pack id.
+		d := &draft{section: name, id: strings.TrimPrefix(ids[0], "-"), data: true, body: body}
+		d.canon, err = yaml.Marshal(map[string]*yaml.Node{name: body})
+		return d, err
 	}
 	units, err := rules.Units("")
 	if err != nil {
@@ -115,6 +124,11 @@ func parseDraft(text string) (*draft, error) {
 // timestamps, so the result is the same as if the rule had been live at the
 // time.
 func (d *draft) simulate(ctx context.Context, st EventSource, pol policy.Config, since, until time.Time) (*Result, error) {
+	if d.data {
+		// The daemon never scans files: warden-scan.service runs a YARA
+		// draft over scan.roots on its next run and fills this in.
+		return &Result{Scope: "files", Pending: true, PolicyMode: pol.Mode, TopKeys: []KeyCount{}, Outcomes: []Outcome{}}, nil
+	}
 	det, err := d.unit.Build()
 	if err != nil {
 		return nil, err

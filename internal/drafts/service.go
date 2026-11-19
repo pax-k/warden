@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/pax-k/warden/internal/core"
 	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/pkg/model"
@@ -136,6 +138,37 @@ func truncate(s string, n int) string {
 
 func (s *Service) file(ruleID string) string { return filepath.Join(s.dir, ruleID+".yaml") }
 
+// packsDir is where approved data drafts become packs: packs.d next to the
+// rules directory (config.PacksDir), which the pack loader reads.
+func (s *Service) packsDir() string { return filepath.Join(filepath.Dir(s.dir), "packs.d") }
+
+func (s *Service) packFile(ruleID string) string { return filepath.Join(s.packsDir(), ruleID+".yaml") }
+
+// writePack writes an approved data draft as a pack of its own, in
+// monitor, named after its rule. The pack loader watches the directory and
+// reloads.
+func (s *Service) writePack(d store.RuleDraft, r *draft) error {
+	if s.dir == "" {
+		return fmt.Errorf("%w: approving a %s draft needs a data directory", ErrInput, r.section)
+	}
+	if err := os.MkdirAll(s.packsDir(), 0o750); err != nil {
+		return err
+	}
+	body, err := yaml.Marshal(map[string]*yaml.Node{r.section: r.body})
+	if err != nil {
+		return err
+	}
+	head := fmt.Sprintf("# Approved rule draft %s by %s (written by warden).\npack:\n  id: %s\n  version: 1\n  mode: monitor\n  description: %q\n",
+		d.ID, oneLine(d.By), r.id, "Approved draft "+d.ID)
+	tmp := s.packFile(r.id) + ".tmp"
+	if err := os.WriteFile(tmp, append([]byte(head), body...), 0o640); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.packFile(r.id))
+}
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
 // attach loads one draft into the running pipeline, through its section.
 func (s *Service) attach(r *draft) error {
 	d, err := r.unit.Build()
@@ -165,6 +198,24 @@ func (s *Service) Approve(ctx context.Context, id string) (store.RuleDraft, erro
 	r, err := s.parse(d.YAML)
 	if err != nil {
 		return d, err
+	}
+	if r.data {
+		// A data draft (yara) becomes a pack in monitor; its module reads it.
+		mode := d.Mode
+		if mode == "" {
+			mode = store.ModeMonitor
+		}
+		s.e.SetDraftMode(r.id, mode)
+		if err := s.writePack(d, r); err != nil {
+			s.e.ClearDraftMode(r.id)
+			return d, err
+		}
+		if err := st.SetDraftStatus(ctx, id, store.DraftPending, store.DraftApproved, time.Now().UTC()); err != nil {
+			return d, err
+		}
+		s.log.Info("rule draft approved as a pack in monitor mode", "rule", r.id, "draft", id, "by", d.By)
+		s.e.NotifyRulesChanged()
+		return st.GetDraft(ctx, id)
 	}
 	if s.dir != "" {
 		if err := os.MkdirAll(s.dir, 0o750); err != nil {
@@ -255,6 +306,10 @@ func (s *Service) Retire(ctx context.Context, id string) (store.RuleDraft, error
 		if err := os.Remove(s.file(d.RuleID)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return d, err
 		}
+		// An approved data draft's pack (yara).
+		if err := os.Remove(s.packFile(d.RuleID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return d, err
+		}
 	}
 	if err := st.SetDraftStatus(ctx, id, store.DraftApproved, store.DraftRetired, time.Now().UTC()); err != nil {
 		return d, err
@@ -269,6 +324,15 @@ func (s *Service) Retire(ctx context.Context, id string) (store.RuleDraft, error
 func (s *Service) Load(ctx context.Context) {
 	if s.dir == "" {
 		return
+	}
+	// Approved data drafts are packs (packs.d) the pack loader reads; only
+	// their modes (an operator's promotion) are restored here.
+	packs, _ := filepath.Glob(filepath.Join(s.packsDir(), "*.yaml"))
+	for _, f := range packs {
+		id := strings.TrimSuffix(filepath.Base(f), ".yaml")
+		if m, ok, err := s.e.Store().ApprovedDraftMode(ctx, id); err == nil && ok {
+			s.e.SetDraftMode(id, m)
+		}
 	}
 	files, _ := filepath.Glob(filepath.Join(s.dir, "*.yaml"))
 	for _, f := range files {

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"net/netip"
 	"time"
 
@@ -110,6 +111,7 @@ type Drafts interface {
 	ListDrafts(ctx context.Context, status string, limit int) ([]RuleDraft, error)
 	SetDraftStatus(ctx context.Context, id, from, to string, at time.Time) error
 	SetDraftMode(ctx context.Context, id, mode string) error
+	SetDraftResult(ctx context.Context, id string, result json.RawMessage) error
 	ApprovedDraftMode(ctx context.Context, ruleID string) (mode string, ok bool, err error)
 	CountDrafts(ctx context.Context, status string) (int, error)
 }

@@ -327,6 +327,16 @@ type Scan struct {
 // Enabled reports whether any root is configured.
 func (s Scan) Enabled() bool { return len(s.Roots) > 0 }
 
+// PacksDir holds the packs warden writes itself: approved YARA drafts
+// (I8c), one pack per rule, in monitor until promoted.
+func (c *Config) PacksDir() string { return filepath.Join(c.DataDir, "packs.d") }
+
+// PackDirs are the rule pack directories the daemon and warden scan load:
+// rules.dirs, then PacksDir.
+func (c *Config) PackDirs() []string {
+	return append(append([]string{}, c.Rules.Dirs...), c.PacksDir())
+}
+
 // Integrations configures the integration listener (off when Listen is
 // empty). Off loopback it needs TLS: keys travel in headers.
 type Integrations struct {
