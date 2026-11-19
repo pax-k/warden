@@ -4,8 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/pax-k/warden/pkg/model"
 )
 
 func TestFindingsCarryFixes(t *testing.T) {
@@ -41,5 +44,41 @@ func TestFindingsCarryFixes(t *testing.T) {
 		default:
 			t.Errorf("unexpected %+v", f)
 		}
+	}
+}
+
+// warden's own file: a hand edit and a value the kernel no longer has.
+func TestDrift(t *testing.T) {
+	root := t.TempDir()
+	p := filepath.Join(root, "sys", "kernel", "randomize_va_space")
+	_ = os.MkdirAll(filepath.Dir(p), 0o755)
+	_ = os.WriteFile(p, []byte("2\n"), 0o644)
+	lines := []string{"kernel.randomize_va_space = 2"}
+	file := filepath.Join(root, "99-warden.conf")
+	write := func(body []string) {
+		b := "# Written by warden harden apply.\n" + model.HardenSumPrefix + model.HardenSum(lines) + "\n" + strings.Join(body, "\n") + "\n"
+		if err := os.WriteFile(file, []byte(b), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := &Auditor{cfg: config{ProcRoot: root}, wardenFile: file}
+	ids := func() (out []string) {
+		fs, _ := a.Audit(context.Background())
+		for _, f := range fs {
+			out = append(out, f.CheckID)
+		}
+		return out
+	}
+	write(lines)
+	if got := ids(); len(got) != 0 {
+		t.Fatalf("clean file: %v", got)
+	}
+	_ = os.WriteFile(p, []byte("0\n"), 0o644)
+	if got := ids(); !slices.Contains(got, "warden-fix-lost") || slices.Contains(got, "warden-file-edited") {
+		t.Fatalf("lost fix: %v", got)
+	}
+	write([]string{"kernel.randomize_va_space = 0"})
+	if got := ids(); !slices.Contains(got, "warden-file-edited") {
+		t.Fatalf("edited: %v", got)
 	}
 }

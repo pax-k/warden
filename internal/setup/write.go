@@ -30,13 +30,20 @@ func WriteConfig(s System, path string, data []byte, force bool, now time.Time) 
 			return "", err
 		}
 	}
-	if err := writeAtomic(s, path, data, 0o640); err != nil {
+	if err := writeAtomic(s, path, data, 0o640, true); err != nil {
 		return backup, err
 	}
 	return backup, nil
 }
 
-func writeAtomic(s System, path string, data []byte, mode os.FileMode) error {
+// WriteAtomic writes a file below s.Root through a temp file and a rename,
+// with the given mode and owned by whoever writes it (root for warden
+// harden). A reader sees the old file or the new one, never half of it.
+func WriteAtomic(s System, path string, data []byte, mode os.FileMode) error {
+	return writeAtomic(s, path, data, mode, false)
+}
+
+func writeAtomic(s System, path string, data []byte, mode os.FileMode, wardenGroup bool) error {
 	p := s.P(path)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
@@ -57,7 +64,7 @@ func writeAtomic(s System, path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	// Group warden so the daemon (User=warden) can read it; only root can chown.
-	if gid, ok := s.lookupGroup("warden"); ok && s.UID == 0 {
+	if gid, ok := s.lookupGroup("warden"); ok && wardenGroup && s.UID == 0 {
 		if err := os.Chown(tmp.Name(), 0, gid); err != nil {
 			return err
 		}
@@ -85,7 +92,7 @@ func SetEnv(s System, path, key, value string) (bool, error) {
 		old = append(old, '\n')
 	}
 	old = append(old, []byte(key+"="+value+"\n")...)
-	return true, writeAtomic(s, path, old, 0o600)
+	return true, writeAtomic(s, path, old, 0o600, true)
 }
 
 // NewToken returns a random dashboard login token.

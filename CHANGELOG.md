@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added
+- **`sudo warden harden apply`, `confirm`, `rollback`, `status`.** apply
+  backs up warden's two files and the live sysctl values, checks sshd with
+  `sshd -t` before reloading, reads the result back with `sshd -T`, and puts
+  the backup back on any failure. An sshd change opens a 120-second confirm
+  window: without `warden harden confirm` from a new session, it rolls
+  itself back. Risky fixes need `--only`, and `PasswordAuthentication no`
+  is refused when you have no SSH key. A running daemon records each result
+  as a `host.harden` event (`warden_harden_total{result}`), and the audits
+  report warden's files edited by hand or overridden.
+
 ## v0.4.0 — 2026-11-19
 
 "Production on RareCloud": warden is ready to protect Debian 12 and Ubuntu
