@@ -37,6 +37,7 @@ import (
 	"github.com/pax-k/warden/internal/ctl"
 	"github.com/pax-k/warden/internal/drafts"
 	"github.com/pax-k/warden/internal/enforcer"
+	"github.com/pax-k/warden/internal/hostid"
 	"github.com/pax-k/warden/internal/integrations"
 	"github.com/pax-k/warden/internal/packs"
 	"github.com/pax-k/warden/internal/replay"
@@ -72,7 +73,7 @@ func rootCmd() *cobra.Command {
 	root.PersistentFlags().StringVarP(&cfgPath, "config", "c", "/etc/warden/warden.yaml", "config file")
 	load := func() (*config.Config, error) { return config.Load(cfgPath) }
 
-	root.AddCommand(daemonCmd(load), enforcerCmd(load), replayCmd(&cfgPath), rulesCmd(load), geoipCmd(load), intelCmd(load), auditCmd(load), checkCmd(load), modulesCmd(), ctlCmd(load), initCmd(&cfgPath), doctorCmd(&cfgPath), configCmd(&cfgPath), packsCmd())
+	root.AddCommand(daemonCmd(load), enforcerCmd(load), replayCmd(&cfgPath), rulesCmd(load), geoipCmd(load), intelCmd(load), auditCmd(load), checkCmd(load), modulesCmd(), ctlCmd(load), initCmd(&cfgPath), doctorCmd(&cfgPath), configCmd(&cfgPath), resetCmd(&cfgPath), packsCmd())
 	return root
 }
 
@@ -119,6 +120,13 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 			// (InaccessiblePaths ignores a path that does not exist yet).
 			if err := os.MkdirAll(filepath.Join(cfg.DataDir, "rules.d"), 0o750); err != nil {
 				return err
+			}
+			// A missing id is made once; a clone reset for an image makes its
+			// own. A failure costs only the id, never the start.
+			if id, created, err := hostid.Ensure(cfg.DataDir); err != nil {
+				log.Warn("host id", "err", err)
+			} else {
+				log.Info("host id", "id", id, "new", created)
 			}
 			st, err := store.Open(filepath.Join(cfg.DataDir, "warden.db"), store.Options{})
 			if err != nil {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/core"
+	"github.com/pax-k/warden/internal/hostid"
 	"github.com/pax-k/warden/internal/intel"
 	"github.com/pax-k/warden/internal/policy"
 	"github.com/pax-k/warden/modules/enricher/iplist"
@@ -56,6 +57,15 @@ func Doctor(ctx context.Context, s System, configPath string, health HealthFunc)
 		add(Info, "policy", "dry-run: warden records what it would block and blocks nothing")
 	} else {
 		add(Info, "policy", "mode %s: bans are applied", cfg.Policy.Mode)
+	}
+
+	switch id, err := hostid.Read(s.P(cfg.DataDir)); {
+	case err != nil:
+		add(Warn, "host id", "%v", err)
+	case id == "":
+		add(Info, "host id", "none yet: the daemon makes one in %s on its first start", hostid.Path(cfg.DataDir))
+	default:
+		add(Info, "host id", "%s", id)
 	}
 
 	acct, haveUser := s.daemonAccount()
