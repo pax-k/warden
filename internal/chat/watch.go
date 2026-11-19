@@ -27,6 +27,7 @@ func watchTool() tool {
 				"window_minutes": num("Length of the sliding window in minutes (1 to 1440)."),
 				"threshold":      num("Flag the watch when at least this many matching events fall inside the window."),
 				"severity":       map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "critical"}, "description": "How serious a firing is. Default medium."},
+				"ttl_days":       num("Stop the watch after this many days (1 to 30). The agent's watches always expire: 7 days unless set."),
 			})},
 		run: func(ctx context.Context, s *Service, input json.RawMessage) (toolResult, error) {
 			var in struct {
@@ -38,6 +39,7 @@ func watchTool() tool {
 				WindowMinutes int    `json:"window_minutes"`
 				Threshold     int    `json:"threshold"`
 				Severity      string `json:"severity"`
+				TTLDays       int    `json:"ttl_days"`
 			}
 			if err := decode(input, &in); err != nil {
 				return toolResult{}, err
@@ -53,9 +55,14 @@ func watchTool() tool {
 				}
 				sev = v
 			}
+			var expires *time.Time
+			if in.TTLDays > 0 {
+				exp := s.e.Now().Add(time.Duration(min(in.TTLDays, 30)) * 24 * time.Hour)
+				expires = &exp
+			}
 			w, err := s.watches.CreateWatch(ctx, store.Watch{Name: in.Name, By: s.actor(ctx), Severity: sev,
 				Query:  store.WatchQuery{Kind: in.Kind, SrcIP: in.SrcIP, User: in.User, Text: in.Text},
-				Window: time.Duration(in.WindowMinutes) * time.Minute, Threshold: in.Threshold})
+				Window: time.Duration(in.WindowMinutes) * time.Minute, Threshold: in.Threshold, Expires: expires})
 			if errors.Is(err, core.ErrInvalid) {
 				return toolResult{}, err
 			}
@@ -63,6 +70,9 @@ func watchTool() tool {
 				return toolResult{}, err
 			}
 			out := map[string]any{"watch_id": w.ID, "name": w.Name, "status": "created", "notifications": "off (the operator can switch them on in the dashboard)"}
+			if w.Expires != nil {
+				out["expires"] = w.Expires
+			}
 			return toolResult{Content: plain(out), Summary: w.Name, Card: &Card{Type: "watch", ID: w.ID}}, nil
 		},
 	}
