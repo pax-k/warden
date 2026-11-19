@@ -51,9 +51,9 @@ packages:
       module.RuleInfo: RuleInfo
       store.Watch: Watch
 
-  - path: github.com/pax-k/warden/internal/drafts
+  - path: github.com/pax-k/warden/internal/simulate
     output_path: web/src/api/gen/drafts.ts
-    include_files: [sim.go]
+    include_files: [simulate.go]
     frontmatter: |
       import type { Verdict } from "./model";
     type_mappings:

@@ -2,11 +2,12 @@
 import type { Verdict } from "./model";
 
 //////////
-// source: sim.go
+// source: simulate.go
 /*
-Package drafts manages proposed detection rules: validate a draft, simulate
-it against the events already stored, queue it for the operator, and attach
-it to the running pipeline once approved.
+Package simulate replays stored events through fresh detectors and
+reports what would have fired and what policy would have decided (rule
+drafts, rule pack backtests). It knows no concrete detector. The dashboard
+types (web/src/api/gen/drafts.ts) are generated from this file.
 */
 
 /**
