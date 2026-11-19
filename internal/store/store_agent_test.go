@@ -55,3 +55,33 @@ func TestAgentRunsAndItems(t *testing.T) {
 		t.Fatalf("dismissed item still open: %v", err)
 	}
 }
+
+func TestFollowupsAndWatchTTL(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	t0 := time.Unix(1_800_000_000, 0).UTC()
+	for i, due := range []time.Time{t0.Add(time.Minute), t0.Add(time.Hour)} {
+		if err := s.SaveFollowup(ctx, AgentFollowup{ID: string(rune('a' + i)), Job: "investigate", Ref: "inc1", Depth: 1, Due: due, Created: t0}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, _ := s.CountFollowups(ctx, "inc1"); n != 2 {
+		t.Fatalf("count %d", n)
+	}
+	due, _ := s.DueFollowups(ctx, t0.Add(10*time.Minute), 0)
+	if len(due) != 1 || due[0].ID != "a" || due[0].Depth != 1 {
+		t.Fatalf("due %+v", due)
+	}
+	_ = s.MarkFollowupDone(ctx, "a")
+	if due, _ := s.DueFollowups(ctx, t0.Add(2*time.Hour), 0); len(due) != 1 || due[0].ID != "b" {
+		t.Fatalf("after done %+v", due)
+	}
+	exp := t0.Add(7 * 24 * time.Hour)
+	if err := s.SaveWatch(ctx, Watch{ID: "w1", Name: "n", Query: WatchQuery{User: "root"}, Window: time.Hour, Threshold: 1, Enabled: true, By: "agent:compromise", Created: t0, Expires: &exp, Tag: "agent"}); err != nil {
+		t.Fatal(err)
+	}
+	w, err := s.GetWatch(ctx, "w1")
+	if err != nil || w.Expires == nil || !w.Expires.Equal(exp) || w.Tag != "agent" {
+		t.Fatalf("watch %+v %v", w, err)
+	}
+}

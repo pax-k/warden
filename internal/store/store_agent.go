@@ -231,3 +231,54 @@ func clampLimit(n, def, max int) int {
 	}
 	return n
 }
+
+// AgentFollowup is a follow-up the agent scheduled on one of its own cases.
+type AgentFollowup struct {
+	ID      string    `json:"id"`
+	Job     string    `json:"job"`
+	Ref     string    `json:"ref"`
+	Depth   int       `json:"depth"`
+	Due     time.Time `json:"due"`
+	Created time.Time `json:"created"`
+}
+
+// SaveFollowup schedules a follow-up.
+func (s *Store) SaveFollowup(ctx context.Context, f AgentFollowup) error {
+	_, err := s.w.ExecContext(ctx, `INSERT INTO agent_followups(id,job,ref,depth,due,created) VALUES (?,?,?,?,?,?)`,
+		f.ID, f.Job, f.Ref, f.Depth, f.Due.UnixNano(), f.Created.UnixNano())
+	return err
+}
+
+// CountFollowups counts the follow-ups ever scheduled for ref.
+func (s *Store) CountFollowups(ctx context.Context, ref string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM agent_followups WHERE ref=?`, ref).Scan(&n)
+	return n, err
+}
+
+// DueFollowups returns undone follow-ups due at or before now, oldest first.
+func (s *Store) DueFollowups(ctx context.Context, now time.Time, limit int) ([]AgentFollowup, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,job,ref,depth,due,created FROM agent_followups WHERE done=0 AND due<=? ORDER BY due LIMIT ?`,
+		now.UnixNano(), clampLimit(limit, 50, 500))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AgentFollowup
+	for rows.Next() {
+		var f AgentFollowup
+		var due, created int64
+		if err := rows.Scan(&f.ID, &f.Job, &f.Ref, &f.Depth, &due, &created); err != nil {
+			return nil, err
+		}
+		f.Due, f.Created = time.Unix(0, due).UTC(), time.Unix(0, created).UTC()
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// MarkFollowupDone marks a follow-up handed to the queue.
+func (s *Store) MarkFollowupDone(ctx context.Context, id string) error {
+	_, err := s.w.ExecContext(ctx, `UPDATE agent_followups SET done=1 WHERE id=?`, id)
+	return err
+}

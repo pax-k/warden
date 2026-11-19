@@ -550,6 +550,17 @@ digest goes out as before.
 Anthropic analyst on (the same key, idle until it is set), and `level: off`
 with `--analyst=off`.
 
+When a login succeeds right after a burst of failures (a rule labelled
+ATT&CK T1078, such as `ssh-login-after-failures`), the **Compromise
+follow-up** puts a watch on the account (7 days), runs the sshd audit and
+leaves an urgent item with the steps to take. warden does all three itself,
+so they happen even if the model fails; the model only writes the summary
+and the steps. Agent jobs can also schedule follow-ups on their own cases
+(at most 3 per case), run a read-only auditor (each at most once an hour),
+add notes and mark a case urgent. Urgent items reach your notifiers at most
+`agent.urgent_per_day` times a day (default 5). The agent's watches expire
+after 7 days and are capped by `agent.max_watches` (default 10).
+
 `warden ctl health` shows `agent: off (not configured: …)` when the level is
 proactive but the provider has no key, and warns when its token budget is used
 up or runs fail. `analyst:` still works, and runs as before at the other

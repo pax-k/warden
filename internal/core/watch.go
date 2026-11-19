@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/pax-k/warden/internal/store"
@@ -13,8 +14,11 @@ import (
 )
 
 const (
-	maxWatches       = 20
-	minWatchCooldown = 10 * time.Minute
+	maxWatches = 20
+	// Agent watches expire (A2b): 7 days unless asked for less, 30 at most.
+	defaultAgentWatchTTL = 7 * 24 * time.Hour
+	maxAgentWatchTTL     = 30 * 24 * time.Hour
+	minWatchCooldown     = 10 * time.Minute
 )
 
 // ErrInvalid marks a request the caller can correct.
@@ -65,6 +69,27 @@ func (e *Engine) CreateWatch(ctx context.Context, w store.Watch) (store.Watch, e
 		return w, fmt.Errorf("%w: there are already %d watches; delete one first", ErrInvalid, len(existing))
 	}
 	now := time.Now().UTC()
+	if strings.HasPrefix(w.By, "agent:") {
+		// The agent's watches are tagged, capped and expire (A2b).
+		w.Tag = "agent"
+		open := 0
+		for _, x := range existing {
+			if x.Tag == "agent" && x.Enabled && (x.Expires == nil || x.Expires.After(now)) {
+				open++
+			}
+		}
+		if open >= e.cfg.Agent.MaxWatches {
+			e.Metrics.Inc("warden_agent_watches_refused_total")
+			return w, fmt.Errorf("%w: the agent already has %d open watches (agent.max_watches)", ErrInvalid, open)
+		}
+		if w.Expires == nil || w.Expires.After(now.Add(maxAgentWatchTTL)) || !w.Expires.After(now) {
+			exp := now.Add(defaultAgentWatchTTL)
+			if w.Expires != nil && w.Expires.After(now) {
+				exp = now.Add(maxAgentWatchTTL)
+			}
+			w.Expires = &exp
+		}
+	}
 	w.ID, w.Created, w.Enabled, w.Notify, w.LastFired, w.LastCount = model.NewID(now), now, true, false, nil, 0
 	if w.By == "" {
 		w.By = "operator"
@@ -125,6 +150,15 @@ func (e *Engine) evalWatches(ctx context.Context, now time.Time) {
 	}
 	for _, w := range ws {
 		if !w.Enabled {
+			continue
+		}
+		if w.Expires != nil && !now.Before(*w.Expires) {
+			// Past its TTL: stop it, keep it listed.
+			if err := e.store.SetWatchFlags(ctx, w.ID, false, w.Notify); err == nil {
+				e.Metrics.Inc("warden_watches_expired_total")
+				w.Enabled = false
+				e.publish(UpdateWatch, w)
+			}
 			continue
 		}
 		n, err := e.store.CountEvents(ctx, watchQuery(w, now))

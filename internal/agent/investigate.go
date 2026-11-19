@@ -114,10 +114,11 @@ func investigate(ctx context.Context, a *Agent, t task, r *store.AgentRun) error
 	if err != nil {
 		return err
 	}
-	if inc.Assessment != nil && inc.Assessment.EvidenceHash == ev.Hash && t.trigger != "manual" {
+	if inc.Assessment != nil && inc.Assessment.EvidenceHash == ev.Hash && t.trigger == "incident" {
 		return errUnchanged
 	}
 	var as *model.Assessment
+	rs := &runState{}
 	submit := chat.Tool{
 		ChatTool: module.ChatTool{Name: submitTool, Description: "Submit your final assessment of the incident. Call it exactly once.", Schema: submitSchema},
 		Run: func(_ context.Context, input json.RawMessage) (string, string, error) {
@@ -131,7 +132,7 @@ func investigate(ctx context.Context, a *Agent, t task, r *store.AgentRun) error
 	}
 	res, err := a.svc.RunJob(ctx, chat.JobRequest{Actor: "agent:" + JobInvestigate, Consumer: consumer(JobInvestigate),
 		System: investigatePrompt, Prompt: renderIncident(inc, ev.JSON()), Allow: investigateTools,
-		Extra: []chat.Tool{submit}, MaxTurns: a.cfg.MaxTurns, Done: func() bool { return as != nil }})
+		Extra: append([]chat.Tool{submit}, a.sideEffectTools(t, rs)...), MaxTurns: a.cfg.MaxTurns, Done: func() bool { return as != nil }})
 	r.TokensIn, r.TokensOut, r.Trace = res.TokensIn, res.TokensOut, res.Trace
 	if err != nil {
 		return err
@@ -156,5 +157,6 @@ func investigate(ctx context.Context, a *Agent, t task, r *store.AgentRun) error
 	if as.Verdict == "malicious" && inc.Severity >= model.SevCritical {
 		item.Priority = "urgent"
 	}
+	a.finish(ctx, &item, rs, inc)
 	return a.e.Store().SaveItem(ctx, item)
 }

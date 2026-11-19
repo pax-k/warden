@@ -57,6 +57,9 @@ type Options struct {
 	// After, if set, runs once the replay has finished, while the engine and
 	// its store are still open (used to serve the dashboard over the result).
 	After func(ctx context.Context, e *core.Engine) error
+	// Before, if set, runs once the engine exists and before any input is
+	// replayed (used to attach the agent, so its triggers see the events).
+	Before func(ctx context.Context, e *core.Engine) error
 	// DB, if set, is the store file to use and keep, so a second replay on
 	// it is a daemon restart (T4's test). Default: a temporary one.
 	DB string
@@ -110,6 +113,11 @@ func Run(ctx context.Context, cfg *config.Config, inputs []Input, opt Options) (
 		return nil, errors.Join(pr.Errors...)
 	}
 	clk.e.Store(e)
+	if opt.Before != nil {
+		if err := opt.Before(ctx, e); err != nil {
+			return nil, err
+		}
+	}
 	if err := e.Run(ctx); err != nil {
 		return nil, err
 	}

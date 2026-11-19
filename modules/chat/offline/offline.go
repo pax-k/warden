@@ -64,6 +64,11 @@ func (*Chat) Turn(ctx context.Context, req module.ChatRequest, emit func(module.
 					"verdict": "unknown", "confidence": 0.5,
 					"summary": "Offline provider: no model looked at this incident. Its evidence is on the incident page.",
 				})}}, nil
+			case "submit_case":
+				return &module.ChatResponse{Stop: module.ChatStopToolUse, Calls: []module.ChatToolCall{call(n, t.Name, map[string]any{
+					"summary": "Offline provider: no model looked at this case. A login succeeded after repeated failures.",
+					"steps":   []string{"Check whether the login was expected.", "If not, rotate the account's password and review its authorized_keys."},
+				})}}, nil
 			case "submit_briefing":
 				return &module.ChatResponse{Stop: module.ChatStopToolUse, Calls: []module.ChatToolCall{call(n, t.Name, map[string]any{
 					"text": "Offline briefing: no model wrote this. warden's own counts follow.",
