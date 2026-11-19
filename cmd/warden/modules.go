@@ -8,6 +8,7 @@ import (
 	_ "github.com/pax-k/warden/modules/analyst/openaicompat"
 	_ "github.com/pax-k/warden/modules/auditor/listeners"
 	_ "github.com/pax-k/warden/modules/auditor/lynis"
+	_ "github.com/pax-k/warden/modules/auditor/runtime"
 	_ "github.com/pax-k/warden/modules/auditor/sshd"
 	_ "github.com/pax-k/warden/modules/auditor/suid"
 	_ "github.com/pax-k/warden/modules/auditor/sysctl"

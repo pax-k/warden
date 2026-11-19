@@ -143,6 +143,28 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 		v, err := e.RunAudit(r.Context())
 		write(w, v, err)
 	})
+	// The runtime inventory of the last audit (auditor.runtime, E1a).
+	mux.HandleFunc("GET /v1/runtimes", func(w http.ResponseWriter, r *http.Request) {
+		at, rs, err := st.LatestRuntimes(r.Context())
+		out := map[string]any{"runtimes": rs}
+		if !at.IsZero() {
+			out["time"] = at
+		}
+		write(w, out, err)
+	})
+	// warden-runtime.service submits its inventory and findings here.
+	mux.HandleFunc("POST /v1/runtimes", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Findings []model.Finding `json:"findings"`
+			Runtimes []model.Runtime `json:"runtimes"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&in); err != nil {
+			badRequest(w, err)
+			return
+		}
+		err := e.SubmitRuntime(r.Context(), in.Findings, in.Runtimes)
+		write(w, map[string]int{"runtimes": len(in.Runtimes), "findings": len(in.Findings)}, err)
+	})
 	mux.HandleFunc("GET /v1/findings", func(w http.ResponseWriter, r *http.Request) {
 		run, fs, err := st.LatestFindings(r.Context(), "")
 		if err != nil {

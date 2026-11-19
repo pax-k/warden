@@ -339,7 +339,7 @@ sudo install -m 0644 packs/*.yaml /usr/share/warden/packs/   # shipped packs (nu
 sudo install -d -m 0755 /usr/share/warden/catalogue /usr/share/warden/catalogue/profiles
 sudo install -m 0644 catalogue/*.yaml /usr/share/warden/catalogue/   # targets and services for warden init
 sudo install -m 0644 catalogue/profiles/*.yaml /usr/share/warden/catalogue/profiles/   # config profiles
-sudo install -m 0644 deploy/systemd/*.service /etc/systemd/system/   # includes warden-firstboot
+sudo install -m 0644 deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/   # includes warden-firstboot and the timers
 sudo warden init --write                     # or copy and edit deploy/warden.example.yaml
 ```
 
@@ -386,6 +386,7 @@ warden ctl bans
 warden ctl unban 198.51.100.23
 warden ctl audit                         # run an audit now
 warden ctl findings                      # the latest audit findings
+warden ctl runtimes                      # nginx, PHP-FPM, JVMs, …: stale or bundled ones first
 warden ctl rules reload|reloads          # reload packs now; recent loads and errors
 warden ctl feeds                         # feed sets: monitor counts or the set in place
 warden ctl keys                          # integration keys
@@ -747,6 +748,50 @@ rules name CVEs (the shipped `nuclei-cves` pack):
     config:
       min_ratio: { ubuntu-security: 0.5 }   # cisa-kev, first-epss, debian-security, ubuntu-security
   ```
+
+- `auditor.runtime` (off by default) takes an inventory of the long-running
+  programs: nginx, PHP-FPM, JVMs, Node,
+  Python, Ruby, Apache, MySQL/MariaDB, PostgreSQL, Redis and sshd. For each it
+  records where the code came from: a package and its version, or a runtime
+  bundled inside an application (a JVM's version comes from its `release`
+  file). A service that started before its package's last upgrade still
+  runs the old code: finding `runtime-stale:<unit>`, with the CVEs that
+  upgrade fixed (from dpkg's log and the feeds above), and high when one is
+  known exploited. Restarting the unit resolves it. A bundled runtime gets
+  an info finding, `runtime-bundled:<path>`, because no package update
+  reaches it. `warden ctl runtimes` lists the last inventory, and
+  `warden audit runtime` runs just this auditor.
+
+  It doesn't run in the daemon: `warden.service` has `ProtectProc=invisible`,
+  so the daemon can't see other users' processes. Add the auditor to the
+  config and enable its timer. Every 6 hours, `warden-runtime.service`
+  (`User=warden`, no network, without `ProtectProc=invisible`) runs
+  `warden audit runtime --submit` and sends the inventory and findings to
+  the daemon over the ctl socket. The nightly audit then reports them.
+
+  ```yaml
+  auditors:
+    - module: auditor.runtime
+  ```
+
+  ```bash
+  sudo systemctl enable --now warden-runtime.timer
+  ```
+
+  What it sends is unit names, executable paths, package names and
+  versions, and start and install times: never command lines or
+  environments. The `runtime` health item warns when no inventory has
+  arrived for a day.
+
+  It runs as the `warden` user, so it sees what any user sees: process names,
+  command lines, start times and systemd units, and the package database. It
+  can't read another user's `/proc/PID/exe` or memory maps, so it judges by
+  start time against install time, not by the replaced file itself. It
+  doesn't see a service that loaded a library (OpenSSL, glibc) an update
+  replaced, or a process outside systemd that dpkg's log doesn't cover.
+  Those checks need root, and come as a one-shot job later (E1c). On rpm
+  systems, `rpm -qf` names the package, but the CVEs aren't listed: the
+  version it replaced isn't known.
 
 **Indicator feeds: TAXII, OpenCTI, MISP.** A list can also come from your own
 threat-intel platform, with your token:

@@ -412,6 +412,23 @@ export interface Finding {
   remediation?: string;
 }
 /**
+ * Runtime is one long-running program an auditor found (auditor.runtime,
+ * E1a): what it is, where its code came from, and whether it still runs code
+ * its package has since replaced.
+ */
+export interface Runtime {
+  kind: string; // nginx, php-fpm, jvm, node, python, …
+  unit?: string; // systemd unit, when there is one
+  pid: number /* int */;
+  exe?: string;
+  package?: string; // owning package, "" when bundled or unknown
+  version?: string; // the package's installed version, or a bundled runtime's
+  bundled?: boolean; // shipped inside an application; package updates never reach it
+  started: string /* RFC3339 */;
+  installed?: string /* RFC3339 */; // when the package was last installed or upgraded
+  stale?: boolean; // started before that: runs replaced code until restarted
+}
+/**
  * ReportKind distinguishes reports.
  */
 export type ReportKind = string;
