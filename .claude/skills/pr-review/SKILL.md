@@ -45,6 +45,11 @@ Arguments (all optional):
 - **Run the main checkout's `local-ci.sh`**, never the copy in the PR, so a
   PR can't change what checks it. `$MAIN` below is the main checkout's root
   (`git rev-parse --path-format=absolute --git-common-dir`, minus `/.git`).
+  The main checkout is often behind `origin/main`: if
+  `git -C "$MAIN" diff --quiet origin/main -- .claude/skills/pr-review/local-ci.sh`
+  fails, run `origin/main`'s copy instead (`git show
+  origin/main:.claude/skills/pr-review/local-ci.sh` into the scratch dir)
+  (#213, #219, #245).
 
 ## Already reviewed
 
