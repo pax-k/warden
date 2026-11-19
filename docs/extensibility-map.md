@@ -233,6 +233,9 @@ These limits are the safety model; making them configurable would weaken it.
 - The analyst output sanitizer and its cap of 3 proposals; `pkg/llmsafe`;
   the safety paragraphs in the system prompts; at most 3 chat writes per
   message; propose TTL bounds of 1-168h; the read-only Toolbox.
+- Model prices: a dated table in `internal/llmprice`, matched by exact model
+  id, with no config key. An unknown model shows no price, never $0
+  ([console plan](console-plan.md) M2, planned).
 - Keyless cosign signing.
 
 ## Scheduling

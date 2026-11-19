@@ -3,7 +3,8 @@
 Status: proposed. Scheduled in v0.6 Coverage and posture, see
 [Order and milestones](#order-and-milestones). Replanned 2026-11-19: see
 [MVP plan](mvp-plan.md).
-Issues #148–#154. Phases are marked H1…H7. They build on R6 `warden init` profiles (#19),
+Issues #148–#154 and #281. Phases are marked H1…H8; H8 came from the
+[console plan](console-plan.md) (2026-11-19). They build on R6 `warden init` profiles (#19),
 G1 generic parsers (#128), G5 store roles (#132, merged in #143), G6 the
 pack-section registry (#134), A1 the agent core (#105) and ADR 0006's one-shot
 job runner (v0.5). ADR 0006 and ADR 0010 (A1) were accepted on 2026-11-19. They share
@@ -303,6 +304,41 @@ Tests: `make vm-lab` with nginx, Postfix and Docker: the job names the
 owner of ports 80, 25 and a published container port; a Lynis report lands
 and `auditor.lynis` reads it.
 
+## H8: warden's own state on the System page
+
+The System page groups what warden knows about itself, from health items
+that already exist, under "warden on this host":
+- the last runs of `warden-scan`, `warden-scan-queue`, `warden-runtime` and
+  `warden-intel` (from the scan, runtime and intel health items);
+- the age of the intel lists and the GeoIP files;
+- the host id, the platform verdict and the hub link.
+
+It adds one health item, `geoip`: the age of each configured GeoIP database
+(`web.geoip_db`, and `enricher.geoip`'s `files` and `dir`), `warn` past 60 days, since DB-IP Lite updates
+monthly and GeoLite2 at least weekly. Only `warden-geoip.timer` updates them, and
+nothing reports when it stops.
+
+It does not run `warden doctor` inside the daemon, and it calls no systemd
+tool. Doctor loads the config from a file, asks the daemon for its health
+over the ctl socket, and probes nftables, so it belongs to the CLI
+([internal/setup/doctor.go:51,436](../internal/setup/doctor.go)). H2's line in
+`doctor` is the other direction.
+
+Failure modes: a GeoIP file that can't be read shows `geoip: warn` with the
+error; it gets a line in failure-modes.md.
+
+Tests: the `geoip` item for a fresh, an old and a missing file, with a fake
+clock.
+
+Proof: on the dev stack, the System page's "warden on this host" shows the
+scan's last run and the GeoIP age. `touch -d '90 days ago'` on the database
+turns `geoip` to warn.
+
+Files: `internal/core` (health), `internal/geo`, `web/src/pages/System.tsx`,
+`docs/failure-modes.md`, `CHANGELOG.md`.
+
+Needs nothing; it follows the [console plan](console-plan.md). Gates: none.
+
 ## Invariants
 
 - Discovery and reports change nothing. Config is written by R6 only, with
@@ -327,6 +363,7 @@ and `auditor.lynis` reads it.
 | **H5** | #152 | template mining | H3 | v0.6 Coverage and posture |
 | **H6** | #153 | drafted parsers | H5, G6b (#195, v0.5), A1 (ADR 0010 accepted) | v0.6 Coverage and posture |
 | **H7** | #154 | root inventory and Lynis job | ADR 0006 job runner (ADR accepted) | v0.6 Coverage and posture |
+| **H8** | #281 | warden's own state on System, GeoIP age | — | v0.6 Coverage and posture |
 
 The GitHub issues carry these milestones; move them if the operator
 schedules differently.
