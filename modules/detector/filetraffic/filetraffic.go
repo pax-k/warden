@@ -277,7 +277,7 @@ func (d *Detector) flagged(e *model.Event) []model.Signal {
 		}
 		for _, src := range order {
 			ids := append(slices.Clone(bySrc[src]), e.ID)
-			sigs = append(sigs, d.signal(RuleUploadFlagged, src, e.Time, ids,
+			sigs = append(sigs, d.signal(RuleUploadFlagged, src, f, e.Time, ids,
 				fmt.Sprintf("%s POSTed to an upload endpoint, then %s (written %s) matched YARA rule %s", src, p, mtime.UTC().Format(time.RFC3339), rule)))
 		}
 	}
@@ -320,7 +320,7 @@ func (d *Detector) request(e *model.Event) []model.Signal {
 			clear(d.fired)
 		}
 		d.fired[key] = e.Time
-		sigs = append(sigs, d.signal(RuleRequestFlagged, src, e.Time, []string{e.ID, f.Event},
+		sigs = append(sigs, d.signal(RuleRequestFlagged, src, f, e.Time, []string{e.ID, f.Event},
 			fmt.Sprintf("%s requested %s, which YARA rule %s flagged", src, f.Path, strings.Join(f.Rules, ", "))))
 	}
 	d.maybeSave(now)
@@ -333,10 +333,18 @@ func statusOK(s string) bool {
 	return err == nil && n >= 200 && n < 400
 }
 
-func (d *Detector) signal(rule, src string, at time.Time, ids []string, summary string) model.Signal {
+// signal is keyed on the requester. It holds the flagged file (the
+// scanner's path) and, unless it sits directly in a webroot where other
+// scripts run, its folder as entities, so a shell started there joins the
+// requester's incident (internal/correlate).
+func (d *Detector) signal(rule, src string, f *file, at time.Time, ids []string, summary string) model.Signal {
+	ents := []model.Entity{{Kind: model.EntityFile, Value: f.Path}}
+	if dir := path.Dir(f.Path); f.top == "" && dir != "/" {
+		ents = append(ents, model.Entity{Kind: model.EntityDir, Value: dir})
+	}
 	labels := &model.Labels{Confidence: 3, Spoofable: 0, Attack: []string{"T1505.003"}, AttackVersion: "v19"}
 	return model.Signal{ID: model.NewID(at), Time: at, RuleID: rule, Severity: model.SevCritical, Key: "src_ip:" + src,
-		Summary: oneLine(summary, 500), EventIDs: ids, Labels: labels,
+		Summary: oneLine(summary, 500), EventIDs: ids, Labels: labels, Entities: ents,
 		Proposes: []model.Proposal{{Kind: model.ActBlockIP, Target: src, TTL: d.cfg.TTL, Reason: oneLine(summary, 300), By: "rule:" + rule, Labels: labels}}}
 }
 

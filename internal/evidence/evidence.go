@@ -30,7 +30,7 @@ import (
 )
 
 // Version changes when the evidence format changes (it is part of the hash).
-const Version = 4
+const Version = 5
 
 // Lookback is how far before the incident opened events are considered.
 const Lookback = 24 * time.Hour
@@ -66,6 +66,10 @@ type IncidentFacts struct {
 	// Exploits says which of them are known exploited (CISA KEV) and how
 	// likely exploitation is (FIRST EPSS), KEV first; at most 10.
 	Exploits []model.CVEFact `json:"exploits,omitempty"`
+	// Linked says why signals with other keys joined: "<rule> via <file,
+	// dir or pid> of <anchor rule>", sorted and distinct. Only warden's own
+	// rule ids and entity kinds, never the shared value.
+	Linked []string `json:"linked,omitempty"`
 }
 
 // SourceFacts are computed from the source address's stored events.
@@ -192,6 +196,13 @@ func Build(ctx context.Context, st Store, inc *model.Incident, now time.Time, pr
 		rules[s.RuleID] = true
 	}
 	ev.Incident = IncidentFacts{Key: inc.Key, Severity: inc.Severity.String(), Signals: Bucket(len(inc.Signals)), Rules: sorted(rules)}
+	if len(inc.Links) > 0 {
+		linked := map[string]bool{}
+		for _, l := range inc.Links {
+			linked[l.Rule+" via "+l.Via+" of "+l.Anchor] = true
+		}
+		ev.Incident.Linked = sorted(linked)
+	}
 	if l := inc.Labels; l != nil {
 		ev.Incident.Confidence, ev.Incident.Spoofable = l.Confidence, l.Spoofable
 		ev.Incident.Attack = slices.Sorted(slices.Values(l.Attack))

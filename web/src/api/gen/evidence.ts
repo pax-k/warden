@@ -21,7 +21,7 @@ analyst skip incidents whose evidence has not changed.
 /**
  * Version changes when the evidence format changes (it is part of the hash).
  */
-export const Version = 4;
+export const Version = 5;
 /**
  * Lookback is how far before the incident opened events are considered.
  */
@@ -62,6 +62,12 @@ export interface IncidentFacts {
    * likely exploitation is (FIRST EPSS), KEV first; at most 10.
    */
   exploits?: CVEFact[];
+  /**
+   * Linked says why signals with other keys joined: "<rule> via <file,
+   * dir or pid> of <anchor rule>", sorted and distinct. Only warden's own
+   * rule ids and entity kinds, never the shared value.
+   */
+  linked?: string[];
 }
 /**
  * SourceFacts are computed from the source address's stored events.

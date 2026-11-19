@@ -3,6 +3,13 @@
 ## Unreleased
 
 ### Added
+- **One incident for a webshell chain.** A shell that a service user starts
+  in the folder of a file `detector.filetraffic` tied to a requester (not
+  a webroot), or runs that file, joins the requester's incident, and so does a crash loop
+  that counted the crash of the process that ran the shell. The incident
+  lists each link (`links`: the rule, the shared file, folder or pid) and
+  the evidence names them (`linked`, evidence v5). Links use only paths
+  and pids warden derived itself. Metric `warden_incident_links_total`.
 - **The fleet dashboard (W3).** `warden hub serve` serves the dashboard in
   a hub mode, behind `WARDEN_HUB_TOKEN`: each host's last push, open
   incidents, bans in force and the shared bans waiting there, with a link

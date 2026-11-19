@@ -120,6 +120,9 @@ type Engine struct {
 	// faults tracks service.fault events for the "faults" health item; nil
 	// when no configured parser makes them.
 	faults *faultLog
+	// crashes remembers the pid of recent service.fault events, for the
+	// correlator's links (links.go).
+	crashes crashPIDs
 	// runtime is the last inventory warden-runtime.service submitted; nil
 	// without a runtime auditor.
 	runtime *runtimeState
@@ -603,8 +606,11 @@ func (e *Engine) process(ctx context.Context, r model.RawRecord) {
 		e.store.AppendEvent(*ev)
 		e.publish(UpdateEvent, *ev)
 		e.Metrics.Inc(e.metricName("warden_events_total", "kind", ev.Kind))
-		if ev.Kind == model.KindServiceFault && e.faults != nil {
-			e.faults.note(ev)
+		if ev.Kind == model.KindServiceFault {
+			e.crashes.note(ev)
+			if e.faults != nil {
+				e.faults.note(ev)
+			}
 		}
 		if ev.Kind == model.KindFileCreated && e.scan != nil {
 			e.scan.queue.add(ev.Fields[model.FieldFile], e.cfg.Scan.Roots, e.clock.Now(), e.Metrics)
@@ -660,9 +666,14 @@ func addContainer(inc *model.Incident, ev *model.Event) {
 // onSignal handles one signal; ev is the event that raised it (nil when
 // none, as for signals replayed in tests).
 func (e *Engine) onSignal(ctx context.Context, s model.Signal, ev *model.Event) {
+	e.addEntities(&s, ev)
 	e.mu.Lock()
 	res := e.corr.Add(s)
 	inc := res.Incident
+	if res.Link != nil {
+		e.Metrics.Inc(e.metricName("warden_incident_links_total", "via", res.Link.Via))
+		e.log.Info("signal joined an incident through a shared entity", "incident", inc.ID, "rule", s.RuleID, "via", res.Link.Via, "anchor", res.Link.Anchor)
+	}
 	addContainer(inc, ev)
 	var acts []model.Action
 	var autos []*autoApply
@@ -691,11 +702,14 @@ func (e *Engine) onSignal(ctx context.Context, s model.Signal, ev *model.Event) 
 	if actioned {
 		inc.State = model.IncidentActioned
 	}
-	e.saveIncidentLocked(ctx, inc, res.New || res.Escalated || actioned)
+	// A signal that joined through a shared entity is news even when the
+	// severity stays: it would have opened (and paged for) its own incident.
+	linked := res.Link != nil
+	e.saveIncidentLocked(ctx, inc, res.New || res.Escalated || actioned || linked)
 	// A rule in monitor mode records what it sees but does not page anyone
 	// or spend analyst budget until it is promoted (its proposals dry-run).
 	quiet := e.ruleInMonitor("rule:" + s.RuleID)
-	changed := !quiet && (res.New || res.Escalated || actioned)
+	changed := !quiet && (res.New || res.Escalated || actioned || linked)
 	notify := changed && inc.Severity >= e.cfg.Reporting.AlertMinSeverity
 	snapshot := cloneIncident(inc)
 	e.mu.Unlock()
@@ -714,11 +728,14 @@ func (e *Engine) onSignal(ctx context.Context, s model.Signal, ev *model.Event) 
 		// failures starts the Compromise follow-up). Must not block.
 		e.signalHook(snapshot.ID, snapshot.Key, s)
 	}
-	if e.scorer != nil && !quiet && (res.New || res.Escalated) && inc.Severity >= e.cfg.Scorer.MinSeverity {
+	// A first link brings new evidence, so the scorer and the investigate
+	// job look again, as on a new or escalated incident (the analyst keeps
+	// its once-per-window limit per key).
+	if e.scorer != nil && !quiet && (res.New || res.Escalated || linked) && inc.Severity >= e.cfg.Scorer.MinSeverity {
 		e.scorer.enqueue(snapshot.ID)
 	}
 	switch {
-	case quiet || !(res.New || res.Escalated):
+	case quiet || !(res.New || res.Escalated || linked):
 	case e.investigate != nil:
 		// The agent's Investigate job took over from the analyst (A1a). It
 		// queues without blocking and applies its own severity floor.

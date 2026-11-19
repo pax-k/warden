@@ -64,7 +64,49 @@ type Signal struct {
 	EventIDs []string   `json:"event_ids,omitempty"`
 	Proposes []Proposal `json:"proposes,omitempty"`
 	Labels   *Labels    `json:"labels,omitempty"`
+	// Entities are concrete things the signal is about besides its key,
+	// which warden derived itself: a file the scanner flagged and a
+	// detector tied to the key, or a process id the kernel recorded. The
+	// correlator joins a signal to an open incident with another key when
+	// they share one (see internal/correlate). Never parsed from a key.
+	Entities []Entity `json:"entities,omitempty"`
 }
+
+// Entity kinds. An incident holds file, dir, pid and ppid entities (a ppid
+// is held as a pid); a new signal finds an incident through its cwd, exe or
+// crashed entities.
+const (
+	EntityFile    = "file"    // a flagged file tied to the key (detector.filetraffic)
+	EntityDir     = "dir"     // its folder, unless that is a webroot (detector.filetraffic)
+	EntityPID     = "pid"     // a process the signal's exec started
+	EntityPPID    = "ppid"    // the process that ran the signal's exec
+	EntityCwd     = "cwd"     // the exec's working directory: finds the folder of a held file
+	EntityExe     = "exe"     // the exec's program: finds a held file
+	EntityCrashed = "crashed" // a process that crashed: finds a held pid
+)
+
+// Entity is one thing a signal is about. Value is compared whole, never
+// split or parsed.
+type Entity struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
+}
+
+// Link records why a signal with another key joined an incident: the
+// entity it shares with a signal already there.
+type Link struct {
+	Time   time.Time `json:"time"`
+	Signal string    `json:"signal"` // the joining signal's id
+	Rule   string    `json:"rule"`
+	Key    string    `json:"key"` // the joining signal's own key
+	Via    string    `json:"via"` // file, dir or pid
+	Value  string    `json:"value"`
+	// Anchor is the rule of the incident's signal that held the entity.
+	Anchor string `json:"anchor"`
+}
+
+// MaxIncidentLinks bounds Incident.Links.
+const MaxIncidentLinks = 50
 
 // Labels describe how much a rule's signal can be trusted and what it is
 // about. They travel from rule to signal, proposal, incident and evidence,
@@ -158,6 +200,9 @@ type Incident struct {
 	// Containers whose logs the incident's signals came from (R7), at most
 	// MaxIncidentContainers.
 	Containers []string `json:"containers,omitempty"`
+	// Links say why signals with other keys joined, at most
+	// MaxIncidentLinks of them.
+	Links []Link `json:"links,omitempty"`
 }
 
 // MaxIncidentContainers bounds Incident.Containers.

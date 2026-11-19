@@ -133,13 +133,15 @@ step3() {
   h1 "curl -s -H 'X-Forwarded-For: $A' 'http://127.0.0.1/uploads/demo-shell.php?cmd=id'" | sed 's/^/  shell: /'
   # Five workers killed by SIGSEGV within 10 minutes: service-crash-loop.
   h1 'for i in 1 2 3 4 5; do kill -SEGV "$(pgrep -f "^php-fpm: pool www" | head -n 1)"; sleep 2; done'
+  # Each signal opens its own incident (user|exe, comm) or joins the
+  # attacker's through a shared entity (step 4).
   local ok=1
-  until_ok 30 '[[ "$(rules_of "user:www-data|exe:/usr/bin/dash")" == *exec-service-shell* ]]' || ok=0
-  until_ok 30 '[[ "$(rules_of "comm:php-fpm")" == *service-crash-loop* ]]' || ok=0
+  until_ok 30 '[[ "$(rules_of "user:www-data|exe:/usr/bin/dash")$(rules_of "src_ip:$A")" == *exec-service-shell* ]]' || ok=0
+  until_ok 30 '[[ "$(rules_of "comm:php-fpm")$(rules_of "src_ip:$A")" == *service-crash-loop* ]]' || ok=0
   if [ $ok = 1 ]; then
-    pass 3 "exec-service-shell (user:www-data|exe:/usr/bin/dash) and service-crash-loop (comm:php-fpm)"
+    pass 3 "exec-service-shell and service-crash-loop fired"
   else
-    fail 3 "exec: '$(rules_of "user:www-data|exe:/usr/bin/dash")', fault: '$(rules_of "comm:php-fpm")'"
+    fail 3 "exec: '$(rules_of "user:www-data|exe:/usr/bin/dash")', fault: '$(rules_of "comm:php-fpm")', src_ip:$A: '$(rules_of "src_ip:$A")'"
   fi
 }
 
@@ -155,11 +157,15 @@ step4() {
     return
   fi
   echo "  the web steps (probe, upload, flagged file, its requests) are one incident with evidence"
-  # The shell and the crash are keyed by user|exe and by comm, not by address.
-  if [[ "$(rules_of "src_ip:$A")" == *exec-service* ]]; then
-    pass 4 "one incident holds the web, exec and fault signals"
+  # The shell joins through the webshell's folder, the crash through the
+  # php-fpm worker that ran the shell (Incident.links).
+  local links r
+  links=$(api1 "/v1/incidents/$id" | jq -r '[.links[]? | "\(.rule) via \(.via)"] | join(", ")')
+  r=$(rules_of "src_ip:$A")
+  if [[ "$r" == *exec-service-shell* && "$r" == *service-crash-loop* ]]; then
+    pass 4 "one incident holds the web, exec and fault signals; links: $links"
   else
-    fail 4 "three incidents, not one: src_ip:$A ($n rules), user:www-data|exe:/usr/bin/dash, comm:php-fpm; correlation groups by key only"
+    fail 4 "src_ip:$A has $r; links: '${links:-none}'; user:www-data|exe:/usr/bin/dash: '$(rules_of "user:www-data|exe:/usr/bin/dash")', comm:php-fpm: '$(rules_of "comm:php-fpm")'"
   fi
 }
 

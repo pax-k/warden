@@ -198,3 +198,34 @@ func TestSaveOnStop(t *testing.T) {
 		t.Fatalf("posts after a restart: %+v", d.posts)
 	}
 }
+
+// Signals hold the flagged file, and its folder unless that is a webroot,
+// for the correlator's links.
+func TestSignalEntities(t *testing.T) {
+	tests := []struct {
+		file, request string
+		want          []model.Entity
+	}{
+		{"/var/www/html/uploads/x.php", "/uploads/x.php", []model.Entity{{Kind: model.EntityFile, Value: "/var/www/html/uploads/x.php"}, {Kind: model.EntityDir, Value: "/var/www/html/uploads"}}},
+		{"/var/www/html/x.php", "/x.php", []model.Entity{{Kind: model.EntityFile, Value: "/var/www/html/x.php"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.file, func(t *testing.T) {
+			d := newDetector(t, &memState{m: map[string]string{}}, clock.NewFake(t0), "")
+			d.Observe(flaggedEv(t0, tt.file, t0.Add(-time.Hour)))
+			sigs := d.Observe(req(t0.Add(time.Minute), "198.51.100.1", "GET", tt.request, "200"))
+			if len(sigs) != 1 {
+				t.Fatalf("signals = %d", len(sigs))
+			}
+			got := sigs[0].Entities
+			if len(got) != len(tt.want) {
+				t.Fatalf("entities %+v, want %+v", got, tt.want)
+			}
+			for i := range got {
+				if got[i] != tt.want[i] {
+					t.Fatalf("entities %+v, want %+v", got, tt.want)
+				}
+			}
+		})
+	}
+}
