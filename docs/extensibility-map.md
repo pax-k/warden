@@ -90,7 +90,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | Item | Status | Where the hardcoding is | Seam (effort) |
 |---|---|---|---|
 | Policy engine | Configurable | Match fields are a fixed struct ([policy.go:29-47](../internal/policy/policy.go)); kinds are a closed switch (:239-283) | Optional `match.when:` expr (M). Otherwise leave it |
-| Action kinds (`block_ip`, `block_set`, `notify`) | **Hardcoded** | Kind checks spread across policy, enforcer, core/actions, feeds, decisions and keys ([model.go:168-172](../pkg/model/model.go)) | `KindSpec{Validate, Normalize, NeedsTTL}` registry, **mandatory in the enforcer** (M) |
+| Action kinds (`block_ip`, `block_set`, `notify`) | **Hardcoded** | Kind checks spread across policy, enforcer, core/actions, feeds, decisions and keys ([model.go:168-172](../pkg/model/model.go)) | `KindSpec{Validate, Normalize, NeedsTTL}` registry, **mandatory in the enforcer** (M). Q11 adds IPv6 prefix targets (/48–/64) to `block_ip` under [ADR 0014](adr/0014-ipv6-prefix-bans.md), checked in both processes |
 | Enforcer dispatch | Pluggable, one actuator per kind | Duplicates are rejected ([enforcer.go:79-80](../internal/enforcer/enforcer.go)), so nftables and an edge firewall can't both handle `block_ip` | Composite / fan-out actuator (M) |
 | `actuator.nftables` | Mixed | Only `table` is configurable; inet family, set names, prerouting/raw priority and the drop verdict are fixed ([nftables.go:74-163](../modules/actuator/nftables/nftables.go)) | Hook, priority and verdict config (S); actuator-provided doctor check (S) |
 | Other firewalls (iptables/ipset, firewalld, pf, XDP) | Pluggable | No core change needed | New modules (M each) |
