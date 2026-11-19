@@ -115,7 +115,11 @@ func Strict(n *yaml.Node, out any) error {
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
-	return dec.Decode(out)
+	if err := dec.Decode(out); err != nil {
+		// The decoder's line numbers count from the section's start.
+		return fmt.Errorf("in the section starting at line %d: %w", n.Line, err)
+	}
+	return nil
 }
 
 // Known reports whether name is a registered section (for error messages).

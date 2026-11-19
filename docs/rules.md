@@ -305,7 +305,9 @@ section. A key no engine registered fails the pack as an unknown section.
 
 `ua_classes:` in your own pack puts your classes ahead of the built-in ones
 (scanner, tool, bot, browser), so `ua_class` on access-log events can name
-them. Removing the pack removes them again.
+them. Removing the pack removes them again. The built-in names (and `empty`,
+`other`) are reserved: shipped rules match on them, so a pack can't redefine
+them.
 
 ```yaml
 pack: { id: our-monitoring, version: 1 }

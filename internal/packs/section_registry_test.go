@@ -151,10 +151,12 @@ ua_classes:
 		t.Fatal("the class stayed after its pack was removed")
 	}
 	for in, want := range map[string]string{
-		"ua_classes: [{name: X, markers: [abcd]}]": "name",
-		"ua_classes: [{name: xy, markers: [ab]}]":  "shorter than",
-		"ua_classes: [{name: xx, markers: []}]":    "markers",
-		"ua_classes: [{name: xx, markrs: [abcd]}]": "markrs",
+		"ua_classes: [{name: X, markers: [abcd]}]":          "name",
+		"ua_classes: [{name: xy, markers: [ab]}]":           "shorter than",
+		"ua_classes: [{name: xx, markers: []}]":             "markers",
+		"ua_classes: [{name: xx, markrs: [abcd]}]":          "markrs",
+		"ua_classes: [{name: scanner, markers: [mozilla]}]": "built-in class",
+		"ua_classes: [{name: other, markers: [mozilla]}]":   "built-in class",
 	} {
 		if _, err := Parse([]byte("pack: {id: bad-ua, version: 1}\n"+in+"\n"), "b.yaml", false); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", in, err, want)

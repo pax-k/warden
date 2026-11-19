@@ -2,6 +2,7 @@ package uaclass
 
 import (
 	"fmt"
+	"reflect"
 	"regexp"
 	"strings"
 
@@ -27,10 +28,33 @@ func (c packClasses) Len() int                             { return len(c) }
 func (c packClasses) RuleIDs(string) []string              { return nil }
 func (c packClasses) Units(string) ([]section.Unit, error) { return nil, nil }
 
+// reserved names: the built-in classes and the classifier's own answers.
+func reserved(name string) bool {
+	if name == Empty || name == Other {
+		return true
+	}
+	for _, c := range Default {
+		if c.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
 func decodePack(n *yaml.Node) (section.Rules, error) {
 	var cs []Class
 	if err := section.Strict(n, &cs); err != nil {
 		return nil, err
+	}
+	// An operator pack may add classes but not take over the built-in ones:
+	// shipped rules match on them (http-scanner-ua on scanner), and a pack
+	// in monitor mode must not change what enforced rules see.
+	if !reflect.DeepEqual(cs, Default) {
+		for _, c := range cs {
+			if reserved(c.Name) {
+				return nil, fmt.Errorf("ua_classes: %q is a built-in class; give yours another name", c.Name)
+			}
+		}
 	}
 	if len(cs) > maxPackClasses {
 		return nil, fmt.Errorf("ua_classes: at most %d classes", maxPackClasses)
