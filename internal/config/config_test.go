@@ -158,3 +158,21 @@ func TestLLMDailyTokens(t *testing.T) {
 		t.Fatalf("negative accepted: %v", err)
 	}
 }
+
+func TestAgentConfig(t *testing.T) {
+	c, err := Parse([]byte(base))
+	if err != nil || c.Agent.Level != AgentOff || c.Agent.Proactive() || c.Agent.Module != "chat.anthropic" || *c.Agent.Investigate.MinSeverity != c.Analyst.MinSeverity {
+		t.Fatalf("defaults: %+v %v", c.Agent, err)
+	}
+	if c, err = Parse([]byte(base + "analyst: {min_severity: medium}\nagent: {level: proactive, module: test.nop}\n")); err != nil {
+		t.Fatal(err)
+	}
+	if !c.Agent.Proactive() || *c.Agent.Investigate.MinSeverity != model.SevMedium {
+		t.Fatalf("proactive: %+v", c.Agent)
+	}
+	for _, bad := range []string{"agent: {level: act}\n", "agent: {max_turns: 40}\n", "agent: {daily_token_budget: -1}\n", "agent: {level: proactive, module: chat.nope}\n"} {
+		if _, err := Parse([]byte(base + bad)); err == nil || !strings.Contains(err.Error(), "agent") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}

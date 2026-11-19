@@ -88,7 +88,7 @@ func TestChatProposalsNeverAuto(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := model.Proposal{Kind: model.ActBlockIP, Target: "198.51.100.7", TTL: time.Hour}
-	for by, want := range map[string]model.Verdict{"rule:x": model.VerdictAuto, "chat:anthropic": model.VerdictAsk, "analyst:anthropic": model.VerdictAsk} {
+	for by, want := range map[string]model.Verdict{"rule:x": model.VerdictAuto, "chat:anthropic": model.VerdictAsk, "analyst:anthropic": model.VerdictAsk, "agent:investigate": model.VerdictAsk} {
 		p.By = by
 		if d := c.Decide(p, State{}); d.Verdict != want {
 			t.Errorf("by=%s: verdict %s, want %s (%s)", by, d.Verdict, want, d.Reason)

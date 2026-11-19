@@ -6,6 +6,13 @@ Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
 ### Added
+- **Proactive agent, first job** (ADR 0010). With `agent.level: proactive`,
+  the Investigate job takes new incidents over from the analyst, on the
+  chat tool loop with read-only tools, and leaves a case item in an inbox.
+  Every run is stored with its trigger, tools and tokens. Its proposals are
+  forced to `ask` like the analyst's. `warden ctl agent
+  status|inbox|show|dismiss|run|runs|pause|resume`. Off by default;
+  `agent.daily_token_budget` caps it.
 - **RareCloud pilot kit.** `warden reset --for-image` clears a host's
   state, host id and config before it is snapshotted; on a clone's first
   boot `warden-firstboot.service` (enabled by the reset) runs `warden init --write` with the kit's

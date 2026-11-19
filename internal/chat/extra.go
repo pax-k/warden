@@ -66,7 +66,7 @@ func extraTools() []tool {
 				if in.Rationale == "" {
 					return toolResult{}, errors.New("rationale is required")
 				}
-				d, err := s.drafts.Create(ctx, in.YAML, in.Rationale, "chat:"+s.name)
+				d, err := s.drafts.Create(ctx, in.YAML, in.Rationale, s.actor(ctx))
 				if err != nil {
 					return toolResult{}, err
 				}

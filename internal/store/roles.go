@@ -143,6 +143,19 @@ type DecisionLog interface {
 	FindLabels(ctx context.Context, f LabelFilter) ([]DecisionLabel, error)
 }
 
+// Agent stores the proactive agent's runs and the inbox items it leaves for
+// the operator (A1a, ADR 0010).
+type Agent interface {
+	SaveRun(ctx context.Context, r AgentRun) error
+	Run(ctx context.Context, id string) (AgentRun, error)
+	Runs(ctx context.Context, job string, limit int) ([]AgentRun, error)
+	SaveItem(ctx context.Context, it AgentItem) error
+	Item(ctx context.Context, id string) (AgentItem, error)
+	ItemFor(ctx context.Context, job, ref string) (AgentItem, error)
+	Items(ctx context.Context, state string, limit int) ([]AgentItem, error)
+	DismissItem(ctx context.Context, id, reason string, at time.Time) error
+}
+
 // Maintenance is retention, row counts, health and shutdown.
 type Maintenance interface {
 	Prune(ctx context.Context, before time.Time) (int64, error)
@@ -179,6 +192,7 @@ type Backend interface {
 	Chat
 	Watches
 	DecisionLog
+	Agent
 	Maintenance
 }
 

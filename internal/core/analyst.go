@@ -123,17 +123,9 @@ func (r *analystRunner) enqueue(id, key string) {
 
 func (r *analystRunner) handle(ctx context.Context, id string) {
 	e := r.e
-	inc, err := e.store.GetIncident(ctx, id)
+	inc, ev, err := e.IncidentEvidence(ctx, id)
 	if err != nil {
-		e.log.Error("analyst: load incident", "id", id, "err", err)
-		return
-	}
-	// Events are written in batches; make sure the ones that triggered this
-	// incident are in the store before computing evidence from it.
-	e.store.Flush()
-	ev, err := evidence.Build(ctx, e.store, inc, e.clock.Now(), e.protected, e.pipe.CVEFacts)
-	if err != nil {
-		e.log.Error("analyst: evidence", "id", id, "err", err)
+		e.log.Error("analyst: load incident and evidence", "id", id, "err", err)
 		return
 	}
 	if inc.Assessment != nil && inc.Assessment.EvidenceHash == ev.Hash {
@@ -161,9 +153,48 @@ func (r *analystRunner) handle(ctx context.Context, id string) {
 		return
 	}
 	e.ChargeLLM(ledger.Analyst, as.TokensIn+as.TokensOut)
-	sanitizeAssessment(as, "analyst:"+r.name, e.clock.Now())
-	as.EvidenceHash = ev.Hash
+	logErr := e.ApplyAssessment(ctx, inc, as, "analyst:"+r.name, ev.Hash)
 	e.log.Info("analyst assessed", "incident", id, "verdict", as.Verdict, "confidence", as.Confidence, "took", time.Since(start))
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if logErr != nil {
+		if r.logErr == "" {
+			r.logSince = time.Now()
+		}
+		r.logErr = logErr.Error()
+		return
+	}
+	r.logErr = ""
+}
+
+// IncidentEvidence loads an incident and computes its evidence, as the
+// analyst sees them, for another model consumer (the agent's Investigate
+// job).
+func (e *Engine) IncidentEvidence(ctx context.Context, id string) (*model.Incident, *evidence.Evidence, error) {
+	inc, err := e.store.GetIncident(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Events are written in batches; make sure the ones that triggered this
+	// incident are in the store before computing evidence from it.
+	e.store.Flush()
+	ev, err := evidence.Build(ctx, e.store, inc, e.clock.Now(), e.protected, e.pipe.CVEFacts)
+	if err != nil {
+		return nil, nil, err
+	}
+	return inc, ev, nil
+}
+
+// ApplyAssessment records a model's assessment on an incident, the way the
+// analyst's are: sanitized and attributed to by ("analyst:x", "agent:x"),
+// its block proposals kept only for the incident's own sources and passed
+// through policy (which forces model proposals to ask), the incident saved
+// and published, the report sent, and a decision-log row written. The
+// returned error is the decision-log write's: the assessment stands
+// either way.
+func (e *Engine) ApplyAssessment(ctx context.Context, inc *model.Incident, as *model.Assessment, by, evidenceHash string) error {
+	sanitizeAssessment(as, by, e.clock.Now())
+	as.EvidenceHash = evidenceHash
 
 	e.mu.Lock()
 	inc.Assessment = as
@@ -175,7 +206,7 @@ func (r *analystRunner) handle(ctx context.Context, id string) {
 	var autos []*autoApply
 	for _, p := range as.Proposals {
 		if !proposalOnIncident(p, inc) {
-			e.log.Warn("analyst proposed an address outside the incident; dropped", "incident", inc.ID, "target", p.Target)
+			e.log.Warn("model proposed an address outside the incident; dropped", "incident", inc.ID, "target", p.Target, "by", by)
 			e.Metrics.Inc(`warden_proposals_dropped_total{reason="off_incident"}`)
 			continue
 		}
@@ -191,37 +222,30 @@ func (r *analystRunner) handle(ctx context.Context, id string) {
 	}
 	snap := cloneIncident(inc)
 	e.mu.Unlock()
-	// Analyst proposals are always "ask", so this is empty unless policy
+	// Model proposals are always "ask", so autos is empty unless policy
 	// changes; kept so an automatic decision is never left unapplied.
-	r.logDecision(ctx, inc.ID, as, acts)
+	logErr := e.logDecision(ctx, inc.ID, as, acts)
 	acts = e.applyAll(ctx, acts, autos)
 	e.publish(UpdateIncident, snap)
 	e.rep.Send(report.Incident(e.cfg.Host, &snap, acts))
+	return logErr
 }
 
 // logDecision writes the assessment to the decision log. A failed write is
-// logged, counted and shown in health; the assessment itself still stands.
-func (r *analystRunner) logDecision(ctx context.Context, incidentID string, as *model.Assessment, acts []model.Action) {
-	e := r.e
+// logged and counted; the caller shows it in health.
+func (e *Engine) logDecision(ctx context.Context, incidentID string, as *model.Assessment, acts []model.Action) error {
 	d := store.DecisionRecord{ID: model.NewID(as.Time), IncidentID: incidentID, Time: as.Time, By: as.By,
 		Model: as.Model, ModelVersion: as.ModelVersion, EvidenceHash: as.EvidenceHash,
 		Verdict: as.Verdict, Confidence: as.Confidence, Answers: as.Answers, ActionIDs: []string{}}
 	for _, a := range acts {
 		d.ActionIDs = append(d.ActionIDs, a.ID)
 	}
-	err := e.store.SaveDecision(ctx, d)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if err != nil {
+	if err := e.store.SaveDecision(ctx, d); err != nil {
 		e.log.Error("decision log: write failed", "incident", incidentID, "err", err)
 		e.Metrics.Inc("warden_decision_log_errors_total")
-		if r.logErr == "" {
-			r.logSince = time.Now()
-		}
-		r.logErr = err.Error()
-		return
+		return err
 	}
-	r.logErr = ""
+	return nil
 }
 
 var validVerdicts = map[string]bool{"malicious": true, "suspicious": true, "benign": true, "unknown": true}

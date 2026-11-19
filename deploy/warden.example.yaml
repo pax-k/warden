@@ -268,7 +268,25 @@ chat:
   # module: chat.openaicompat
   # config: { base_url: "http://127.0.0.1:11434/v1", model: "qwen3:14b" }
 
-# One daily token cap shared by the analyst and chat (and later the agent and
+# --- Proactive agent (ADR 0010; off by default). At level proactive, jobs run
+# on their own and fill an inbox (warden ctl agent inbox); its Investigate job
+# takes new incidents over from the analyst, with the same evidence and the
+# same rule that its block proposals wait for your approval. ---
+agent:
+  level: off                   # off | assist | proactive
+  module: chat.anthropic       # or chat.openaicompat for a local model
+  config:
+    model: claude-opus-5-5
+    effort: medium
+    api_key_env: ANTHROPIC_API_KEY
+  daily_token_budget: 0        # the agent's own daily cap, shared by its jobs; 0: only llm.daily_tokens
+  max_concurrent: 2
+  max_turns: 8                 # model calls per run (at most 32)
+  timeout: 3m
+  # investigate: { min_severity: high }   # default: analyst.min_severity
+  # paused: false              # warden ctl agent pause|resume switch it at run time
+
+# One daily token cap shared by the analyst, chat and the agent (and later
 # the scorer), on top of their own limits. 0 adds no shared cap.
 llm:
   daily_tokens: 0

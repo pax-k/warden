@@ -538,7 +538,7 @@ func proposeTools() []tool {
 					return toolResult{}, errors.New("reason is required")
 				}
 				row, err := s.e.Propose(ctx, model.Proposal{Kind: model.ActBlockIP, Target: ip, TTL: time.Duration(in.TTLHours) * time.Hour,
-					Reason: trunc(in.Reason, 500), By: "chat:" + s.name}, in.IncidentID)
+					Reason: trunc(in.Reason, 500), By: s.actor(ctx)}, in.IncidentID)
 				if errors.Is(err, core.ErrDuplicate) {
 					return toolResult{Content: plain(map[string]any{"status": "not_created",
 						"reason": "this address is already blocked, already awaiting approval, or was decided moments ago; check list_actions for the target"}),

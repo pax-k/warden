@@ -151,6 +151,39 @@ type Chat struct {
 	Timeout time.Duration `yaml:"timeout"`
 }
 
+// Agent levels (ADR 0010).
+const (
+	AgentOff       = "off"       // no agent jobs; the analyst and chat work as configured
+	AgentAssist    = "assist"    // the same as off today: the analyst and chat, no jobs
+	AgentProactive = "proactive" // jobs run and fill the inbox; Investigate replaces the analyst
+)
+
+// Agent is agent: in the config (A1a). The agent runs jobs on a chat
+// provider (module: chat.anthropic or chat.openaicompat).
+type Agent struct {
+	ModuleSpec `yaml:",inline"`
+	// Level is off (the default), assist or proactive. warden init writes
+	// proactive when it sets up a provider, the same rule as the analyst.
+	Level string `yaml:"level"`
+	// Paused stops every job; chat keeps working. warden ctl agent pause
+	// sets it at run time.
+	Paused bool `yaml:"paused"`
+	// DailyTokenBudget caps the agent's own tokens per UTC day, shared by
+	// its jobs; 0 leaves only llm.daily_tokens.
+	DailyTokenBudget int           `yaml:"daily_token_budget"`
+	MaxConcurrent    int           `yaml:"max_concurrent"` // default 2
+	MaxTurns         int           `yaml:"max_turns"`      // per run, default 8, at most 32
+	Timeout          time.Duration `yaml:"timeout"`        // per run, default 3m
+	Investigate      struct {
+		// MinSeverity is the floor for the Investigate job; unset, it
+		// follows analyst.min_severity.
+		MinSeverity *model.Severity `yaml:"min_severity"`
+	} `yaml:"investigate"`
+}
+
+// Proactive reports whether agent jobs run.
+func (a Agent) Proactive() bool { return a.Level == AgentProactive }
+
 // Web configures the dashboard listener.
 type Web struct {
 	Listen string `yaml:"listen"` // e.g. 127.0.0.1:9478; empty disables
@@ -210,6 +243,8 @@ type Config struct {
 	Metrics   Metrics      `yaml:"metrics"`
 	Web       Web          `yaml:"web"`
 	Chat      Chat         `yaml:"chat"`
+	// Agent is the proactive agent (ADR 0010); off by default.
+	Agent Agent `yaml:"agent"`
 	// LLM holds limits shared by every model consumer (analyst, chat, and
 	// later the agent and the scorer).
 	LLM LLM `yaml:"llm"`
@@ -356,6 +391,25 @@ func (c *Config) applyDefaults() {
 	if c.Chat.MaxTurns <= 0 {
 		c.Chat.MaxTurns = 12
 	}
+	if c.Agent.Level == "" {
+		c.Agent.Level = AgentOff
+	}
+	if c.Agent.Module == "" {
+		c.Agent.Module = "chat.anthropic"
+	}
+	if c.Agent.MaxConcurrent <= 0 {
+		c.Agent.MaxConcurrent = 2
+	}
+	if c.Agent.MaxTurns == 0 {
+		c.Agent.MaxTurns = 8
+	}
+	if c.Agent.Timeout <= 0 {
+		c.Agent.Timeout = 3 * time.Minute
+	}
+	if c.Agent.Investigate.MinSeverity == nil {
+		sev := c.Analyst.MinSeverity
+		c.Agent.Investigate.MinSeverity = &sev
+	}
 	if c.Chat.Timeout <= 0 {
 		c.Chat.Timeout = 5 * time.Minute
 	}
@@ -435,6 +489,19 @@ func (c *Config) Validate() error {
 	}
 	if c.Chat.Enabled {
 		check("chat", []ModuleSpec{c.Chat.ModuleSpec})
+	}
+	switch c.Agent.Level {
+	case AgentOff, AgentAssist:
+	case AgentProactive:
+		check("agent", []ModuleSpec{c.Agent.ModuleSpec})
+	default:
+		errs = append(errs, fmt.Errorf("agent.level: %q must be off, assist or proactive", c.Agent.Level))
+	}
+	if c.Agent.MaxTurns < 1 || c.Agent.MaxTurns > 32 {
+		errs = append(errs, errors.New("agent.max_turns: must be between 1 and 32"))
+	}
+	if c.Agent.DailyTokenBudget < 0 {
+		errs = append(errs, errors.New("agent.daily_token_budget: must be 0 (only llm.daily_tokens) or a positive number of tokens"))
 	}
 	for i, tp := range c.TrustedProxies {
 		if err := validTrustedProxy(tp); err != nil {
