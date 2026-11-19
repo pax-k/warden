@@ -4,6 +4,12 @@
 
 ### Fixed
 - The dashboard's Inbox no longer shows an empty error box reading "null".
+- A daemon restart no longer resets the agent's, the analyst's and the
+  scorer's token counts for the day, so `agent.daily_token_budget` and
+  `llm.daily_tokens` hold across restarts. Before, only chat tokens were
+  kept.
+- The Agent page opens a run: what it was about, the tools it called, its
+  tokens and the inbox item it left.
 
 ### Added
 - **The dashboard catches up with v0.4 and v0.5.** An incident lists the
