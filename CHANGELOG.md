@@ -6,6 +6,19 @@ Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
 ### Added
+- **RareCloud pilot kit.** `warden reset --for-image` clears a host's
+  state, host id and config before it is snapshotted; on a clone's first
+  boot `warden-firstboot.service` runs `warden init --write` with the kit's
+  saved settings (`/etc/warden/init.env`). The daemon makes a host id in
+  `/var/lib/warden/host-id`, and doctor prints it. The bootstrap script and
+  `cloud-init.yaml` take `WARDEN_ANTHROPIC_API_KEY`, `WARDEN_ANALYST` and a
+  `WARDEN_BASE_URL` mirror. `deploy/rarecloud/terraform/` creates a Cloud VM
+  with the kit. See [docs/rarecloud-pilot.md](docs/rarecloud-pilot.md).
+- `WARDEN_ANTHROPIC_API_KEY` for `warden init` and `install.sh` stores the
+  analyst's key in `/etc/warden/warden.env` (mode 0600).
+- `scripts/lab-soak.sh` replays the traffic corpus and an SSH brute force on
+  the lab VM and samples memory, CPU, store size, drops and unparsed lines
+  into a CSV. `make vm-lab-kit` proves the first-boot kit on a fresh VM.
 - **`warden init` profiles.** init recognises sshd, nginx, Apache, Caddy
   and Traefik from their logs, systemd units, packages and listening ports,
   and names a profile for each in the config (`profiles: [ssh, nginx]`), with

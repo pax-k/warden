@@ -365,16 +365,23 @@ install path:
   `WARDEN_NEVER_TOUCH` and an optional `WARDEN_WEBHOOK_URL`. RareCloud
   doesn't store user-data, so it's safe to put the webhook URL in it. It must
   be sent again on reinstall.
-- `terraform/`: an example creating one Cloud VM with that user-data, plus a
-  firewall that keeps the default 22/80/443 rules. Check the provider's
-  attribute names against v0.6.0 before writing it.
-- **Snapshot recipe for VPS:** install, `systemctl disable` the units,
-  `warden reset --for-image`, then `cloud-init clean`. `warden reset` is a new
-  subcommand that clears state, the generated host id and the seeded
-  never-touch entries. On first boot of a clone, init runs again for the new
-  host.
-- `docs/rarecloud-pilot.md`: a runbook covering the timeline, rollback (`apt
-  remove`, which leaves the provider firewall untouched) and what to measure.
+- ✅ `terraform/`: one Cloud VM with the bootstrap as user-data, plus a
+  firewall that keeps the default 22/80/443 rules. Written for provider
+  0.6.0 (checked 2026-11-19); `terraform validate` passes, `apply` waits
+  for access. The provider documents that `user_data` is readable by any
+  process on the VM and is kept in the state file, so the key option says so.
+- ✅ **Snapshot recipe for VPS:** install, stop the units,
+  `warden reset --for-image`, then `cloud-init clean`. `warden reset` clears
+  the store, drafts, the host id (new: `/var/lib/warden/host-id`, made by
+  the daemon), `warden.yaml` with its seeded never-touch entries, and the
+  dashboard token. The units stay enabled: on a clone's first boot
+  `warden-firstboot.service` runs init again with the settings the kit
+  saved in `/etc/warden/init.env`.
+- ✅ The kit takes `WARDEN_ANTHROPIC_API_KEY` (to `warden.env`, 0600, ADR
+  0011), `WARDEN_ANALYST` and a `WARDEN_BASE_URL` mirror.
+- ✅ `docs/rarecloud-pilot.md`: the runbook (install paths, the key caveat,
+  the timeline, rollback with `apt remove`, what to measure).
+- ✅ `scripts/lab-soak.sh` and `make vm-lab-kit` (built in v0.4, D5).
 
 **RareCloud's firewall and warden.** RareCloud firewalls are static allow rules
 at the provider's edge. warden adds expiring bans on the host. They don't
