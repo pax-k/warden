@@ -7,9 +7,11 @@
 set -eu
 
 version=${1:?usage: release.sh VERSION (e.g. 0.2.0)}
+cd "$(dirname "$0")/.."
+. ./release-facts.env
 make web >/dev/null
 rm -rf dist && mkdir -p dist
-for arch in amd64 arm64; do
+for arch in $WARDEN_ARCHES; do
 	name="warden_${version}_linux_${arch}"
 	dir="dist/$name"
 	mkdir -p "$dir"
