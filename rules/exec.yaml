@@ -1,0 +1,111 @@
+# A web or app service user running a program (E5): the strongest sign that
+# an exploit worked. parser.auditd makes proc.exec events from auditd's
+# execve records; the documented audit rule (deploy/audit/warden-exec.rules)
+# records execs by service users with the key warden-exec, so these rules
+# look only at that key. There is no source address, so they alert and never
+# propose a ban. Each program a user starts is its own incident.
+rules:
+  - id: exec-service-shell
+    description: A service user started a shell
+    type: event_count
+    match: { kind: proc.exec, audit_key: warden-exec, exe: "*/sh|*/bash|*/dash|*/zsh|*/ksh|*/mksh|*/ash|*/busybox" }
+    group_by: [user, exe]
+    count: 1
+    timespan: 10m
+    severity: critical
+    labels: { confidence: 3, spoofable: 0, attack: [T1059.004], attack_version: v19 }
+
+  - id: exec-service-downloader
+    description: A service user started a downloader or a raw network tool (curl, wget, nc, socat)
+    type: event_count
+    match: { kind: proc.exec, audit_key: warden-exec, exe: "*/curl|*/wget|*/nc|*/ncat|*/netcat|*/nc.openbsd|*/nc.traditional|*/socat|*/tftp|*/ftp" }
+    group_by: [user, exe]
+    count: 1
+    timespan: 10m
+    severity: critical
+    labels: { confidence: 3, spoofable: 0, attack: [T1105], attack_version: v19 }
+
+  - id: exec-service-inline-code
+    description: A service user ran an interpreter with code on its command line (python -c, perl/ruby/node/lua -e, php -r)
+    type: event_count
+    match: { kind: proc.exec, audit_key: warden-exec, exe: "*/python*|*/perl*|*/php*|*/ruby*|*/node|*/nodejs|*/lua*" }
+    # Each interpreter's own flag, alone or last in a short bundle (-Ic, -we):
+    # php's -c is a config path, not code.
+    when: >-
+      (fields["exe"] matches "/python[0-9.]*$" && fields["argv"] matches " -[a-zA-Z]{0,3}c( |$)") ||
+      (fields["exe"] matches "/(perl|ruby|node|nodejs|lua)[0-9.]*$" && fields["argv"] matches " -[a-zA-Z]{0,3}[eE]( |$)") ||
+      (fields["exe"] matches "/php[0-9.]*$" && fields["argv"] matches " -r( |$)")
+    group_by: [user, exe]
+    count: 1
+    timespan: 10m
+    severity: critical
+    labels: { confidence: 3, spoofable: 0, attack: [T1059], attack_version: v19 }
+
+  - id: exec-service-tmp
+    description: A service user ran a program from /tmp, /var/tmp or /dev/shm
+    type: event_count
+    match: { kind: proc.exec, audit_key: warden-exec, exe: "/tmp/*|/var/tmp/*|/dev/shm/*" }
+    group_by: [user, exe]
+    count: 1
+    timespan: 10m
+    severity: critical
+    labels: { confidence: 3, spoofable: 0, attack: [T1059, T1105], attack_version: v19 }
+
+tests:
+  - name: www-data runs sh -c id, and id itself is no alert (recorded, Debian 12)
+    log_type: auditd
+    log: |
+      type=SYSCALL msg=audit(1795073471.868:340): arch=c00000b7 syscall=221 success=yes exit=0 a0=aaaad1b1d8d8 a1=aaaad1b240c0 a2=aaaad1b31180 a3=0 items=3 ppid=1171 pid=1172 auid=501 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=5 comm="sh" exe="/usr/bin/dash" subj=unconfined key="warden-exec"
+      type=EXECVE msg=audit(1795073471.868:340): argc=3 a0="sh" a1="-c" a2="id"
+      type=CWD msg=audit(1795073471.868:340): cwd="/"
+      type=PATH msg=audit(1795073471.868:340): item=0 name="/usr/bin/sh" inode=790 dev=fe:01 mode=0100755 ouid=0 ogid=0 rdev=00:00 nametype=NORMAL cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0
+      type=PROCTITLE msg=audit(1795073471.868:340): proctitle=7368002D63006964
+      type=SYSCALL msg=audit(1795073471.872:341): arch=c00000b7 syscall=221 success=yes exit=0 a0=aaaad13d2888 a1=aaaad13d2808 a2=aaaad13d2818 a3=ffffb4ac1b98 items=3 ppid=1172 pid=1173 auid=501 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=5 comm="id" exe="/usr/bin/id" subj=unconfined key="warden-exec"
+      type=EXECVE msg=audit(1795073471.872:341): argc=1 a0="id"
+      type=CWD msg=audit(1795073471.872:341): cwd="/"
+      type=PROCTITLE msg=audit(1795073471.872:341): proctitle="id"
+      type=SYSCALL msg=audit(1795073471.880:348): arch=c00000b7 syscall=221 success=yes exit=0 a0=aaaaec8a68d8 a1=aaaaec8aea40 a2=aaaaec8bab70 a3=0 items=3 ppid=1176 pid=1177 auid=501 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=5 comm="x" exe="/tmp/x" subj=unconfined key="warden-exec"
+      type=EXECVE msg=audit(1795073471.880:348): argc=4 a0="/tmp/x" a1=6172672077697468202271756F74657322 a2=6C696E650A627265616B a3="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      type=CWD msg=audit(1795073471.880:348): cwd="/"
+      type=PROCTITLE msg=audit(1795073471.880:348): proctitle=2F746D702F78
+    expect:
+      rules: { exec-service-shell: 1, exec-service-tmp: 1 }
+      incidents: 2
+      keys: ["user:33|exe:/usr/bin/dash", "user:33|exe:/tmp/x"]
+
+  - name: curl, python -c and php -r, each its own incident
+    log_type: auditd
+    log: |
+      type=SYSCALL msg=audit(1795073600.000:501): arch=c000003e syscall=59 success=yes exit=0 ppid=900 pid=901 auid=4294967295 uid=33 gid=33 euid=33 comm="curl" exe="/usr/bin/curl" key="warden-exec"
+      type=EXECVE msg=audit(1795073600.000:501): argc=3 a0="curl" a1="-so" a2=2F746D702F78202D2D20687474703A2F2F3139382E35312E3130302E392F78
+      type=PROCTITLE msg=audit(1795073600.000:501): proctitle=6375726C
+      type=SYSCALL msg=audit(1795073601.000:502): arch=c000003e syscall=59 success=yes exit=0 ppid=900 pid=902 uid=33 gid=33 euid=33 comm="python3" exe="/usr/bin/python3.11" key="warden-exec"
+      type=EXECVE msg=audit(1795073601.000:502): argc=3 a0="python3" a1="-c" a2=696D706F727420736F636B6574
+      type=PROCTITLE msg=audit(1795073601.000:502): proctitle=707974686F6E33
+      type=SYSCALL msg=audit(1795073602.000:503): arch=c000003e syscall=59 success=yes exit=0 ppid=900 pid=903 uid=33 euid=33 comm="php" exe="/usr/bin/php8.2" key="warden-exec"
+      type=EXECVE msg=audit(1795073602.000:503): argc=3 a0="php" a1="-r" a2=73797374656D28226964222927
+      type=PROCTITLE msg=audit(1795073602.000:503): proctitle=706870
+    expect:
+      rules: { exec-service-downloader: 1, exec-service-inline-code: 2 }
+      incidents: 3
+
+  - name: ordinary work by a service user (php -c ini, a node flag), and execs under another key, stay quiet
+    log_type: auditd
+    log: |
+      type=SYSCALL msg=audit(1795073700.000:601): arch=c000003e syscall=59 success=yes exit=0 ppid=1 pid=1001 uid=33 euid=33 comm="php-fpm8.2" exe="/usr/sbin/php-fpm8.2" key="warden-exec"
+      type=EXECVE msg=audit(1795073700.000:601): argc=3 a0="php-fpm8.2" a1="--nodaemonize" a2=2D2D667067
+      type=PROCTITLE msg=audit(1795073700.000:601): proctitle=706870
+      type=SYSCALL msg=audit(1795073701.000:602): arch=c000003e syscall=59 success=yes exit=0 ppid=1001 pid=1002 uid=33 euid=33 comm="python3" exe="/usr/bin/python3.11" key="warden-exec"
+      type=EXECVE msg=audit(1795073701.000:602): argc=2 a0="python3" a1="/var/www/app/manage.py"
+      type=PROCTITLE msg=audit(1795073701.000:602): proctitle=707974686F6E33
+      type=SYSCALL msg=audit(1795073701.500:610): arch=c000003e syscall=59 success=yes exit=0 ppid=1001 pid=1010 uid=33 euid=33 comm="php" exe="/usr/bin/php8.2" key="warden-exec"
+      type=EXECVE msg=audit(1795073701.500:610): argc=4 a0="php" a1="-c" a2="/etc/php/cron.ini" a3="artisan"
+      type=PROCTITLE msg=audit(1795073701.500:610): proctitle=706870
+      type=SYSCALL msg=audit(1795073701.600:611): arch=c000003e syscall=59 success=yes exit=0 ppid=1001 pid=1011 uid=33 euid=33 comm="node" exe="/usr/bin/node" key="warden-exec"
+      type=EXECVE msg=audit(1795073701.600:611): argc=3 a0="node" a1="-require" a2="app.js"
+      type=PROCTITLE msg=audit(1795073701.600:611): proctitle=6E6F6465
+      type=SYSCALL msg=audit(1795073702.000:603): arch=c000003e syscall=59 success=yes exit=0 ppid=1 pid=1003 uid=0 euid=0 comm="bash" exe="/usr/bin/bash" key="admin-exec"
+      type=EXECVE msg=audit(1795073702.000:603): argc=1 a0="bash"
+      type=PROCTITLE msg=audit(1795073702.000:603): proctitle=62617368
+    expect:
+      rules: {}

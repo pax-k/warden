@@ -12,6 +12,13 @@
   `<section>: [entry]`; a bare rule is still a threshold draft. Threshold
   rules take `lang:` for their `when:` condition (`expr`, the default); an
   unknown `lang:` fails the rule at load.
+- **Exec auditing (E5).** `parser.auditd` turns auditd's execve records
+  into `proc.exec` events (`exe`, `argv` as bounded quoted text, `cwd`,
+  `uid`, `ppid`, `parent_comm`). `rules/exec.yaml` alerts, critical and
+  without a ban, when a service user starts a shell, a downloader, an
+  interpreter with inline code, or a program in `/tmp` or `/dev/shm`.
+  warden ships the audit rule (`warden-exec.rules`) but does not install
+  it; `warden doctor` says what is missing.
 - **Container logs (R7).** `source.journald` with `containers:` reads
   what containers log through Docker's `journald` driver and picks a parser
   per container by name or image glob. Only lines journald says the Docker
