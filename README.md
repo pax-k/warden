@@ -9,12 +9,14 @@ The rule that shapes everything: **detectors and models propose, a
 deterministic policy decides, and a tiny root process executes.** The LLM is
 optional, read-only and never bans anyone on its own.
 
-> **Status:** v0.4.0 is the latest release (production readiness for
-> RareCloud customer VMs: first-boot kit, platform verdict, upgrades that keep
-> bans, retention, Ubuntu CVE data). Tested end to end in containers and on
-> the local VM lab under systemd (Debian 12, Ubuntu 22.04 and 24.04 on arm64;
-> install, smoke and upgrade tests on emulated amd64; a 2-hour soak), not yet
-> on RareCloud hosts or busy internet-facing servers.
+> **Status:** v0.5.0 is the latest release (the MVP: host baselines, crash
+> and exec events, runtime and YARA file audits tied to web traffic, Jev as a
+> second decision model, the proactive agent and its Inbox, `warden harden`,
+> and `warden hub` for a few hosts; each new feature off, in monitor or in
+> shadow until you turn it on). Tested end to end in containers and on the
+> local VM lab under systemd (Debian 12, Ubuntu 22.04 and 24.04 on arm64;
+> upgrades from v0.4.0; `make demo-mvp` on two VMs), not yet on RareCloud
+> hosts or busy internet-facing servers.
 > warden always starts in **dry-run**: it records
 > what it would do until you switch it to enforce. See the
 > [CHANGELOG](CHANGELOG.md).
