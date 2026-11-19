@@ -321,6 +321,12 @@ another address costs no call. `daily_budget` (5000 calls) and
 `llm.daily_tokens` bound the cost (about $0.0001 a call at jev-1.13.0's
 price). Without the key it is idle and health shows `scorer: off`.
 
+To see how the scorer and the analyst do on your own incidents, label them
+on the incident page (Malicious / Benign) or with `warden ctl mark`, then run
+`warden eval --from <a copy of /var/lib/warden/warden.db> --no-forecaster`.
+It makes no model call and reports accuracy, the false-positive rate and
+calibration against your labels.
+
 ## Manual install
 
 The steps the package performs, for hosts without a package manager or for a

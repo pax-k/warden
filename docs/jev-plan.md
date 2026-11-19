@@ -278,6 +278,12 @@ The output is a thresholds file (`review` and `act` per question) that J3–J5
 read. Thresholds start conservative and are tuned per pinned model version; a
 model upgrade reruns J2 before the pin moves.
 
+As built (P2a #6, 2026-11-19): `warden eval --jev`. The thresholds file
+holds `review` and `act` for the intent's malicious probability, per pinned
+model; with fewer than 3 labels on a side it keeps the defaults (`review`
+0, `act` 1.01: never), and the first run kept `act` at never because Jev
+called the corpus's benign incidents hostile (see the decision-models plan).
+
 ## J3: cascade to the LLM analyst
 
 `analystRunner.handle` becomes: evidence → scorer → decide whether the LLM
