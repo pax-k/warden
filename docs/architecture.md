@@ -116,6 +116,15 @@ optional LLM summary → report.
 old events and, when `store.retention` sets windows, old history, then
 checkpoints the WAL and vacuums incrementally; SIGHUP reloads rules/policy; SIGTERM cancels, drains and flushes.
 
+**Start and setup** (v0.4.0): at start the correlator reloads incidents
+updated within `correlation.window`, so an attack across a restart stays one
+incident. The daemon and the enforcer load the same layered config (the
+`base` profile, the profiles `warden.yaml` names, `conf.d/*.yaml`, then
+`warden.yaml`). `warden init` fingerprints the host and proposes that config
+in dry-run; `warden doctor` detects the platform, probes nftables and the
+network namespace, and says whether bans work there. Both run as the operator,
+outside the daemon.
+
 ## Prompt-injection posture
 
 - The analyst gets warden's own **evidence** first: facts computed in code
@@ -153,7 +162,7 @@ address from text the attacker writes.
   root. A plain `auth.log` has no such fields, so prefer journald on hosts
   with untrusted local users.
 
-## Intel, feed sets and planned file scanning
+## Intel, feed sets and file scanning
 
 See the [integrations plan](integrations-plan.md),
 [ADR 0006](adr/0006-one-shot-jobs.md) (accepted 2026-11-19) and
@@ -264,18 +273,24 @@ browser ──HTTP (loopback, session cookie)──▶ internal/web ──▶ co
   happened live) and reports what policy would decide for each proposal. An
   approved draft is attached to the running pipeline and written to
   `data_dir/rules.d/`.
-- **Planned: thin hub.** The [hub plan](hub-plan.md) (W1–W3) adds a separate
-  `warden hub serve` for one customer's hosts. Hosts push incidents and
-  actions with `exporter.http` and pull shared bans, which arrive as `hub:`
-  proposals that policy always turns into `ask`. The hub never connects to a
-  host and cannot ban anything ([ADR 0013](adr/0013-thin-hub.md)).
-- **Planned: hardening fixes.** The [harden plan](harden-plan.md) (F1, F2)
-  gives sshd and sysctl findings a typed fix. `warden harden plan` shows the
-  diff; only `sudo warden harden apply`, run by the operator, writes, with a
+- **Thin hub.** `warden hub serve` (W1, shipped in v0.4.0, not enabled by
+  the package) collects one customer's hosts. Hosts push incidents and
+  actions with `exporter.http` and, with `hub.url` set (W2, off by default),
+  pull shared bans, which arrive as `hub:` proposals that policy always turns
+  into `ask`. The hub never connects to a host and cannot ban anything
+  ([ADR 0013](adr/0013-thin-hub.md)). Planned: W3 in the
+  [hub plan](hub-plan.md).
+- **Hardening fixes.** sshd and sysctl findings carry a typed fix, and
+  `warden harden plan` shows the lines warden would write and changes nothing
+  (F1, shipped in v0.4.0). Planned ([harden plan](harden-plan.md), F2): only
+  `sudo warden harden apply`, run by the operator, writes, with a
   backup, `sshd -t`, a read back and a self-rollback window. The daemon,
   the enforcer and jobs never write those files
   ([ADR 0012](adr/0012-operator-applied-hardening.md)).
-- **Planned: proactive agent and scorer.** The [agent plan](agent-plan.md)
+- **Proactive agent and scorer.** Shipped in v0.4.0, off, idle without a key
+  or in shadow by default: the agent core, inbox and jobs (A1a, A1b, A2a,
+  A2b, A3a, A4), `scorer.jev` in shadow (J1) and the cascade (J3, off while
+  `scorer.shadow` is true). The rest is planned. The [agent plan](agent-plan.md)
   ([ADR 0010](adr/0010-proactive-agent.md), accepted 2026-11-19) moves the analyst and
   chat onto one `internal/agent` with code-triggered jobs that fill an
   operator inbox, with the same authority as today. The [Jev plan](jev-plan.md)

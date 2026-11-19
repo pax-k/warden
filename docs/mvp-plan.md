@@ -58,6 +58,10 @@ prevention, v1.0 Fleet.
 
 ## v0.4 Production on RareCloud
 
+**Progress:** released as v0.4.0 on 2026-11-19: every phase below except D11
+(#173, deferred), verified on the local VM lab (PR #231). The 12-hour lab soak
+runs after the tag. T4 is PR #193, the CI gate PR #181.
+
 | Phase | Issue | Scope in v0.4 | Left for later |
 |---|---|---|---|
 | CI | #168 | GitHub Actions running again, or `/pr-review` made the documented release gate | |

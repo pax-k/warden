@@ -264,6 +264,8 @@ See [Fixed in G0](#fixed-in-g0-before-v030).
 
 ### G1: generic parsers and an event schema
 
+Shipped in v0.4.0 (#128, PR #186).
+
 `parser.regex` (named captures) and `parser.json` (JSON paths) mapped onto
 Event by config; kinds and well-known fields declared once in `pkg/model` and
 exported to the dashboard through tygo; fixtures that carry parser config;
@@ -361,6 +363,8 @@ A neutral ban type in core with the CrowdSec LAPI shape as an encoder in
 backend (Postgres) behind G5's interfaces; a metrics sink interface.
 
 ### G10: one source for release facts
+
+Shipped in v0.4.0 (#133, PR #188), for Debian and Ubuntu.
 
 One architecture list read by goreleaser, the Makefile and install.sh;
 `WARDEN_REPO` in install.sh with the cosign identity derived from it; GitHub

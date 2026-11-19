@@ -1,6 +1,6 @@
 # Plan: ProjectDiscovery tools (cdncheck, Nuclei, vulnx)
 
-Status: I11–I13 shipped in v0.3.0 (#74, #76, #77, #79; I13 without Ubuntu data, which is G7a #135 in v0.4, and without `intel.vulnx`, which is I13c #78 in v0.6); I14 and I15 planned. Replanned 2026-11-19: see [MVP plan](mvp-plan.md). Phases are marked I11…I15 (issues #64–#68) and continue the
+Status: I11–I13 shipped in v0.3.0 (#74, #76, #77, #79; I13 without Ubuntu data, which is G7a #135, shipped in v0.4.0 (PR #194), and without `intel.vulnx`, which is I13c #78 in v0.6); I14 and I15 planned. Replanned 2026-11-19: see [MVP plan](mvp-plan.md). Phases are marked I11…I15 (issues #64–#68) and continue the
 [integrations plan](integrations-plan.md) (I1…I10). They build on its I2, I3 and I7, on
 the [rule packs plan](rule-packs-plan.md) (R3, R9) and on
 [ADR 0006](adr/0006-one-shot-jobs.md). Licences and data formats were checked
