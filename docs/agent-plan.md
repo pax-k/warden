@@ -333,7 +333,8 @@ than one careful review.
 ### A2a: read tools computed in code
 
 - `timeline(key, window)`, `related_keys(key)`, `evidence(incident)`,
-  `rule_stats(rule, window)`, `retro_hunt(cve | path_class | feed, window)`,
+  `rule_stats(rule, window)`, `retro_hunt(cve | path | feed, window)` (a path
+  fragment: no `path_class` field exists in the event schema),
   `simulate_rule(yaml)`, and `scores(incident)` (available only once J1's
   scorer is wired, through G4's availability check). All are computed in
   code from the store, bounded in rows and bytes, and log-derived text in
