@@ -34,3 +34,50 @@ func TestCorrelate(t *testing.T) {
 		t.Fatalf("expected 1 expired incident, got %d (open %d)", n, c.Open())
 	}
 }
+
+func TestRestore(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	stored := func(id string, updated time.Duration, nsig int) *model.Incident {
+		inc := &model.Incident{ID: id, Key: "ip:1.2.3.4", Opened: t0, Updated: t0.Add(updated), Severity: model.SevHigh, State: model.IncidentOpen}
+		for range nsig {
+			inc.Signals = append(inc.Signals, model.Signal{RuleID: "ssh", Severity: model.SevHigh, Key: inc.Key, Time: t0})
+		}
+		return inc
+	}
+	tests := []struct {
+		name    string
+		restore []*model.Incident
+		at      time.Duration // the next signal
+		wantID  string        // "" = a new incident
+		wantSig int
+	}{
+		{"joins within the window", []*model.Incident{stored("a", 0, 3)}, 30 * time.Minute, "a", 4},
+		{"window counts from the stored update", []*model.Incident{stored("a", 50*time.Minute, 1)}, 100 * time.Minute, "a", 2},
+		{"too old: new incident", []*model.Incident{stored("a", 0, 1)}, 2 * time.Hour, "", 1},
+		{"newer of two wins", []*model.Incident{stored("a", 0, 1), stored("b", time.Minute, 1), stored("c", 0, 1)}, 10 * time.Minute, "b", 2},
+		{"signals stay capped", []*model.Incident{stored("a", 0, MaxSignalsPerIncident+5)}, time.Minute, "a", MaxSignalsPerIncident},
+		{"nil and keyless ignored", []*model.Incident{nil, {ID: "x"}}, 0, "", 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := New(time.Hour)
+			for _, inc := range tt.restore {
+				c.Restore(inc)
+			}
+			r := c.Add(model.Signal{RuleID: "ssh", Severity: model.SevLow, Key: "ip:1.2.3.4", Time: t0.Add(tt.at)})
+			if tt.wantID == "" {
+				if !r.New {
+					t.Fatalf("joined %s, want a new incident", r.Incident.ID)
+				}
+			} else if r.New || r.Incident.ID != tt.wantID {
+				t.Fatalf("incident %s (new=%v), want %s", r.Incident.ID, r.New, tt.wantID)
+			}
+			if len(r.Incident.Signals) != tt.wantSig {
+				t.Fatalf("signals = %d, want %d", len(r.Incident.Signals), tt.wantSig)
+			}
+			if tt.wantID != "" && r.Incident.Severity != model.SevHigh {
+				t.Fatalf("severity = %s, want the stored high", r.Incident.Severity)
+			}
+		})
+	}
+}

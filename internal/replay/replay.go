@@ -57,6 +57,9 @@ type Options struct {
 	// After, if set, runs once the replay has finished, while the engine and
 	// its store are still open (used to serve the dashboard over the result).
 	After func(ctx context.Context, e *core.Engine) error
+	// DB, if set, is the store file to use and keep, so a second replay on
+	// it is a daemon restart (T4's test). Default: a temporary one.
+	DB string
 }
 
 // Run replays inputs. The config's sources, enforcer and notifiers are
@@ -66,12 +69,16 @@ func Run(ctx context.Context, cfg *config.Config, inputs []Input, opt Options) (
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	dir, err := os.MkdirTemp("", "warden-replay-")
-	if err != nil {
-		return nil, err
+	db := opt.DB
+	if db == "" {
+		dir, err := os.MkdirTemp("", "warden-replay-")
+		if err != nil {
+			return nil, err
+		}
+		defer os.RemoveAll(dir)
+		db = filepath.Join(dir, "replay.db")
 	}
-	defer os.RemoveAll(dir)
-	st, err := store.Open(filepath.Join(dir, "replay.db"), store.Options{Lossless: true})
+	st, err := store.Open(db, store.Options{Lossless: true})
 	if err != nil {
 		return nil, err
 	}
