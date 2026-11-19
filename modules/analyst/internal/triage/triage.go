@@ -18,8 +18,23 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-// MaxTurns bounds the tool loop.
-const MaxTurns = 8
+// MaxTurns is the default bound on the tool loop; analysts take max_turns
+// in their config, up to TurnLimit.
+const (
+	MaxTurns  = 8
+	TurnLimit = 32
+)
+
+// Turns validates an analyst's max_turns: 0 means MaxTurns.
+func Turns(n int) (int, error) {
+	switch {
+	case n == 0:
+		return MaxTurns, nil
+	case n < 1 || n > TurnLimit:
+		return 0, fmt.Errorf("max_turns must be between 1 and %d", TurnLimit)
+	}
+	return n, nil
+}
 
 const SystemPrompt = `You are the triage analyst inside warden, a security daemon protecting one Linux server.
 Deterministic rules have already detected an incident and may already have blocked the source.

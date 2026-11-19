@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pax-k/warden/internal/evidence"
+	"github.com/pax-k/warden/internal/ledger"
 	"github.com/pax-k/warden/internal/policy"
 	"github.com/pax-k/warden/internal/report"
 	"github.com/pax-k/warden/internal/store"
@@ -106,6 +107,10 @@ func (r *analystRunner) enqueue(id, key string) {
 		r.e.Metrics.Inc("warden_analyst_budget_exhausted_total")
 		return
 	}
+	if r.e.ledger.Allow() != nil {
+		r.e.Metrics.Inc(`warden_llm_budget_exhausted_total{consumer="analyst"}`)
+		return
+	}
 	select {
 	case r.ch <- id:
 		r.used++
@@ -155,6 +160,7 @@ func (r *analystRunner) handle(ctx context.Context, id string) {
 		e.log.Error("analyst failed", "incident", id, "err", err)
 		return
 	}
+	e.ChargeLLM(ledger.Analyst, as.TokensIn+as.TokensOut)
 	sanitizeAssessment(as, "analyst:"+r.name, e.clock.Now())
 	as.EvidenceHash = ev.Hash
 	e.log.Info("analyst assessed", "incident", id, "verdict", as.Verdict, "confidence", as.Confidence, "took", time.Since(start))
@@ -290,6 +296,7 @@ func sanitizeAssessment(a *model.Assessment, by string, now time.Time) {
 	a.Confidence = clamp01(a.Confidence)
 	a.Summary = truncRunes(a.Summary, 4000)
 	a.Model, a.ModelVersion = truncRunes(a.Model, 200), truncRunes(a.ModelVersion, 200)
+	a.TokensIn, a.TokensOut = max(a.TokensIn, 0), max(a.TokensOut, 0)
 	var answers []model.Answer
 	for _, ans := range a.Answers {
 		if len(answers) >= maxAnswers || ans.Question == "" {
@@ -402,6 +409,8 @@ func (r *analystRunner) health() HealthItem {
 		it.Status, it.Reason, it.Since = HealthWarn, "calls failing: "+r.lastErr, &since
 	case r.day == time.Now().UTC().Format("2006-01-02") && r.used >= r.e.cfg.Analyst.DailyBudget:
 		it.Status, it.Reason = HealthWarn, fmt.Sprintf("daily budget of %d calls used up; incidents are not assessed until tomorrow (UTC)", r.e.cfg.Analyst.DailyBudget)
+	case r.e.ledger.Allow() != nil:
+		it.Status, it.Reason = HealthWarn, r.e.ledger.Allow().Error()+"; incidents are not assessed until tomorrow (UTC)"
 	case r.logErr != "":
 		since := r.logSince
 		it.Status, it.Reason, it.Since = HealthWarn, "decision log writes failing: "+r.logErr, &since

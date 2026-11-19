@@ -236,18 +236,102 @@ drafts") on the agent page and in the pilot report (P5).
 
 | Phase | Scope | Depends on |
 |---|---|---|
-| **A1** | `internal/agent` core, run log, inbox store and page, Investigate job (the analyst moved over), Briefing job, `proactive` level, `warden ctl agent` | J0 decision log |
+| **A1a** | `internal/agent` core (jobs, queue, per-job budget on G4's ledger), `agent_runs` / `agent_items` store, `agent:` config and levels, `agent:` proposals forced to `ask`, the Investigate job (the analyst moved over), pause, the "not configured" health item, `warden ctl agent` and its API | J0 decision log, G4 |
+| **A1b** | Briefing job (replaces the digest while the agent is on), the dashboard Inbox and Agent activity pages (dismiss with a reason → label), `warden init` / `setup` asking for a provider | A1a |
 | **A2** | Code-computed read tools; `schedule_followup`, `run_audit`, `add_note`, `raise`; watches with TTL; Compromise follow-up | A1 |
 | **A3** | Detection engineering and false-positive review. Split: A3a false-positive review, A3b the weekly detection-engineering job | A2; J4 for "likely misses" (A3b) |
 | **A4** | Posture × traffic, intel retro-hunt, health triage | A2 |
 | **A5** | `act` level: narrow automatic actions under policy for rule-proposed targets only, after `warden eval` numbers and a new ADR (P4/J5) | P2, J2, J4 |
+
+A1 was split into A1a and A1b on 2026-11-19: as one PR it was well over one
+careful review (the core, a migration, two jobs, a dashboard page, ctl and
+init). A1a is the engine side, testable through `warden ctl agent`; A1b adds
+what the operator sees in the dashboard and the daily briefing.
+
+### A1a: agent core and the Investigate job
+
+- `internal/agent`: a job is a name, a trigger reference, a prompt, a tool
+  allowlist (names in G4's chat registry), a turn cap and a budget share.
+  It runs on `internal/chat`'s tool loop with the configured chat provider.
+- Queue: priority order from [Jobs](#jobs), dedup by job and reference,
+  `agent.max_concurrent`; triggers enqueue and never block the hot path.
+- Budget: each run is charged to G4's ledger as `agent`; per-job shares of
+  `agent.daily_token_budget`. An exhausted budget skips the job, counts it
+  and shows `agent: warn`.
+- Store: the next migration, `agent_runs` and `agent_items`, behind a new
+  `Agent` role in `internal/store/roles.go`.
+- Config `agent:` with `level: off | assist | proactive` (the brief's agent
+  defaults: `proactive` once a provider key is configured, the same rule as
+  the analyst), `max_concurrent`, `daily_token_budget`, `paused`.
+- Policy: `agent:` proposals are forced to `ask`, like `analyst:` and
+  `chat:`, with the policy test (`internal/policy/policy.go`).
+- Investigate job: the analyst's trigger (new or escalated incidents at the
+  severity floor) and evidence, through the agent. It writes a run, a case
+  item and the assessment, and the decision log row as the analyst does.
+  `analyst:` config and `module.Analyst` keep working for one release.
+- Pause and resume stop and restart all jobs; chat keeps working.
+- Health: `agent: off (not configured)` without a provider key, `warn` on an
+  exhausted budget or failing runs.
+- `warden ctl agent inbox|show|dismiss|run|runs|pause|resume` over new
+  `/v1/agent/*` endpoints.
+
+Failure modes: provider errors, budget exhausted, queue full (dropped and
+counted), run timeout. Each gets a metric, `agent` health and a line in
+failure-modes.md.
+
+Tests: queue order and dedup, budget shares on a fake clock, the store role,
+the policy test, Investigate against a scripted provider, pause, ctl
+commands.
+
+Proof: against recorded Anthropic fixtures in tests (and live on Anthropic
+with `$MAIN/.env` sourced, where the session allows it), `warden ctl agent
+run investigate <incident>` writes a run log and an inbox item. An exhausted
+budget skips jobs and raises a health item. A policy test shows `agent:`
+proposals are `ask`. `pause` stops runs and chat keeps working. Without a
+key, health shows "agent: not configured". With the analyst on by default
+(ADR 0011), the Investigate job behaves as the analyst did, and `analyst:`
+config still works.
+
+Files: `internal/agent` (new), `internal/store` (migration, role),
+`internal/config`, `internal/policy`, `internal/core` (analyst hand-over,
+triggers), `internal/ctl`, `cmd/warden` (ctl agent), docs/install.md,
+docs/failure-modes.md, CHANGELOG.
+
+### A1b: briefing and the inbox in the dashboard
+
+- Briefing job, daily at `agent.briefing.at`: what happened, what needs the
+  operator, health, posture changes and the agent's own activity, as one
+  item. It replaces the digest while the agent is on (the brief's agent
+  defaults); with no webhook it goes to the inbox and `notifier.stdout`.
+- Dashboard: the Inbox as the home page (Needs you, Investigations,
+  Suggestions, FYI), dismiss with a one-tap reason stored as a P0d label,
+  and an Agent activity page (runs, trigger, tools, tokens, outputs). Cards
+  render from stored records.
+- `warden init` / `warden setup` asks for a provider (cloud or local) and
+  writes `agent.level: proactive` with it.
+
+Failure modes: a briefing run that fails (counted, the digest is sent
+instead), and nothing else new.
+
+Tests: the briefing contents from a scripted provider and the digest
+fallback; `pnpm e2e` for the inbox flow (dismiss with reason); init
+rendering.
+
+Proof: on the lab, the daily briefing arrives in the inbox and on stdout in
+place of the digest. The inbox shows the Investigate items from A1a, and a
+dismiss stores a label that `warden ctl labels` shows. `make check-types
+web-check` and `pnpm e2e` pass.
+
+Files: `internal/agent` (briefing), `internal/report` (digest hand-over),
+`web/` (inbox, activity), `web/src/api/gen`, `internal/setup` (init),
+docs/install.md, CHANGELOG.
 
 Later: `harden plan` suggestions (`harden plan` itself ships in v0.5) through typed, reversible enforcer
 actions; approvals from chat-ops buttons; per-user accounts.
 
 | Milestone | Phases |
 |---|---|
-| v0.5 MVP | A1 #105, A2 #106, A3a #109 (false-positive review), A4 #110 (with J1–J3) |
+| v0.5 MVP | A1a #105, A1b #202, A2 #106, A3a #109 (false-positive review), A4 #110 (with J1–J3) |
 | v0.8 Autonomous agent and decision models | A3b #179 (weekly detection engineering), A5 #113 |
 
 ## Out of scope

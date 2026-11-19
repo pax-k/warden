@@ -8,11 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 
 	sdk "github.com/anthropics/anthropic-sdk-go/v2"
-	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
+	"github.com/pax-k/warden/modules/internal/claude"
 	"github.com/pax-k/warden/pkg/module"
 )
 
@@ -21,17 +20,7 @@ func init() {
 	module.DeclareSends("chat.anthropic", module.SendsHost, "the Anthropic API (what the operator asks, and the warden state the agent reads)")
 }
 
-type config struct {
-	Model     string `yaml:"model"`
-	Effort    string `yaml:"effort"`      // low | medium | high | xhigh | max
-	APIKeyEnv string `yaml:"api_key_env"` // default ANTHROPIC_API_KEY
-	MaxTokens int64  `yaml:"max_tokens"`
-	BaseURL   string `yaml:"base_url"`
-	// Fallbacks re-serves a request the model declines on a fallback model
-	// chosen by the API (server-side, beta). On by default: security logs
-	// are full of attack strings, which safety classifiers can misread.
-	Fallbacks *bool `yaml:"fallbacks"`
-}
+type config = claude.Config
 
 // Chat is the Claude chat provider.
 type Chat struct {
@@ -41,49 +30,24 @@ type Chat struct {
 }
 
 func (c *Chat) Provision(_ context.Context, deps module.Deps, mc module.Config) error {
-	cfg := config{Model: "claude-opus-5-5", Effort: "medium", APIKeyEnv: "ANTHROPIC_API_KEY", MaxTokens: 32000}
+	cfg := claude.Defaults(32000)
 	if err := mc.Decode(&cfg); err != nil {
 		return err
 	}
-	switch cfg.Effort {
-	case "low", "medium", "high", "xhigh", "max":
-	default:
-		return fmt.Errorf("chat.anthropic: invalid effort %q", cfg.Effort)
+	client, _, err := cfg.Client("chat.anthropic")
+	if err != nil {
+		return err
 	}
-	var opts []option.RequestOption
-	if key := os.Getenv(cfg.APIKeyEnv); key != "" {
-		opts = append(opts, option.WithAPIKey(key))
-	}
-	if cfg.BaseURL != "" {
-		opts = append(opts, option.WithBaseURL(cfg.BaseURL))
-	}
-	c.cfg, c.name = cfg, deps.Name
-	c.client = sdk.NewClient(opts...) // falls back to the SDK's normal credential resolution
+	c.cfg, c.name, c.client = cfg, deps.Name, client
 	return nil
 }
 
 func (c *Chat) tools(in []module.ChatTool) []sdk.BetaToolUnionParam {
-	out := make([]sdk.BetaToolUnionParam, 0, len(in))
+	tools := make([]claude.Tool, len(in))
 	for i, t := range in {
-		props, _ := t.Schema["properties"].(map[string]any)
-		req, _ := t.Schema["required"].([]string)
-		tp := sdk.BetaToolParam{
-			Name:        t.Name,
-			Description: sdk.String(t.Description),
-			InputSchema: sdk.BetaToolInputSchemaParam{
-				Properties:  props,
-				Required:    req,
-				ExtraFields: map[string]any{"additionalProperties": false},
-			},
-		}
-		// Tools and system prompt are identical on every call: cache them
-		// together with one breakpoint on the last tool.
-		if i == len(in)-1 {
-			tp.CacheControl = sdk.NewBetaCacheControlEphemeralParam()
-		}
-		out = append(out, sdk.BetaToolUnionParam{OfTool: &tp})
+		tools[i] = claude.Tool{Name: t.Name, Description: t.Description, Schema: t.Schema}
 	}
-	return out
+	return claude.Tools(tools, nil, true)
 }
 
 // messages converts warden's history to API messages. Assistant messages this
@@ -145,20 +109,14 @@ func (c *Chat) Turn(ctx context.Context, req module.ChatRequest, emit func(modul
 	}
 	adaptive := sdk.BetaThinkingConfigAdaptiveParam{Display: sdk.BetaThinkingConfigAdaptiveDisplaySummarized}
 	p := sdk.BetaMessageNewParams{
-		Model:        sdk.Model(c.cfg.Model),
-		MaxTokens:    c.cfg.MaxTokens,
-		System:       []sdk.BetaTextBlockParam{{Text: req.System}},
-		Tools:        c.tools(req.Tools),
-		Messages:     msgs,
-		Thinking:     sdk.BetaThinkingConfigParamUnion{OfAdaptive: &adaptive},
-		OutputConfig: sdk.BetaOutputConfigParam{Effort: sdk.BetaOutputConfigEffort(c.cfg.Effort)},
+		System:   []sdk.BetaTextBlockParam{{Text: req.System}},
+		Tools:    c.tools(req.Tools),
+		Messages: msgs,
+		Thinking: sdk.BetaThinkingConfigParamUnion{OfAdaptive: &adaptive},
 		// Cache the growing conversation too, so each turn re-reads the prefix.
 		CacheControl: sdk.NewBetaCacheControlEphemeralParam(),
 	}
-	if c.cfg.Fallbacks == nil || *c.cfg.Fallbacks {
-		p.Betas = []sdk.AnthropicBeta{sdk.AnthropicBetaServerSideFallback2026_07_01}
-		p.Fallbacks = sdk.BetaFallbacksParamOfDefault()
-	}
+	c.cfg.Apply(&p)
 
 	stream := c.client.Beta.Messages.NewStreaming(ctx, p)
 	defer stream.Close()
@@ -184,9 +142,8 @@ func (c *Chat) Turn(ctx context.Context, req module.ChatRequest, emit func(modul
 		return nil, err
 	}
 
-	resp := &module.ChatResponse{Raw: json.RawMessage(msg.RawJSON()),
-		TokensIn:  int(msg.Usage.InputTokens + msg.Usage.CacheCreationInputTokens + msg.Usage.CacheReadInputTokens),
-		TokensOut: int(msg.Usage.OutputTokens)}
+	resp := &module.ChatResponse{Raw: json.RawMessage(msg.RawJSON())}
+	resp.TokensIn, resp.TokensOut = claude.Usage(msg.Usage)
 	if len(resp.Raw) == 0 {
 		// Accumulated messages have no raw JSON of their own; serialize the
 		// accumulated value so it can be replayed.

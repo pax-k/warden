@@ -19,6 +19,17 @@ any address banned without compromising anything.
 - `scripts/lab-soak.sh` replays the traffic corpus and an SSH brute force on
   the lab VM and samples memory, CPU, store size, drops and unparsed lines
   into a CSV. `make vm-lab-kit` proves the first-boot kit on a fresh VM.
+- **`chat.openaicompat`**: the dashboard chat on any OpenAI-compatible
+  server with tool calls (Ollama, llama.cpp, vLLM), so it can run on a local
+  model.
+- `analyst.openaicompat` takes `max_tokens` and `temperature`, and stops
+  without a result when the answer is cut off or refused. Both analysts take
+  `max_turns` (default 8, at most 32).
+- **One token ledger.** Analyst and chat tokens are counted together per UTC
+  day (`warden_llm_tokens_total{consumer}`). `llm.daily_tokens` caps them
+  together; 0, the default, adds no cap. Assessments record their tokens.
+- Chat tools come from a registry: a tool whose backing service is missing
+  is not offered and not run.
 - **Retention for history.** `store.retention` sets a window per table:
   incidents, actions, findings, chat, drafts and decisions. Every window is
   off by default (keep everything), and `warden init` writes suggested

@@ -201,9 +201,10 @@ analyst:
     model: claude-opus-5-5
     effort: medium
     api_key_env: ANTHROPIC_API_KEY
+    # max_turns: 8               # tool-loop bound per assessment (at most 32)
   # Local model instead (logs never leave the host):
   # module: analyst.openaicompat
-  # config: { base_url: "http://127.0.0.1:11434/v1", model: "qwen3:14b" }
+  # config: { base_url: "http://127.0.0.1:11434/v1", model: "qwen3:14b", max_tokens: 4096, temperature: 0.2, max_turns: 8 }
 
 # --- Audits (read-only). ---
 auditors:
@@ -252,6 +253,14 @@ chat:
     model: claude-opus-5-5
     effort: medium
     api_key_env: ANTHROPIC_API_KEY
+  # Local model instead (OpenAI-compatible server with tool calls):
+  # module: chat.openaicompat
+  # config: { base_url: "http://127.0.0.1:11434/v1", model: "qwen3:14b" }
+
+# One daily token cap shared by the analyst and chat (and later the agent and
+# the scorer), on top of their own limits. 0 adds no shared cap.
+llm:
+  daily_tokens: 0
 
 # Sightings back to MISP or as STIX 2.1 files (OpenCTI import), opt-in; only
 # address, counts, times and rule ids leave the host. Add under notifiers:

@@ -36,7 +36,9 @@ A new module *kind* is a change to `pkg/module` and
   actuator directly. Proposals from analysts and chat are always forced to
   `ask` by policy.
 - **LLM providers:** the Anthropic SDK is imported only in
-  `analyst/anthropic` and `chat/anthropic`. Prompts, the agent loop and tools
+  `analyst/anthropic`, `chat/anthropic` and their shared client setup,
+  `internal/claude`. The OpenAI-compatible wire format lives once, in
+  `internal/oaiwire`. Prompts, the agent loop and tools
   stay provider-neutral. Analyst prompts live once, in
   `analyst/internal/triage`. Untrusted text goes through `pkg/llmsafe`.
   Keep the safety paragraphs in the system prompts and the output caps.

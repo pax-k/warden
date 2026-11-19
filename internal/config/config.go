@@ -102,6 +102,14 @@ type Pipeline struct {
 	ActionRetention   time.Duration `yaml:"action_retention"`
 }
 
+// LLM is llm: in the config.
+type LLM struct {
+	// DailyTokens caps the tokens all model calls use together per UTC day,
+	// on top of each consumer's own limit (analyst.daily_budget calls,
+	// chat.daily_token_budget). 0, the default, sets no shared cap.
+	DailyTokens int `yaml:"daily_tokens"`
+}
+
 type Correlation struct {
 	Window time.Duration `yaml:"window"`
 }
@@ -202,6 +210,9 @@ type Config struct {
 	Metrics   Metrics      `yaml:"metrics"`
 	Web       Web          `yaml:"web"`
 	Chat      Chat         `yaml:"chat"`
+	// LLM holds limits shared by every model consumer (analyst, chat, and
+	// later the agent and the scorer).
+	LLM LLM `yaml:"llm"`
 	// TrustedProxies are the reverse proxies or CDN edges in front of this
 	// host (CIDRs, or "cdn:<provider>" / "waf:<provider>" from
 	// enricher.cdncheck). v0.3 uses it only to silence the "behind a CDN"
@@ -373,6 +384,9 @@ func (c *Config) Validate() error {
 		} else if w.d > 0 && w.d < time.Hour {
 			errs = append(errs, fmt.Errorf("store.retention.%s: %s is shorter than an hour; use 0 to keep everything", w.key, w.d))
 		}
+	}
+	if c.LLM.DailyTokens < 0 {
+		errs = append(errs, errors.New("llm.daily_tokens: must be 0 (no shared cap) or a positive number of tokens"))
 	}
 	if c.Store.WarnBytes < 0 {
 		errs = append(errs, errors.New("store.warn_bytes: must be 0 (off) or a size in bytes"))
