@@ -82,8 +82,25 @@ func lines(b []byte) []string {
 	return out
 }
 
-// seen lists what shows a service runs here, besides its log.
-func (ev hostEvidence) seen(sv catalogue.Service) []string {
+// seen lists what shows a service runs here, besides its log. A port is
+// added only when claimed names no other service with evidence of its own:
+// a listener does not say which server holds it.
+func (ev hostEvidence) seen(sv catalogue.Service, claimed map[int]int) []string {
+	out := ev.installed(sv)
+	var ps []string
+	for _, p := range sv.Ports {
+		if slices.Contains(ev.ports, p) && claimed[p] == 1 {
+			ps = append(ps, fmt.Sprint(p))
+		}
+	}
+	if len(ps) > 0 && len(out) > 0 { // a port alone could be any server
+		out = append(out, "listening on "+strings.Join(ps, ", "))
+	}
+	return out
+}
+
+// installed lists the active unit and the installed package of a service.
+func (ev hostEvidence) installed(sv catalogue.Service) []string {
 	var out []string
 	for _, u := range sv.Units {
 		if ev.units[u] {
@@ -97,16 +114,37 @@ func (ev hostEvidence) seen(sv catalogue.Service) []string {
 			break
 		}
 	}
-	var ps []string
-	for _, p := range sv.Ports {
-		if slices.Contains(ev.ports, p) {
-			ps = append(ps, fmt.Sprint(p))
+	return out
+}
+
+// claimedPorts counts, per port, the services that have a unit or package
+// here and usually listen on it.
+func (ev hostEvidence) claimedPorts(svcs []catalogue.Service) map[int]int {
+	n := map[int]int{}
+	for _, sv := range svcs {
+		if len(ev.installed(sv)) == 0 {
+			continue
+		}
+		for _, p := range sv.Ports {
+			n[p]++
 		}
 	}
-	if len(ps) > 0 && len(out) > 0 { // a port alone could be any server
-		out = append(out, "listening on "+strings.Join(ps, ", "))
+	return n
+}
+
+// sourceName keeps the names init wrote before profiles (auth, web, web1)
+// for combined-format logs, so a re-init keeps source.file's saved
+// position, and names the others after their service.
+func sourceName(sv catalogue.Service, logs []LogSource) string {
+	base := sv.Name
+	if sv.Tag == "nginx" {
+		base = "web"
 	}
-	return out
+	name := base
+	for i := 1; slices.ContainsFunc(logs, func(l LogSource) bool { return l.Name == name }); i++ {
+		name = fmt.Sprint(base, i)
+	}
+	return name
 }
 
 // detectServices picks profiles from the service list. sshd's source is
@@ -117,6 +155,7 @@ func detectServices(s System, acct Account, f *Facts) {
 		f.Notes = append(f.Notes, note)
 	}
 	ev := gatherEvidence(s, f.Listening)
+	claimed := ev.claimedPorts(svcs.Services)
 	pick := func(profile, reason string) {
 		for i := range f.Profiles {
 			if f.Profiles[i].Profile == profile {
@@ -127,7 +166,7 @@ func detectServices(s System, acct Account, f *Facts) {
 		f.Profiles = append(f.Profiles, Pick{Profile: profile, Reasons: []string{reason}})
 	}
 	for _, sv := range svcs.Services {
-		seen := ev.seen(sv)
+		seen := ev.seen(sv, claimed)
 		if sv.Name == "sshd" {
 			switch {
 			case f.AuthLog != "":
@@ -156,13 +195,7 @@ func detectServices(s System, acct Account, f *Facts) {
 		switch {
 		case path != "":
 			pick(sv.Profile, join(sv.Name, append([]string{"reads " + path}, seen...)))
-			name := sv.Name
-			for _, l := range f.Logs {
-				if l.Name == name {
-					name += "1"
-				}
-			}
-			f.Logs = append(f.Logs, LogSource{Name: name, Path: path, Tag: sv.Tag})
+			f.Logs = append(f.Logs, LogSource{Name: sourceName(sv, f.Logs), Path: path, Tag: sv.Tag})
 		case len(unreadable) > 0:
 			f.Notes = append(f.Notes, fmt.Sprintf("%s: %s exists but is not readable by the warden user; left out (%s)", sv.Name, strings.Join(unreadable, ", "), sv.Hint))
 		case len(seen) > 0:

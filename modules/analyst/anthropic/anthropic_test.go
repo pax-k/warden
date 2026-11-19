@@ -42,6 +42,11 @@ func TestIdleWithoutKey(t *testing.T) {
 		t.Fatalf("with a key: Idle %q", got)
 	}
 	t.Setenv("WARDEN_TEST_KEY", "")
+	t.Setenv("ANTHROPIC_API_KEY", "k")
+	if got := provision(t, "api_key_env: WARDEN_TEST_KEY").Idle(); got != "" {
+		t.Fatalf("the SDK falls back to ANTHROPIC_API_KEY: Idle %q", got)
+	}
+	t.Setenv("ANTHROPIC_API_KEY", "")
 	if got := provision(t, "base_url: http://127.0.0.1:1").Idle(); got != "" {
 		t.Fatalf("a base_url (a proxy that adds the key) is not idle: %q", got)
 	}

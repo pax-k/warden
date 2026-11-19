@@ -126,7 +126,7 @@ func TestDetectDebian(t *testing.T) {
 	if f.AuthLog != "/var/log/auth.log" || f.Journald {
 		t.Errorf("sshd source = %q journald=%v", f.AuthLog, f.Journald)
 	}
-	if !slices.Equal(f.Logs, []LogSource{{"nginx", "/var/log/nginx/access.log", "nginx"}}) {
+	if !slices.Equal(f.Logs, []LogSource{{"web", "/var/log/nginx/access.log", "nginx"}}) {
 		t.Errorf("logs = %v", f.Logs)
 	}
 	if got := ProfileNames(f); !slices.Equal(got, []string{"ssh", "nginx"}) {
@@ -351,6 +351,8 @@ enforcer: { actuators: [ { module: actuator.dryrun } ] }
 	}
 }
 
+var testNow = time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+
 func TestDetectServices(t *testing.T) {
 	caddyLine := `{"level":"info","ts":1763546400.25,"logger":"http.log.access","request":{"remote_ip":"203.0.113.7","uri":"/"},"status":200}` + "\n"
 	tests := []struct {
@@ -371,7 +373,7 @@ func TestDetectServices(t *testing.T) {
 				h.cmds["systemctl list-units --type=service --state=active --no-legend --plain"] = "nginx.service loaded active running nginx\napache2.service loaded active running Apache\n"
 			},
 			[]string{"nginx"},
-			[]LogSource{{"nginx", "/var/log/nginx/access.log", "nginx"}, {"apache", "/var/log/apache2/access.log", "nginx"}},
+			[]LogSource{{"web", "/var/log/nginx/access.log", "nginx"}, {"web1", "/var/log/apache2/access.log", "nginx"}},
 			"apache: reads /var/log/apache2/access.log; unit apache2.service is active", ""},
 		{"caddy with a JSON log, its unit, package and ports",
 			func(h *fakeHost) {
@@ -382,6 +384,14 @@ func TestDetectServices(t *testing.T) {
 			},
 			[]string{"caddy"}, []LogSource{{"caddy", "/var/log/caddy/access.log", "caddy"}},
 			"caddy: reads /var/log/caddy/access.log; unit caddy.service is active; package caddy is installed; listening on 443", ""},
+		{"a port two installed services claim is credited to neither",
+			func(h *fakeHost) {
+				h.file("/var/log/nginx/access.log", 0o640, "")
+				h.file("/proc/net/tcp", 0o644, "  sl  local_address rem_address   st\n   0: 00000000:0050 00000000:0000 0A\n")
+				h.cmds["systemctl list-units --type=service --state=active --no-legend --plain"] = "nginx.service loaded active running nginx\ncaddy.service loaded active running Caddy\n"
+			},
+			[]string{"nginx"}, []LogSource{{"web", "/var/log/nginx/access.log", "nginx"}},
+			"nginx: reads /var/log/nginx/access.log; unit nginx.service is active", "caddy runs here (unit caddy.service is active) but"},
 		{"caddy running without an access log",
 			func(h *fakeHost) {
 				h.cmds["systemctl list-units --type=service --state=active --no-legend --plain"] = "caddy.service loaded active running Caddy\n"
@@ -435,7 +445,7 @@ func TestDetectServices(t *testing.T) {
 			if tt.note == "" && slices.ContainsFunc(f.Notes, func(n string) bool { return strings.Contains(n, "runs here") }) {
 				t.Errorf("unexpected note: %q", f.Notes)
 			}
-			out, err := Render(f, Options{}, time.Now())
+			out, err := Render(f, Options{}, testNow)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -451,7 +461,7 @@ func TestRenderEveryProfile(t *testing.T) {
 		f.Profiles = append(f.Profiles, Pick{Profile: p, Reasons: []string{p + ": test"}})
 	}
 	f.Logs = []LogSource{{"nginx", "/var/log/nginx/access.log", "nginx"}, {"caddy", "/var/log/caddy/access.log", "caddy"}, {"traefik", "/var/log/traefik/access.log", "traefik"}}
-	out, err := Render(f, Options{}, time.Now())
+	out, err := Render(f, Options{}, testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +473,7 @@ func TestRenderEveryProfile(t *testing.T) {
 	if !slices.Equal(parsers, []string{"parser.sshd", "parser.nginx", "caddy", "traefik"}) {
 		t.Errorf("parsers %v", parsers)
 	}
-	if !strings.Contains(string(out), "profiles: [ssh, nginx, caddy, traefik]") || !strings.Contains(string(out), "#   caddy: caddy: test.") {
+	if !strings.Contains(string(out), "profiles: [ssh, nginx, caddy, traefik]") || !strings.Contains(string(out), "#   caddy, because caddy: test.") {
 		t.Errorf("profiles or reasons missing:\n%s", out)
 	}
 	if cfg.Policy.Mode != policy.ModeDryRun || len(cfg.Enrichers) != 4 || len(cfg.Notifiers) != 1 {
@@ -474,7 +484,7 @@ func TestRenderEveryProfile(t *testing.T) {
 func TestRenderAnalyst(t *testing.T) {
 	f := Facts{RulesDir: "/etc/warden/rules"}
 	for opt, want := range map[string]bool{"": true, "anthropic": true, "off": false} {
-		out, err := Render(f, Options{Analyst: opt}, time.Now())
+		out, err := Render(f, Options{Analyst: opt}, testNow)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -486,7 +496,7 @@ func TestRenderAnalyst(t *testing.T) {
 			t.Errorf("no detected profile should name base alone:\n%s", out)
 		}
 	}
-	if _, err := Render(f, Options{Analyst: "openai"}, time.Now()); err == nil {
+	if _, err := Render(f, Options{Analyst: "openai"}, testNow); err == nil {
 		t.Error("--analyst=openai accepted")
 	}
 }

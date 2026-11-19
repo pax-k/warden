@@ -104,7 +104,7 @@ var tmpl = template.Must(template.New("warden.yaml").Funcs(template.FuncMap{
 # where each value comes from. Profiles live in
 # /usr/share/warden/catalogue/profiles/.
 {{- range .F.Profiles}}
-#   {{.Profile}}:{{range .Reasons}} {{comment .}}.{{end}}
+#   {{.Profile}}, because{{range $i, $r := .Reasons}}{{if $i}} and{{end}} {{comment $r}}{{end}}.
 {{- end}}
 profiles: [{{join .Profiles ", "}}]
 

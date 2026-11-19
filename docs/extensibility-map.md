@@ -121,6 +121,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | Analyst tools / turn cap | Hardcoded | `RunTool` switch, `MaxTurns = 8` ([triage.go:22,134](../modules/analyst/internal/triage/triage.go)) | Handler map; turn cap in config (S) |
 | Duplicate Claude client setup | Duplicated | Analyst and chat copy client, effort and tool conversion (`anthropic.go:42-78` in the analyst, `:40-86` in chat) | `modules/internal/claude` (S) |
 | Budgets | Inconsistent | Analyst counts calls ([core/analyst.go:102](../internal/core/analyst.go)), chat counts tokens ([chat/service.go:178-181](../internal/chat/service.go)) | `Assess` returns `Usage`; one shared token ledger (M) |
+| Analyst readiness | Seam (R6) | `module.Idler` ([pkg/module/sends.go](../pkg/module/sends.go)): a module enabled without what it needs (analyst.anthropic without a key) is skipped and shown as information. Part of the plugin API, so third-party analysts can say the same | other analysts implement it when they gain a "no key" state |
 | Default model in rendered config | Hardcoded | `claude-opus-5-5` ([setup/render.go:179](../internal/setup/render.go)); `init --analyst=anthropic\|off` (R6) picks on or off | the provider prompt arrives with A1 (#105) |
 
 ### Host audits and platform

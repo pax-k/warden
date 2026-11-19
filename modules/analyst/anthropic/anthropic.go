@@ -64,7 +64,9 @@ func (a *Analyst) Provision(_ context.Context, _ module.Deps, c module.Config) e
 	if cfg.BaseURL != "" {
 		opts = append(opts, option.WithBaseURL(cfg.BaseURL))
 	}
-	if len(opts) == 0 && os.Getenv("ANTHROPIC_AUTH_TOKEN") == "" {
+	// The SDK falls back to ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN, so
+	// only all of them missing means there is nothing to call with.
+	if len(opts) == 0 && os.Getenv("ANTHROPIC_API_KEY") == "" && os.Getenv("ANTHROPIC_AUTH_TOKEN") == "" {
 		a.idle = "no API key (" + cfg.APIKeyEnv + " is not set)"
 	}
 	a.cfg = cfg
