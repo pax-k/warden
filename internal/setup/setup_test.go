@@ -34,6 +34,7 @@ import (
 	_ "github.com/pax-k/warden/modules/enricher/warninglist"
 	_ "github.com/pax-k/warden/modules/notifier/stdout"
 	_ "github.com/pax-k/warden/modules/notifier/webhook"
+	_ "github.com/pax-k/warden/modules/parser/auditd"
 	_ "github.com/pax-k/warden/modules/parser/fault"
 	_ "github.com/pax-k/warden/modules/parser/json"
 	_ "github.com/pax-k/warden/modules/parser/nginx"
@@ -593,5 +594,52 @@ scorer: { enabled: true, module: scorer.jev, shadow: false, thresholds: /var/lib
 	h.file("/var/lib/warden/eval-thresholds.yaml", 0o644, "model_version: jev-1.13.0\nlabels: 40\nquestions: {intent: {review: 0.1, act: 0.95}}\n")
 	if got := status(Doctor(context.Background(), h.sys(), "/etc/warden/warden.yaml", nil), "cascade"); got != OK {
 		t.Errorf("a readable file: %q", got)
+	}
+}
+
+// Doctor explains what exec auditing (E5) still needs.
+func TestDoctorExecAudit(t *testing.T) {
+	base := `
+sources: [{ name: auth, module: source.file, tag: sshd, config: { path: /var/log/auth.log } }]
+parsers: [{ module: parser.sshd }, { module: parser.auditd }]
+policy: { mode: dryrun }
+enforcer: { actuators: [ { module: actuator.dryrun } ] }
+`
+	run := func(h *fakeHost, cfg string) []Result {
+		h.file("/etc/warden/warden.yaml", 0o640, cfg)
+		return Doctor(context.Background(), h.sys(), "/etc/warden/warden.yaml", nil)
+	}
+	detail := func(rs []Result) string {
+		var out []string
+		for _, r := range rs {
+			if r.Check == "exec auditing" {
+				out = append(out, r.Status+": "+r.Detail)
+			}
+		}
+		return strings.Join(out, " | ")
+	}
+	h := newHost(t, "Debian")
+	if d := detail(run(h, base)); !strings.Contains(d, "warn: parser.auditd has no source") || !strings.Contains(d, "auditd is not installed") {
+		t.Fatalf("no source, no auditd: %s", d)
+	}
+	withSrc := strings.Replace(base, "config: { path: /var/log/auth.log } }]", "config: { path: /var/log/auth.log } }, { name: audit, module: source.file, tag: auditd, config: { path: /var/log/audit/audit.log } }]", 1)
+	h.file("/usr/sbin/auditctl", 0o755, "")
+	h.cmds["auditctl -l"] = "-a always,exit -F arch=b64 -S execve -F key=other\n"
+	if d := detail(run(h, withSrc)); !strings.HasPrefix(d, "warn: no loaded audit rule has key warden-exec") || !strings.Contains(d, "augenrules --load") {
+		t.Fatalf("rule missing: %s", d)
+	}
+	h.cmds["auditctl -l"] = "-a always,exit -F arch=b64 -S execve -F uid=33 -F key=warden-exec\n"
+	if d := detail(run(h, withSrc)); d != "ok: the audit rule with key warden-exec is loaded" {
+		t.Fatalf("loaded: %s", d)
+	}
+	// Not root: the rule file is found instead.
+	delete(h.cmds, "auditctl -l")
+	h.file("/etc/audit/rules.d/warden-exec.rules", 0o640, "-a always,exit -F arch=b64 -S execve -F uid=www-data -k warden-exec\n")
+	if d := detail(run(h, withSrc)); !strings.HasPrefix(d, "info: an audit rule with key warden-exec is in /etc/audit/rules.d/warden-exec.rules") {
+		t.Fatalf("file: %s", d)
+	}
+	// Without parser.auditd, nothing is said.
+	if d := detail(run(h, strings.Replace(base, ", { module: parser.auditd }", "", 1))); d != "" {
+		t.Fatalf("unused: %s", d)
 	}
 }

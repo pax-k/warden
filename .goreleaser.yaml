@@ -81,6 +81,8 @@ nfpms:
         dst: /usr/lib/systemd/system/warden-hub.service
       - src: deploy/hub.example.yaml
         dst: /usr/share/doc/warden/hub.example.yaml
+      - src: deploy/audit/warden-exec.rules
+        dst: /usr/share/doc/warden/warden-exec.rules
       - src: rules/*.yaml
         dst: /usr/share/warden/rules/
       - src: packs/*.yaml

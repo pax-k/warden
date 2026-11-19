@@ -50,6 +50,12 @@ sources:
   #   module: source.file
   #   tag: fault
   #   config: { path: /var/log/php8.2-fpm.log }
+  # Exec auditing (E5): auditd's execve records for service users, with the
+  # rule /usr/share/doc/warden/warden-exec.rules loaded. Add parser.auditd.
+  # - name: audit
+  #   module: source.file
+  #   tag: auditd
+  #   config: { path: /var/log/audit/audit.log }
   # Container logs (R7) through Docker's journald log driver
   # ({"log-driver": "journald"} in /etc/docker/daemon.json). A parser tag per
   # container, by name or image glob; the first match wins. Off unless set.
@@ -71,6 +77,7 @@ parsers:
   - module: parser.nginx
   - module: parser.fault                # tags: [fault] by default
   # - module: parser.fswatch            # with source.fswatch: file.created events
+  # - module: parser.auditd             # tags: [auditd]; see the audit source above
   # Other formats are config: parser.json maps JSON paths onto events (Caddy,
   # Traefik, Docker, app logs), parser.regex maps named captures. Examples
   # with tests: packs/examples/example-caddy-json.yaml, example-app-regex.yaml.

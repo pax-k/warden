@@ -87,6 +87,7 @@ func Doctor(ctx context.Context, s System, configPath string, health HealthFunc)
 	rs = append(rs, checkFeedURLs(cfg)...)
 	rs = append(rs, checkSenders(s, cfg, configPath)...)
 	rs = append(rs, checkCascade(s, cfg)...)
+	rs = append(rs, checkExecAudit(s, cfg)...)
 	rs = append(rs, checkDataFiles(s, cfg)...)
 	return rs
 }
@@ -158,6 +159,51 @@ func checkCascade(s System, cfg *config.Config) []Result {
 		return []Result{{Info, "cascade", fmt.Sprintf("%s: act never for %s, the LLM decides every incident", cfg.Scorer.Thresholds, th.ModelVersion())}}
 	}
 	return []Result{{OK, "cascade", fmt.Sprintf("the LLM is skipped at or above %.2f for %s (%d labels)", cut.Act, th.ModelVersion(), th.Labels)}}
+}
+
+// execAuditKey is the key of warden's documented audit rule (E5).
+const execAuditKey = "warden-exec"
+
+// execAuditFix is how to add the documented rule: warden never installs
+// audit rules itself.
+const execAuditFix = "sudo cp /usr/share/doc/warden/warden-exec.rules /etc/audit/rules.d/ (keep your service users), then sudo augenrules --load"
+
+// checkExecAudit explains what parser.auditd needs (E5): auditd, the audit
+// rule with the key warden-exec, and a source reading audit.log.
+func checkExecAudit(s System, cfg *config.Config) []Result {
+	used := false
+	for _, p := range cfg.Parsers {
+		used = used || p.Module == "parser.auditd"
+	}
+	if !used {
+		return nil
+	}
+	var rs []Result
+	fed := false
+	for _, src := range cfg.Sources {
+		fed = fed || src.Tag == "auditd"
+	}
+	if !fed {
+		rs = append(rs, Result{Warn, "exec auditing", "parser.auditd has no source: add a source.file on /var/log/audit/audit.log with tag: auditd"})
+	}
+	if !s.hasCommand("auditctl") {
+		return append(rs, Result{Warn, "exec auditing", "auditd is not installed (apt install auditd), so no proc.exec events; then " + execAuditFix})
+	}
+	if out, err := s.run("auditctl", "-l"); err == nil {
+		if strings.Contains(string(out), "key="+execAuditKey) || strings.Contains(string(out), "-k "+execAuditKey) {
+			return append(rs, Result{OK, "exec auditing", "the audit rule with key " + execAuditKey + " is loaded"})
+		}
+		return append(rs, Result{Warn, "exec auditing", "no loaded audit rule has key " + execAuditKey + ", so service users' execs are not recorded: " + execAuditFix})
+	}
+	// Not root: auditctl -l needs it. The rule files are readable.
+	files, _ := filepath.Glob(s.P("/etc/audit/rules.d/*.rules"))
+	files = append(files, s.P("/etc/audit/audit.rules"))
+	for _, f := range files {
+		if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), execAuditKey) {
+			return append(rs, Result{Info, "exec auditing", "an audit rule with key " + execAuditKey + " is in " + strings.TrimPrefix(f, s.Root) + "; run warden doctor as root to see that it is loaded"})
+		}
+	}
+	return append(rs, Result{Warn, "exec auditing", "no audit rule with key " + execAuditKey + " in /etc/audit: " + execAuditFix})
 }
 
 // keyedModules are the senders that stay idle without an API key, with
