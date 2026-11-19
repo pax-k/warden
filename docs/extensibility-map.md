@@ -121,7 +121,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | Analyst tools / turn cap | Hardcoded | `RunTool` switch, `MaxTurns = 8` ([triage.go:22,134](../modules/analyst/internal/triage/triage.go)) | Handler map; turn cap in config (S) |
 | Duplicate Claude client setup | Duplicated | Analyst and chat copy client, effort and tool conversion (`anthropic.go:42-78` in the analyst, `:40-86` in chat) | `modules/internal/claude` (S) |
 | Budgets | Inconsistent | Analyst counts calls ([core/analyst.go:102](../internal/core/analyst.go)), chat counts tokens ([chat/service.go:178-181](../internal/chat/service.go)) | `Assess` returns `Usage`; one shared token ledger (M) |
-| Default model in rendered config | Hardcoded | `claude-opus-5-5` ([setup/render.go:164-169](../internal/setup/render.go)) | `init --analyst=` flag (S) |
+| Default model in rendered config | Hardcoded | `claude-opus-5-5` ([setup/render.go:179](../internal/setup/render.go)); `init --analyst=anthropic\|off` (R6) picks on or off | the provider prompt arrives with A1 (#105) |
 
 ### Host audits and platform
 
@@ -131,7 +131,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | sysctl baseline | Mixed | Go table, only `skip` is configurable ([sysctl.go:26-46](../modules/auditor/sysctl/sysctl.go)) | `checks:` overrides (S) |
 | sshd baseline | Hardcoded | if-chain; parses the file rather than `sshd -T` ([auditor/sshd/sshd.go:110-128](../modules/auditor/sshd/sshd.go)) | Table-driven checks (S); `sshd -T` mode (M) |
 | Listeners | Configurable | TCP only | Add UDP (S) |
-| Setup log discovery | Hardcoded | nginx/apache paths only ([setup/detect.go:53-57](../internal/setup/detect.go)) | Data file; add Caddy and Traefik (S); H1's service catalogue ([host coverage plan](host-coverage-plan.md)) |
+| Setup log discovery | Data (R6) | [catalogue/services.yaml](../catalogue/services.yaml): sshd, nginx, Apache, Caddy, Traefik, each picking a profile in `catalogue/profiles/` | H1's service catalogue extends the same file ([host coverage plan](host-coverage-plan.md)) |
 | Service manager | **systemd only** | [doctor.go:169-191,276](../internal/setup/doctor.go); groups `adm systemd-journal` ([system.go:158](../internal/setup/system.go)) | `ServiceManager` on `setup.System` (M); OpenRC units (M); D10 (#163) |
 | Host root | Mixed | `proc_root` in listeners and sysctl only ([listeners.go:25](../modules/auditor/listeners/listeners.go), [sysctl.go:45](../modules/auditor/sysctl/sysctl.go)); the other auditors read `/` | `host_root:` as `module.Deps.HostRoot` (S); D7 (#158) |
 | Platform detection | **Missing** | doctor assumes it runs where traffic arrives; its nftables check only lists tables ([nft_linux.go:9-17](../internal/setup/nft_linux.go)) | Platform facts, capability probes and target profiles as data (M); D6 (#157) |
@@ -240,8 +240,8 @@ Folded into existing phases rather than given a G number:
 - **R7 (#20):** an explicit `parser:` on a source spec. (The journald
   `fields:` list moved into G1, because E2 needs `UNIT=` and `COREDUMP_*` in
   v0.5.)
-- **R6 (#19):** setup log discovery as data (adds Caddy and Traefik);
-  `warden init --analyst=`.
+- **R6 (#19), done:** setup log discovery as data (`catalogue/services.yaml`,
+  with Caddy and Traefik), profiles and conf.d, `warden init --analyst=`.
 - **I10 (#59):** the sysctl and sshd baselines become the first check packs.
 
 Unscheduled until a phase asks for them: webhook templates (Teams, Mattermost,

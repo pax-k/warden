@@ -26,7 +26,7 @@ It:
 2. checks the download's SHA-256 against the release's `checksums.txt`, and that
    file's signature when [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
    is installed;
-3. installs it. The package creates the `warden` user, runs `warden init`,
+3. installs it. The package creates the `warden` user, runs `warden init --write`,
    starts `warden-enforcer` and `warden`, and prints `warden doctor`.
 
 **Nothing is blocked:** the config is always written in dry-run. When you
@@ -41,6 +41,7 @@ Settings are environment variables, so the same command works unattended:
 | `WARDEN_WEBHOOK_URL` | alerts to Slack, Discord or a JSON webhook (kept in `/etc/warden/warden.env`) |
 | `WARDEN_WEBHOOK_FORMAT` | `slack`, `discord` or `json` (default: from the URL) |
 | `WARDEN_TARGET` | deployment target for `warden init --target` (default: `auto`) |
+| `WARDEN_ANALYST` | `off` writes the analyst off; the default `anthropic` writes it on, idle until `ANTHROPIC_API_KEY` is set |
 | `WARDEN_WEB=1` | enable the dashboard on 127.0.0.1:9478 and print its login token once |
 | `WARDEN_NO_START=1` | install without starting (for images and snapshots) |
 | `WARDEN_FORMAT` | `deb`, `rpm` or `tar` (default: detected) |
@@ -71,8 +72,9 @@ sudo dnf install ./warden_0.3.0_linux_amd64.rpm
 | `/usr/bin/warden` | the binary |
 | `/usr/lib/systemd/system/warden*.{service,timer}` | units |
 | `/usr/share/warden/rules/` | shipped rules (replaced on upgrade) |
-| `/usr/share/warden/catalogue/` | deployment targets for `warden init --target` (replaced on upgrade) |
-| `/etc/warden/warden.yaml` | your config, written once by `warden init`; upgrades never touch it |
+| `/usr/share/warden/catalogue/` | deployment targets, the services `warden init` recognises, and the config profiles (replaced on upgrade) |
+| `/etc/warden/warden.yaml` | your config, written once by `warden init --write`; upgrades never touch it |
+| `/etc/warden/conf.d/*.yaml` | optional fragments merged before `warden.yaml` (see [profiles and conf.d](#profiles-confd-and-warden-config-explain)) |
 | `/etc/warden/rules.d/` | your own rule packs |
 | `/usr/share/doc/warden/warden.example.yaml` | every option, commented |
 
@@ -114,19 +116,33 @@ fork), logs to
 
 ## `warden init` and `warden doctor`
 
-`warden init` writes `/etc/warden/warden.yaml` from what it finds:
+`warden init` looks at the host and proposes `/etc/warden/warden.yaml`. It
+prints the proposal and the reasons; `warden init --write` writes it (an
+existing config is first copied to `warden.yaml.bak-<time>`). The package
+runs `init --write` once, when there is no config.
 
+- **Profiles:** init reads the services list in
+  `/usr/share/warden/catalogue/services.yaml` and picks a profile for each
+  service whose log the warden user can read: `ssh`, `nginx` (nginx and
+  Apache, combined log format), `caddy` (JSON access log) and `traefik`
+  (JSON access log). Active systemd units, installed packages and listening
+  ports are added to the reason. A service that runs but has no readable
+  log gets a note saying what to change (Caddy and Traefik write file
+  access logs only when configured to). The config names the profiles
+  (`profiles: [ssh, nginx]`), and the reasons are comments above that line.
 - **SSH logs:** `/var/log/auth.log` or `/var/log/secure` if the warden user
   can read it, otherwise the journal. On RHEL `secure` is root-only, so
   init uses the journal. On a host where other people or untrusted programs
   run, use the journal (`source.journald`): any local user can write a fake
   sshd line into a syslog file with `logger -t sshd`, but warden checks the
   journal's own record of which process wrote each line.
-- **Web logs:** nginx and Apache access logs.
 - **Never-touch:** private ranges, the metadata address, this host's
   addresses, its gateways, and everyone logged in now (your SSH session),
   each with a comment saying why.
 - **Listener audit:** the ports listening now become the expected ones.
+- **Analyst:** the Anthropic analyst, on and idle until
+  `ANTHROPIC_API_KEY` is set (see [What leaves the host](#what-leaves-the-host)).
+  `--analyst=off` (or `WARDEN_ANALYST=off`) writes it off.
 - **Target:** `--target auto` (the default) detects the platform and picks a
   target from `/usr/share/warden/catalogue/targets.yaml`: `host`, `docker`,
   `kubernetes-ingress`, `kubernetes-node` or `detect-only`. Each target lists
@@ -135,8 +151,32 @@ fork), logs to
   namespace, init writes `actuator.dryrun` instead of `actuator.nftables`
   and says why in the config. Name a target to override the detection.
 
-It never overwrites a config without `--force` (the old one is kept as a
-backup); `warden init --print` shows what it would write.
+The policy is always dry-run. `warden init --print` prints only the config.
+
+### Profiles, conf.d and `warden config explain`
+
+The daemon and the enforcer build the config from layers, in this order:
+
+1. the `base` profile, then each profile `warden.yaml` names, from
+   `/usr/share/warden/catalogue/profiles/` (replaced on upgrade);
+2. `/etc/warden/conf.d/*.yaml`, in name order;
+3. `/etc/warden/warden.yaml`.
+
+Maps merge, a later value wins, and lists append: a fragment in `conf.d`
+can add a never-touch entry or a source without copying the rest. Tag a
+value `!replace` to replace what the earlier layers set instead:
+
+```yaml
+# /etc/warden/conf.d/10-office.yaml
+policy:
+  never_touch: [198.51.100.0/24]        # added to the list
+# in warden.yaml, to drop the base profile's enrichers:
+enrichers: !replace [{ module: enricher.geoip }]
+```
+
+`warden config explain` prints the merged config with the file each value
+came from. A `warden.yaml` without `profiles:` and without a `conf.d`
+directory is read on its own, as before.
 
 `warden doctor` checks the install and exits 1 on a failure:
 
@@ -221,10 +261,11 @@ sudo install -d -m 0755 /etc/warden /etc/warden/rules /etc/warden/rules.d
 sudo install -m 0644 rules/*.yaml /etc/warden/rules/
 sudo install -d -m 0755 /usr/share/warden/packs
 sudo install -m 0644 packs/*.yaml /usr/share/warden/packs/   # shipped packs (nuclei-cves)
-sudo install -d -m 0755 /usr/share/warden/catalogue
-sudo install -m 0644 catalogue/*.yaml /usr/share/warden/catalogue/   # targets for warden init --target
+sudo install -d -m 0755 /usr/share/warden/catalogue /usr/share/warden/catalogue/profiles
+sudo install -m 0644 catalogue/*.yaml /usr/share/warden/catalogue/   # targets and services for warden init
+sudo install -m 0644 catalogue/profiles/*.yaml /usr/share/warden/catalogue/profiles/   # config profiles
 sudo install -m 0644 deploy/systemd/*.service /etc/systemd/system/
-sudo warden init                             # or copy and edit deploy/warden.example.yaml
+sudo warden init --write                     # or copy and edit deploy/warden.example.yaml
 ```
 
 Check `/etc/warden/warden.yaml`:
@@ -757,6 +798,7 @@ warden rules test --repeat 5 'Nov 18 10:00:01 web1 sshd[1]: Failed password for 
 | GeoIP database files | nothing: reloaded automatically within 5 minutes |
 | rule packs in `rules.dirs` | nothing: reloaded on file change (or `warden ctl rules reload`) |
 | anything else (sources, enrichers, `rule_files`, analyst, notifiers) | `systemctl restart warden` |
+| `conf.d/*.yaml` and `profiles:` | as for the keys they set; check the result with `warden config explain` |
 | `integrations` (listener, TLS), `trusted_proxies` | `systemctl restart warden` |
 | feed promotion | nothing: `warden ctl feeds promote\|demote NAME` |
 | integration keys | nothing: `warden ctl keys create\|revoke` |
