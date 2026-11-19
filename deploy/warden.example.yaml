@@ -118,6 +118,10 @@ enrichers:
   # CVE-labelled incidents (nuclei-cves pack): evidence lists them, policy
   # rules can match `kev: true`, and the analyst and chat have cve_info.
   - module: enricher.cve
+    # config:
+    #   debian_release: bookworm          # default: this host's, on Debian; none = off
+    #   ubuntu_release: noble             # default: this host's, on Ubuntu; none = off
+    #   min_ratio: { ubuntu-security: 0.5 }  # shrink guard per source (default 0.8)
 
 detectors:
   - module: detector.threshold

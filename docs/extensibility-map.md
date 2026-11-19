@@ -82,7 +82,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | MISP warninglists | Hardcoded data | Pinned commit, `go:embed`, no runtime refresh ([warninglist/gen.go:16-26](../modules/enricher/warninglist/gen.go)) | Refreshable `intel.Source` like cdncheck (M) |
 | cdncheck | Configurable | URL and refresh configurable, schema fixed ([cdncheck.go:53-63](../modules/enricher/cdncheck/cdncheck.go)) | OK |
 | CISA KEV, FIRST EPSS | Mixed | `switch s.name` picks the parser; 80% shrink guard fixed ([cve.go:281-304](../modules/enricher/cve/cve.go)) | `CVESource` returning partial facts that get merged, which opens OSV and NVD (M) |
-| debsecan | Mixed | Debian only, codename map per release ([debsecan.go:38](../internal/intel/debsecan/debsecan.go), [cve.go:56-76](../modules/enricher/cve/cve.go)) | Same `CVESource` for Ubuntu OVAL or OSV (M) |
+| debsecan, Ubuntu OVAL | Pluggable (G7a) | `CVESource` in [sources.go](../modules/enricher/cve/sources.go): KEV and EPSS give partial facts that `DB.Lookup` merges; Debian ([debsecan](../internal/intel/debsecan/debsecan.go)) and Ubuntu ([usnoval](../internal/intel/usnoval/usnoval.go)) give fixes; one shrink guard per source (`min_ratio`) | Another distribution is one more `CVESource` |
 | Feed/health plumbing | **First match only** | `feedSource()` and `intelLists()` return the first enricher that implements them ([feeds.go:70-80](../internal/core/feeds.go), [pipeline.go:228-238](../internal/core/pipeline.go)); health covers iplist only. Since G0, config refuses a second `enricher.iplist` / `enricher.cdncheck` block instead of half-using it | Aggregate all implementers; give each source a status method (G2) |
 
 ### Decide and enforce
@@ -323,6 +323,13 @@ A `pkgmgr` interface (apt, dnf, zypper, apk); a `CVESource` interface whose
 partial facts are merged (KEV, EPSS, debsecan, then Ubuntu); a shrink guard
 per source. Split on 2026-11-19: G7a (#135, v0.4) is the Ubuntu CVE data and
 `CVESource`; G7b (#174, v0.6) is the `pkgmgr` interface.
+
+G7a done (2026-11-19): the Ubuntu source is Canonical's per-release USN OVAL
+(`com.ubuntu.<codename>.usn.oval.xml.bz2`, about 1.7 MB a day, CC BY-SA 4.0).
+OSV was rechecked and not used: osv.dev's Ubuntu zip is 819 MB, its
+per-release zips stopped in 2024, and Canonical's own OSV tarball is 60 MB
+for every release. The os-release mapping covers Debian and Ubuntu,
+including derivatives that set `UBUNTU_CODENAME`.
 
 ### G8: action-kind registry and composite actuators
 

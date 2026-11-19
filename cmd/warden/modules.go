@@ -39,7 +39,7 @@ import (
 // moduleDataNotes names third-party data a module reads and its licence.
 var moduleDataNotes = map[string]string{
 	"enricher.cdncheck":    "ProjectDiscovery cdncheck CDN/WAF/cloud ranges, MIT (https://github.com/projectdiscovery/cdncheck); snapshot bundled, refreshed by `warden intel update`",
-	"enricher.cve":         "CISA KEV (US government public data) and FIRST EPSS (free with attribution), downloaded by `warden intel update`",
+	"enricher.cve":         "CISA KEV (US government public data), FIRST EPSS (free with attribution), the Debian Security Tracker feed (free to use) on Debian and Canonical's Ubuntu Security Notices OVAL (CC BY-SA 4.0, https://security-metadata.canonical.com/oval/, rechecked 2026-11-19) on Ubuntu, downloaded by `warden intel update`, never re-served",
 	"enricher.geoip":       "DB-IP Lite country and ASN databases, CC BY 4.0 (https://db-ip.com), downloaded by `warden geoip update`",
 	"enricher.iplist":      "IP reputation lists you enable (Spamhaus DROP, abuse.ch Feodo, blocklist.de, your own), each under its own terms: `warden intel lists`",
 	"enricher.warninglist": "MISP warninglists subset, CC0 1.0 (https://github.com/MISP/misp-warninglists), bundled",

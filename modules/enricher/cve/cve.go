@@ -6,7 +6,10 @@
 //
 // Both datasets come from `warden intel update` (sources cisa-kev and
 // first-epss, no key needed) and are reloaded when they change. Without
-// them the module answers nothing.
+// them the module answers nothing. The same command keeps the feed that
+// says which CVEs a package update fixes, for auditor.updates: the Debian
+// Security Tracker's on Debian, Canonical's USN OVAL on Ubuntu. Every
+// dataset is a CVESource (sources.go).
 package cve
 
 import (
@@ -34,7 +37,7 @@ import (
 
 func init() {
 	module.Register("enricher.cve", func() module.Module { return &Enricher{} })
-	module.DeclareSends("enricher.cve", module.SendsOwn, "cisa.gov, empiricalsecurity.com and security-tracker.debian.org (from warden intel update)")
+	module.DeclareSends("enricher.cve", module.SendsOwn, "cisa.gov, empiricalsecurity.com, and security-tracker.debian.org or security-metadata.canonical.com (from warden intel update)")
 }
 
 // Names, defaults and licences of the sources.
