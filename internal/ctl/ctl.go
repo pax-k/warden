@@ -10,9 +10,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/core"
 	"github.com/pax-k/warden/internal/evidence"
 	"github.com/pax-k/warden/internal/harden"
@@ -209,7 +212,7 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 		}
 		out := map[string]any{"auditors": ok}
 		if ok {
-			p, err := harden.Build(hardenRoot, fs, e.Now())
+			p, err := harden.Build(hardenRootFor(e.Config()), fs, e.Now())
 			if err != nil {
 				write(w, nil, err)
 				return
@@ -262,8 +265,32 @@ func Handler(e *core.Engine, extra ...func(*http.ServeMux)) http.Handler {
 	return mux
 }
 
-// hardenRoot is the file system GET /v1/harden/plan reads; tests replace it.
+// hardenRoot is the file system GET /v1/harden/plan reads when auditor.sshd
+// reads the host's own sshd_config; tests replace it.
 var hardenRoot = "/"
+
+// hardenRootFor is the root the plan reads: the folder auditor.sshd's path
+// sits in when it ends in etc/ssh/sshd_config (a test or dev tree, as
+// `warden harden plan --root` sets it), else hardenRoot. The plan then checks
+// overrides in the same files the auditor read.
+func hardenRootFor(c *config.Config) string {
+	for i := range c.Auditors {
+		sp := &c.Auditors[i]
+		if sp.Module != "auditor.sshd" || sp.Config.Kind == 0 {
+			continue
+		}
+		var o struct {
+			Path string `yaml:"path"`
+		}
+		if sp.Config.Decode(&o) != nil {
+			continue
+		}
+		if root, ok := strings.CutSuffix(filepath.ToSlash(o.Path), "/etc/ssh/sshd_config"); ok && root != "" {
+			return filepath.FromSlash(root)
+		}
+	}
+	return hardenRoot
+}
 
 // EvidenceView is the response of GET /v1/incidents/{id}/evidence.
 type EvidenceView struct {

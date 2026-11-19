@@ -2,12 +2,15 @@ package ctl
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/pax-k/warden/internal/config"
 	"github.com/pax-k/warden/internal/policy"
 	"github.com/pax-k/warden/pkg/model"
+	"gopkg.in/yaml.v3"
 )
 
 // Every matcher of a policy rule reaches the config view; dropping one would
@@ -34,5 +37,29 @@ func TestPolicyRuleViewsKeepEveryMatcher(t *testing.T) {
 	}
 	if got[0]["kev"] != false || got[0]["decide"] != "auto" {
 		t.Fatalf("got %v", got[0])
+	}
+}
+
+// The harden plan reads the tree auditor.sshd reads: the host's own root
+// for the default path, the fake root of a dev or test tree otherwise.
+func TestHardenRootFor(t *testing.T) {
+	for _, tc := range []struct {
+		yaml string
+		want string
+	}{
+		{"auditors: []", "/"},
+		{"auditors: [{module: auditor.sshd}]", "/"},
+		{"auditors: [{module: auditor.sshd, config: {path: /etc/ssh/sshd_config}}]", "/"},
+		{"auditors: [{module: auditor.sshd, config: {path: testdata/harden/etc/ssh/sshd_config}}]", "testdata/harden"},
+		{"auditors: [{module: auditor.sshd, config: {path: /srv/x/sshd.conf}}]", "/"},
+		{"auditors: [{module: auditor.sysctl, config: {proc_root: testdata/harden/proc}}]", "/"},
+	} {
+		var c config.Config
+		if err := yaml.Unmarshal([]byte(tc.yaml), &c); err != nil {
+			t.Fatal(err)
+		}
+		if got := hardenRootFor(&c); got != filepath.FromSlash(tc.want) {
+			t.Errorf("%s: root %q, want %q", tc.yaml, got, tc.want)
+		}
 	}
 }

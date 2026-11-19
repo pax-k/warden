@@ -49,7 +49,9 @@ DEV_CFG = tmp/dev-cfg/warden.yaml
 DEV_ENV = set -a; [ ! -f .env ] || . ./.env; set +a
 
 dev-config:
-	@mkdir -p tmp/dev-cfg/conf.d && cp testdata/dev.yaml tmp/dev-cfg/conf.d/00-dev.yaml
+	@mkdir -p tmp/dev-cfg/conf.d tmp/dev-cfg/packs tmp/dev/www/uploads && cp testdata/dev.yaml tmp/dev-cfg/conf.d/00-dev.yaml
+	@sed "s|@REPO@|$(CURDIR)|g" testdata/dev-host.yaml > tmp/dev-cfg/conf.d/10-host.yaml && cp packs/yara-webshells.yaml tmp/dev-cfg/packs/
+	@cp testdata/dev-www/index.php tmp/dev/www/index.php && cp testdata/dev-www/shell.php.txt tmp/dev/www/uploads/shell.php
 	@$(DEV_ENV); if [ -n "$${ANTHROPIC_API_KEY:-}" ]; then \
 		cp testdata/dev-llm.yaml $(DEV_CFG); echo "dev: chat and agent on Claude (ANTHROPIC_API_KEY from .env)"; \
 	else echo "{}" > $(DEV_CFG); echo "dev: no ANTHROPIC_API_KEY in .env; chat and agent use the offline script"; fi
@@ -63,11 +65,14 @@ dev: build-ui dev-config
 
 # A real daemon tailing tmp/dev/*.log while a script appends synthetic attack
 # traffic, so the dashboard updates live. Dry-run actuator; nothing is blocked.
+# Once it is up, one YARA scan and one host audit fill the Posture page.
 dev-live: build-ui dev-config
 	mkdir -p tmp/dev
 	@echo "dashboard: http://127.0.0.1:9478  (login token: $${WARDEN_WEB_TOKEN:-local-dev-token-0123456789})"
 	$(DEV_ENV); WARDEN_WEB_TOKEN=$${WARDEN_WEB_TOKEN:-local-dev-token-0123456789} sh -c \
-		'scripts/dev-traffic.sh tmp/dev & trap "kill $$!" EXIT INT TERM; ./$(BIN) daemon -c $(DEV_CFG)'
+		'scripts/dev-traffic.sh tmp/dev & trap "kill $$!" EXIT INT TERM; \
+		(sleep 3; ./$(BIN) scan --submit -c $(DEV_CFG); ./$(BIN) ctl -c $(DEV_CFG) audit >/dev/null) & \
+		./$(BIN) daemon -c $(DEV_CFG)'
 
 # Kept for habit: make dev now uses Claude whenever .env has the key.
 dev-claude: dev

@@ -1,6 +1,6 @@
 import { RefreshCw } from "lucide-react";
 import { useState } from "react";
-import { useFindings, useRunAudit } from "../api/queries";
+import { useConfig, useFindings, useRunAudit } from "../api/queries";
 import { type Finding, SEVERITIES, type Severity } from "../api/types";
 import { useAsk } from "../components/chat-context";
 import { HardenPanel, RuntimesPanel, ScanPanel } from "../components/HostChecks";
@@ -12,6 +12,8 @@ const fkey = (f: Finding) => `${f.auditor}/${f.check_id}/${f.title}`;
 export function Posture() {
   const q = useFindings();
   const run = useRunAudit();
+  const cfg = useConfig().data;
+  const noAuditors = cfg !== undefined && cfg.auditors.length === 0;
   const ask = useAsk();
   const [open, setOpen] = useState<string>();
   const data = q.data;
@@ -86,7 +88,14 @@ export function Posture() {
         ) : !data?.run_id ? (
           <Empty title="No audit has run yet">Run one now, or wait for the scheduled audit.</Empty>
         ) : findings.length === 0 ? (
-          <Empty title="No findings">The configured auditors found nothing to report.</Empty>
+          noAuditors ? (
+            <Empty title="No auditors configured">
+              Add auditors (auditor.sshd, auditor.sysctl, auditor.updates, …) to the config to audit this
+              host.
+            </Empty>
+          ) : (
+            <Empty title="No findings">The configured auditors found nothing to report.</Empty>
+          )
         ) : (
           <ul>
             {findings.map((f) => {

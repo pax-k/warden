@@ -1,0 +1,18 @@
+# The host checks of the dev targets (make dev, make dev-live), layered over
+# testdata/dev.yaml as conf.d/10-host.yaml so the Posture page has data on a
+# laptop. The auditors read the fake host in testdata/harden, not this
+# machine. The scan matches tmp/dev/www, which make dev-config fills from
+# testdata/dev-www (with an inert test webshell), against the
+# warden-webshells pack only (copied to tmp/dev-cfg/packs). make dev-live
+# runs one scan and one audit at start. @REPO@ becomes the repository's
+# absolute path (scan.roots must be absolute).
+auditors:
+  - module: auditor.sshd
+    config: { path: testdata/harden/etc/ssh/sshd_config }
+  - module: auditor.sysctl
+    config: { proc_root: testdata/harden/proc }
+rules:
+  dirs: [tmp/dev-cfg/packs]
+scan:
+  roots: ["@REPO@/tmp/dev/www"]
+  cache: tmp/dev/scan-cache.json
