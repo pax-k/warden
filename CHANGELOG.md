@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- Rule drafts work for any pack section that allows them, written as
+  `<section>: [entry]`; a bare rule is still a threshold draft. Threshold
+  rules take `lang:` for their `when:` condition (`expr`, the default); an
+  unknown `lang:` fails the rule at load.
 - **`sudo warden harden apply`, `confirm`, `rollback`, `status`.** apply
   backs up warden's two files and the live sysctl values, checks sshd with
   `sshd -t` before reloading, reads the result back with `sshd -T`, and puts
