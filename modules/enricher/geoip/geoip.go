@@ -78,7 +78,7 @@ func (e *Enricher) Provision(_ context.Context, d module.Deps, c module.Config) 
 	if e.log == nil {
 		e.log = slog.Default()
 	}
-	set, err := geo.OpenSet(cfg.Files...)
+	set, err := geo.Shared(cfg.Files...)
 	if err != nil {
 		// A broken file should not stop the defender; the others still load.
 		e.log.Warn("geoip: some databases could not be opened", "err", err)
