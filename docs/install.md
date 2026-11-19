@@ -224,6 +224,30 @@ and the dashboard show `platform: warn` on a bad deployment.
 
 Run it after any change.
 
+### Service faults
+
+`warden init` adds a `journal-faults` source when journalctl is there, and
+the base profile adds `parser.fault`:
+
+```yaml
+sources:
+  - name: journal-faults
+    module: source.journald
+    config: { kernel: true, matches: [[SYSLOG_IDENTIFIER=systemd-coredump], [_PID=1]] }
+  # nginx's own crash reports (and PHP-FPM's log, if you run it):
+  - name: nginx-errors
+    module: source.file
+    tag: fault
+    config: { path: /var/log/nginx/error.log }
+```
+
+Crashes become `service.fault` events (docs/rules.md, "Service faults"). The
+dashboard shows them, the `faults` health item lists the last day's per
+program, and `service-crash-loop` alerts when a program crashes 5 times in
+10 minutes. They never lead to a ban. `matches` and `kernel` go in a source
+of their own, without `units` or `identifiers`. `warden doctor` warns when
+`parser.fault` has no source feeding it.
+
 ## What leaves the host
 
 Every module declares what it sends off the host ([ADR 0011](adr/0011-outbound-data.md)):
