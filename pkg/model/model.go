@@ -367,6 +367,24 @@ func HardenSum(lines []string) string {
 // HardenSumPrefix starts the checksum line.
 const HardenSumPrefix = "# warden-sum: "
 
+// HardenLines reads a file warden harden wrote: its setting lines, and
+// whether they still match the checksum. ok is false for a file without
+// a checksum line (not written by warden harden apply).
+func HardenLines(content []byte) (lines []string, edited, ok bool) {
+	var sum string
+	for _, l := range strings.Split(string(content), "\n") {
+		t := strings.TrimSpace(l)
+		switch {
+		case strings.HasPrefix(t, HardenSumPrefix):
+			sum, ok = strings.TrimSpace(strings.TrimPrefix(t, HardenSumPrefix)), true
+		case t == "" || t[0] == '#':
+		default:
+			lines = append(lines, t)
+		}
+	}
+	return lines, ok && sum != HardenSum(lines), ok
+}
+
 // Fix is one setting to change.
 type Fix struct {
 	Kind  string `json:"kind" tstype:"'sshd' | 'sysctl'"`
