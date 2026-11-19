@@ -242,6 +242,42 @@ for the dashboard, which has one shared token), so rules and models can be
 measured later. The newest label on a target counts; older ones are kept.
 Approve, reject and unban also record the actor in the action's decision.
 
+### Disk and retention
+
+Raw events are kept for `pipeline.retention` (7 days). Everything else
+(incidents, actions, audit runs, chat, rule drafts, the decision log) is kept
+until you set a window under `store.retention`; `warden init` writes the
+suggested windows as comments. The hourly prune deletes what is past each
+window, then gives the space back to the disk. It always keeps open
+incidents, incidents behind an active ban, a pending approval or an operator
+label, applied and pending actions, the latest audit run, approved drafts,
+labelled decisions and every label.
+
+```yaml
+store:
+  warn_bytes: 2147483648   # the store health item warns past 2 GiB (0: off)
+  retention:
+    incidents: 2160h       # 90 days
+    chat: 720h             # 30 days
+```
+
+`warden ctl health` shows the store size and the free space in `data_dir`;
+it warns under 1 GiB free and fails under 100 MiB. Stores created before
+v0.4 don't give freed space back on their own. Run this once (it needs free
+space about the size of the database; stop the daemon first):
+
+```bash
+sudo systemctl stop wardend
+sudo -u warden warden store vacuum
+sudo systemctl start wardend
+```
+
+`pipeline.incident_retention` and `pipeline.action_retention` still work in
+v0.4 as aliases of `store.retention.incidents` and `.actions`.
+
+`warden doctor` lists files in the intel and geoip directories that no
+configured source uses, and temp files left by an interrupted download.
+
 How policy turns proposals into bans, asks and dry runs, and every matcher a
 policy rule can use: [policy.md](policy.md). What happens when a part fails:
 [failure-modes.md](failure-modes.md).
