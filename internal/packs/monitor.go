@@ -10,7 +10,6 @@ import (
 
 	"github.com/pax-k/warden/internal/core"
 	"github.com/pax-k/warden/internal/simulate"
-	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
 )
 
@@ -177,14 +176,16 @@ func Backtest(ctx context.Context, e *core.Engine, p *Pack, since, until time.Ti
 	for _, d := range dets {
 		ds = append(ds, d.Detector)
 	}
+	// What the pack proposes, from its rules' own descriptions.
 	kind := ""
-	for _, r := range p.Threshold {
-		if r.Propose != nil {
-			kind = string(r.Propose.Kind)
+	for _, d := range dets {
+		if rl, ok := d.Detector.(module.RuleLister); ok {
+			for _, r := range rl.Rules() {
+				if r.Proposes != "" {
+					kind = string(r.Proposes)
+				}
+			}
 		}
-	}
-	if kind == "" && len(p.PathProbe) > 0 {
-		kind = string(model.ActBlockIP)
 	}
 	return simulate.Detectors(ctx, e.Store(), e.Policy(), ds, kind, since, until)
 }

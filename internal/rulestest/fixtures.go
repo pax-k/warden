@@ -83,7 +83,8 @@ type CoverageRow struct {
 }
 
 // Coverage lists every firing rule (built-in packs, cfg.Rules.Dirs packs and
-// detector.threshold rule_files) with the number of tests that make it fire.
+// the rule_files of configured detectors), found through each pack section's
+// detectors (module.RuleLister), with the number of tests that make it fire.
 func Coverage(ctx context.Context, cfg *config.Config) ([]CoverageRow, error) {
 	var sets []*packs.Pack
 	var rows []CoverageRow
@@ -107,10 +108,9 @@ func Coverage(ctx context.Context, cfg *config.Config) ([]CoverageRow, error) {
 			}
 		}
 	}
+	// Any configured detector that reads rule files or inline rules
+	// (detector.threshold today): no switch on the module name.
 	for _, s := range cfg.Detectors {
-		if s.Module != "detector.threshold" {
-			continue
-		}
 		var tc struct {
 			Rules     []map[string]any `yaml:"rules"`
 			RuleFiles []string         `yaml:"rule_files"`
