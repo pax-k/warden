@@ -46,7 +46,8 @@ cannot be undone without a reboot; those need --only on apply.
 The plan reads files and writes nothing, except the plan itself with -o.
 Run it as root so it can read every file; an unreadable file is listed and
 the plan is marked partial. --root DIR reads a copy of a host's /etc and
-/proc under DIR instead (for testing).`,
+/proc under DIR instead (for testing; the sshd auditor still resolves an
+absolute Include against /, so use relative ones in such a copy).`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			specs, err := hardenSpecs(load, root)
@@ -108,7 +109,10 @@ the plan is marked partial. --root DIR reads a copy of a host's /etc and
 // With root, each is pointed at the files under it.
 func hardenSpecs(load func() (*config.Config, error), root string) ([]config.ModuleSpec, error) {
 	cfg, err := load()
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		fmt.Fprintln(os.Stderr, "warden: no config file; using the sshd and sysctl auditors' defaults")
+	case err != nil:
 		return nil, err
 	}
 	var specs []config.ModuleSpec

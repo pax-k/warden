@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -142,8 +143,10 @@ type setting struct {
 func (p *planner) sshdOrder(dropIn []string) ([]setting, bool, error) {
 	var out []setting
 	reached := false
-	var walk func(name string, depth int, lines []string) error
-	walk = func(name string, depth int, lines []string) error {
+	// cond is true inside a Match block of an including file: an Include
+	// there applies only to the matching connections.
+	var walk func(name string, depth int, lines []string, cond bool) error
+	walk = func(name string, depth int, lines []string, cond bool) error {
 		if depth > 8 {
 			return nil
 		}
@@ -160,7 +163,7 @@ func (p *planner) sshdOrder(dropIn []string) ([]setting, bool, error) {
 				lines = append(lines, sc.Text())
 			}
 		}
-		inMatch := false
+		inMatch := cond
 		for i, raw := range lines {
 			line := strings.TrimSpace(raw)
 			if line == "" || line[0] == '#' {
@@ -169,7 +172,7 @@ func (p *planner) sshdOrder(dropIn []string) ([]setting, bool, error) {
 			k, v := splitKeyword(line)
 			switch k {
 			case "match":
-				inMatch = true
+				inMatch = cond || !strings.EqualFold(v, "all")
 				continue
 			case "include":
 				for _, pat := range strings.Fields(v) {
@@ -182,20 +185,22 @@ func (p *planner) sshdOrder(dropIn []string) ([]setting, bool, error) {
 						rel, _ := filepath.Rel(p.root, m)
 						files = append(files, "/"+filepath.ToSlash(rel))
 					}
-					if ok, _ := path.Match(pat, SSHDDropIn); ok && !contains(files, SSHDDropIn) {
+					if ok, _ := path.Match(pat, SSHDDropIn); ok && !slices.Contains(files, SSHDDropIn) {
 						files = append(files, SSHDDropIn)
 					}
 					sort.Strings(files)
 					for _, f := range files {
 						if f == SSHDDropIn {
-							reached = true
+							// Inside a Match block the drop-in would apply to
+							// some connections only: not reached.
+							reached = reached || !inMatch
 							p.read(SSHDDropIn)
-							if err := walk(f, depth+1, dropIn); err != nil {
+							if err := walk(f, depth+1, dropIn, inMatch); err != nil {
 								return err
 							}
 							continue
 						}
-						if err := walk(f, depth+1, nil); err != nil {
+						if err := walk(f, depth+1, nil, inMatch); err != nil {
 							return err
 						}
 					}
@@ -206,7 +211,7 @@ func (p *planner) sshdOrder(dropIn []string) ([]setting, bool, error) {
 		}
 		return nil
 	}
-	err := walk(sshdConfig, 0, nil)
+	err := walk(sshdConfig, 0, nil, false)
 	return out, reached, err
 }
 
@@ -226,7 +231,7 @@ func (p *planner) sshd(fixes []Entry) ([]Entry, string, error) {
 		e := &fixes[i]
 		key := strings.ToLower(e.Fix.Key)
 		if !reached {
-			e.Status, e.Reason = StatusSkipped, "sshd_config does not include "+SSHDDropIn+"; add \"Include /etc/ssh/sshd_config.d/*.conf\" at its top"
+			e.Status, e.Reason = StatusSkipped, "sshd_config does not include "+SSHDDropIn+" outside a Match block; add \"Include /etc/ssh/sshd_config.d/*.conf\" at its top"
 			continue
 		}
 		var first *setting
@@ -399,13 +404,4 @@ func splitKeyword(line string) (string, string) {
 	k, rest := line[:i], strings.TrimLeft(line[i:], " \t")
 	rest = strings.TrimPrefix(rest, "=")
 	return strings.ToLower(k), strings.Join(strings.Fields(rest), " ")
-}
-
-func contains(l []string, s string) bool {
-	for _, x := range l {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }

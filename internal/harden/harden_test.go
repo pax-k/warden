@@ -66,6 +66,12 @@ func TestSSHDPlans(t *testing.T) {
 		{"include after the setting", map[string]string{
 			"etc/ssh/sshd_config": "X11Forwarding yes\nInclude sshd_config.d/*.conf\n",
 		}, map[string]string{"X11Forwarding": StatusOverridden, "PasswordAuthentication": StatusRisky, "MaxAuthTries": StatusApply}, "/etc/ssh/sshd_config:1"},
+		{"include inside a match block", map[string]string{
+			"etc/ssh/sshd_config": "Match User backup\n    Include /etc/ssh/sshd_config.d/*.conf\n",
+		}, map[string]string{"X11Forwarding": StatusSkipped, "PasswordAuthentication": StatusSkipped, "MaxAuthTries": StatusSkipped}, "outside a Match block"},
+		{"match all ends the block", map[string]string{
+			"etc/ssh/sshd_config": "Match User backup\n    X11Forwarding yes\nMatch all\nInclude /etc/ssh/sshd_config.d/*.conf\n",
+		}, map[string]string{"X11Forwarding": StatusOverridden, "PasswordAuthentication": StatusRisky, "MaxAuthTries": StatusApply}, "Match block"},
 		{"a match block sets it", map[string]string{
 			"etc/ssh/sshd_config": "Include /etc/ssh/sshd_config.d/*.conf\nMatch User backup\n    X11Forwarding yes\n",
 		}, map[string]string{"X11Forwarding": StatusOverridden, "PasswordAuthentication": StatusRisky, "MaxAuthTries": StatusApply}, "Match block"},
