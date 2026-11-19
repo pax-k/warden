@@ -9,8 +9,7 @@ import (
 	"time"
 
 	"github.com/pax-k/warden/internal/core"
-	"github.com/pax-k/warden/internal/drafts"
-	"github.com/pax-k/warden/pkg/model"
+	"github.com/pax-k/warden/internal/simulate"
 	"github.com/pax-k/warden/pkg/module"
 )
 
@@ -23,7 +22,7 @@ func backtestKey(id string) string          { return "pack_backtest:" + id }
 // storedBacktest is what is kept per pack: the summary and the full result.
 type storedBacktest struct {
 	Summary core.BacktestSummary `json:"summary"`
-	Result  *drafts.Result       `json:"result,omitempty"`
+	Result  *simulate.Result     `json:"result,omitempty"`
 }
 
 // applyOverrides applies the operator's promotions/demotions, which are kept
@@ -168,7 +167,7 @@ func (r *Reloader) WaitBacktests() { r.btWG.Wait() }
 // Backtest replays stored events in [since, until) through fresh detectors
 // compiled from p and reports what it would have done if enforcing. It
 // changes nothing.
-func Backtest(ctx context.Context, e *core.Engine, p *Pack, since, until time.Time) (*drafts.Result, error) {
+func Backtest(ctx context.Context, e *core.Engine, p *Pack, since, until time.Time) (*simulate.Result, error) {
 	dets, err := Compile(p)
 	if err != nil {
 		return nil, err
@@ -177,14 +176,16 @@ func Backtest(ctx context.Context, e *core.Engine, p *Pack, since, until time.Ti
 	for _, d := range dets {
 		ds = append(ds, d.Detector)
 	}
+	// What the pack proposes, from its rules' own descriptions.
 	kind := ""
-	for _, r := range p.Threshold {
-		if r.Propose != nil {
-			kind = string(r.Propose.Kind)
+	for _, d := range dets {
+		if rl, ok := d.Detector.(module.RuleLister); ok {
+			for _, r := range rl.Rules() {
+				if r.Proposes != "" {
+					kind = string(r.Proposes)
+				}
+			}
 		}
 	}
-	if kind == "" && len(p.PathProbe) > 0 {
-		kind = string(model.ActBlockIP)
-	}
-	return drafts.SimulateDetectors(ctx, e.Store(), e.Policy(), ds, kind, since, until)
+	return simulate.Detectors(ctx, e.Store(), e.Policy(), ds, kind, since, until)
 }

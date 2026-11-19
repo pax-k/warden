@@ -208,9 +208,9 @@ R10 needs R3.
 | v0.9 Kernel and prevention | R9 (with the other new actuators) | #22 |
 | v1.0 Fleet | R10 | #23 |
 
-Packs accept only `threshold`, `pathprobe` and `ua_classes` sections today.
-G6 (#134, v0.5) in the [extensibility map](extensibility-map.md#g6-pack-section-registry)
-makes sections a registry, so the runtime-exploits sections (`attribution:`,
+Since G6a (#134, v0.5), pack sections are a registry
+([extensibility map](extensibility-map.md#g6-pack-section-registry)): today
+`threshold`, `pathprobe` and `ua_classes` (now also in operator packs), so the runtime-exploits sections (`attribution:`,
 `shape:`, v0.7), YARA (I7), osquery (I9) and later `exec:` (K4) packs get
 fixtures, backtest, coverage and monitor → promote without special cases. R7 also picks up an explicit `parser:` on sources and G1's generic
 parsers (#128).

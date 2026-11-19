@@ -294,6 +294,28 @@ the server answered 4xx/5xx or the status is unknown, so visiting the login
 page of a real WordPress is not a probe. Weight 2 and 3 patterns count
 whatever the status.
 
+## Pack sections
+
+A rule pack is a `pack:` header, `tests:`, and sections. Each section
+belongs to the engine that registered it: `threshold:` (this page's rules),
+`pathprobe:` (path patterns, scored per pack), and `ua_classes:` (User-Agent
+classes, data rather than rules). Fixtures, the backtest on load,
+`warden rules coverage` and monitor → promote work the same for every
+section. A key no engine registered fails the pack as an unknown section.
+
+`ua_classes:` in your own pack puts your classes ahead of the built-in ones
+(scanner, tool, bot, browser), so `ua_class` on access-log events can name
+them. Removing the pack removes them again. The built-in names (and `empty`,
+`other`) are reserved: shipped rules match on them, so a pack can't redefine
+them.
+
+```yaml
+pack: { id: our-monitoring, version: 1 }
+ua_classes:
+  - name: monitor          # lower-case letters, digits and '-'
+    markers: ["uptimerobot", "pingdom"]   # case-insensitive substrings, 3+ characters
+```
+
 ## CVE path packs from Nuclei templates
 
 `warden packs gen nuclei` turns the HTTP CVE templates of a nuclei-templates
