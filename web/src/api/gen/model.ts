@@ -433,6 +433,32 @@ export interface Finding {
   title: string;
   detail?: string;
   remediation?: string;
+  /**
+   * Fix is the machine-readable change that resolves the finding, when
+   * there is one setting to change (harden plan, F1). Auditors only
+   * describe it; `warden harden apply` (F2) is the only thing that writes.
+   */
+  fix?: Fix;
+}
+export const FixSSHD = "sshd"; // an sshd_config keyword in warden's drop-in
+export const FixSysctl = "sysctl"; // a kernel setting in warden's sysctl.d file
+/**
+ * Fix kinds.
+ */
+export type FixS = typeof FixSSHD | typeof FixSysctl;
+/**
+ * Fix is one setting to change.
+ */
+export interface Fix {
+  kind: 'sshd' | 'sysctl';
+  key: string;
+  value: string;
+  /**
+   * Risk says why applying it needs care (a lockout, a change only a
+   * reboot undoes); empty for a safe fix. Risky fixes are applied only
+   * when named.
+   */
+  risk?: string;
 }
 /**
  * Runtime is one long-running program an auditor found (auditor.runtime,

@@ -13,6 +13,12 @@ any address banned without compromising anything.
   `warden hub key add|list|revoke`. Its own user and `warden-hub.service`,
   not enabled by the package. Exported actions carry `approved_by` and
   `approved_at`.
+- **`warden harden plan`.** sshd and sysctl findings carry a typed fix, and
+  the command shows the lines warden would write to its own two files,
+  `/etc/ssh/sshd_config.d/10-warden.conf` and `/etc/sysctl.d/99-warden.conf`.
+  It marks each fix `apply`, `risky` (left out unless named),
+  `overridden` (another file wins) or `skipped`, and changes nothing.
+  `PermitRootLogin` is fixed to `prohibit-password`. Applying comes later.
 - **False-positive review.** After you reject a rule's proposal or unban an
   address a rule banned, the agent drafts a narrower rule with its
   simulation under Suggestions in the Inbox. It never suggests an allowlist

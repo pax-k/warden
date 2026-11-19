@@ -52,3 +52,35 @@ func TestParseTestdata(t *testing.T) {
 		t.Fatalf("parsed: %v", cfg)
 	}
 }
+
+// Every finding with one setting to change carries a typed fix; the ones
+// that can lock someone out are marked risky.
+func TestFindingsCarryFixes(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "sshd_config")
+	if err := os.WriteFile(p, []byte("PermitRootLogin yes\nPasswordAuthentication yes\nX11Forwarding yes\nMaxAuthTries 6\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := &Auditor{path: p}
+	fs, err := a.Audit(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, f := range fs {
+		if f.Fix == nil || f.Fix.Kind != "sshd" {
+			t.Fatalf("%s has no sshd fix", f.CheckID)
+		}
+		got[f.Fix.Key] = f.Fix.Value + "|" + f.Fix.Risk
+	}
+	want := map[string]string{
+		"PermitRootLogin":        "prohibit-password|",
+		"PasswordAuthentication": "no|locks out every account without a working SSH key",
+		"X11Forwarding":          "no|",
+		"MaxAuthTries":           "3|",
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: %q, want %q", k, got[k], v)
+		}
+	}
+}

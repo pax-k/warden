@@ -440,6 +440,35 @@ for the dashboard, which has one shared token), so rules and models can be
 measured later. The newest label on a target counts; older ones are kept.
 Approve, reject and unban also record the actor in the action's decision.
 
+### Hardening plan
+
+`warden harden plan` shows how warden would fix the sshd and sysctl audit
+findings, and changes nothing:
+
+```bash
+sudo warden harden plan            # diffs, then each fix with its status
+sudo warden harden plan -o plan.json
+```
+
+warden only ever writes two files: `/etc/ssh/sshd_config.d/10-warden.conf`
+and `/etc/sysctl.d/99-warden.conf`. Each fix has a status:
+
+- `apply`: written by a plain apply, and it takes effect.
+- `risky`: it can lock you out (`PasswordAuthentication no` on a host
+  whose users have no key) or can't be undone before a reboot. It is not in
+  the diff; apply writes it only when you name it.
+- `overridden`: a file read first sets the same key and wins. For sshd that
+  is a drop-in sorting before `10-warden.conf`, the main file before its
+  `Include`, or a `Match` block. For sysctl it is a file sorting after
+  `99-warden.conf`, or `/etc/sysctl.conf`, which `sysctl --system` applies
+  last. Change that file yourself.
+- `skipped`: it can't take effect, for example when `sshd_config` has no
+  `Include /etc/ssh/sshd_config.d/*.conf`.
+
+Run it as root. Some drop-ins (cloud-init's `50-cloud-init.conf`) are
+readable by root only; without root the plan lists them and says it is
+partial. `-o` saves the plan with a SHA-256 of every file it read.
+
 ### Disk and retention
 
 Raw events are kept for `pipeline.retention` (7 days). Everything else
