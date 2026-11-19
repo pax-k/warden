@@ -50,6 +50,15 @@ sources:
   #   module: source.file
   #   tag: fault
   #   config: { path: /var/log/php8.2-fpm.log }
+  # Container logs (R7) through Docker's journald log driver
+  # ({"log-driver": "journald"} in /etc/docker/daemon.json). A parser tag per
+  # container, by name or image glob; the first match wins. Off unless set.
+  # - name: containers
+  #   module: source.journald
+  #   config:
+  #     containers:
+  #       - { name: "shop-*", tag: nginx }
+  #       - { image: "caddy*", tag: caddy }
   # Files written into upload and tmp dirs (I8b): inotify, names only. Paths
   # under scan.roots are queued for warden-scan-queue.timer, which scans just
   # those files. Needs parser.fswatch below.

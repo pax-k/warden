@@ -314,6 +314,10 @@ func eventWhere(q module.EventQuery) (string, []any) {
 		where += ` AND time<?`
 		args = append(args, q.Until.UnixNano())
 	}
+	if q.Container != "" {
+		where += ` AND (CASE WHEN json_valid(fields) THEN json_extract(fields,'$.container') END)=?`
+		args = append(args, q.Container)
+	}
 	if q.Text != "" {
 		where += ` AND raw LIKE ? ESCAPE '\'`
 		args = append(args, "%"+likeEscape(q.Text)+"%")

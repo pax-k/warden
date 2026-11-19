@@ -34,6 +34,7 @@ const incidentsRoute = createRoute({
   validateSearch: (s: Record<string, unknown>): IncidentSearch => ({
     state: str(s.state),
     min_severity: str(s.min_severity) as Severity | undefined,
+    container: str(s.container),
   }),
   component: function IncidentsPage() {
     return <Incidents search={incidentsRoute.useSearch()} />;
@@ -59,6 +60,7 @@ const eventsRoute = createRoute({
     src_ip: str(s.src_ip),
     user: str(s.user),
     kind: str(s.kind),
+    container: str(s.container),
     since: str(s.since),
   }),
   component: function EventsPage() {
