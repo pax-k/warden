@@ -65,7 +65,7 @@ Version: 1.0
 		want string
 		ok   bool
 	}{
-		{time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), "1.22.1-9", true},         // before both upgrades
+		{time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), "1.22.1-9", true},          // before both upgrades
 		{time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC), "1.22.1-9+deb12u1", true}, // between
 		{time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC), "", false},                // after
 	} {
