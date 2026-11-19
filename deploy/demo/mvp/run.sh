@@ -113,16 +113,16 @@ step2() {
   h1 "curl -s -H 'X-Forwarded-For: $A' -F f=@/tmp/demo-shell.php http://127.0.0.1/upload.php" >/dev/null
   h1 'systemctl start warden-scan.service && journalctl -u warden-scan -n 3 -o cat --no-pager | grep -m1 files:' | sed 's/^/  scan: /'
   local f=0 up=0 req=0
-  # The finding and the upload join come in once the daemon has the scan's events;
+  # The file.yara event and the upload join come in once the daemon has the scan's hits;
   # the request for the flagged file comes after that.
-  until_ok 30 "api1 /v1/findings | jq -e '[.. | objects | select((.check_id? // \"\") | test(\"php-exec-request-input:.*demo-shell.php\"))] | length > 0'" && f=1
+  until_ok 30 "api1 '/v1/events?kind=file.yara' | jq -e '.events[] | select(.fields.file == \"/var/www/html/uploads/demo-shell.php\" and (.fields.rule | test(\"php-exec-request-input\")))'" && f=1
   until_ok 30 '[[ "$(rules_of "src_ip:$A")" == *upload-then-flagged* ]]' && up=1
   web "$A" "'http://127.0.0.1/uploads/demo-shell.php'" >/dev/null
   until_ok 30 '[[ "$(rules_of "src_ip:$A")" == *file-request-flagged* ]]' && req=1
   if [ $f = 1 ] && [ $up = 1 ] && [ $req = 1 ]; then
-    pass 2 "yara php_exec_request_input finding for demo-shell.php; src_ip:$A gained upload-then-flagged and file-request-flagged (yargo, warden's own pack; I7c's yr not used)"
+    pass 2 "file.yara php_exec_request_input on demo-shell.php; src_ip:$A gained upload-then-flagged and file-request-flagged (yargo, warden's own pack; I7c's yr not used)"
   else
-    fail 2 "yara finding: $f, upload-then-flagged: $up, file-request-flagged: $req; src_ip:$A rules: $(rules_of "src_ip:$A")"
+    fail 2 "file.yara event: $f, upload-then-flagged: $up, file-request-flagged: $req; src_ip:$A rules: $(rules_of "src_ip:$A")"
   fi
 }
 
