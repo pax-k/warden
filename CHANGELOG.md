@@ -33,7 +33,7 @@ hosts.
   `warden-scan.service` + `.timer` and `warden-hub.service` came with
   v0.4.0. New in v0.5.0: `warden-scan-queue.service` + `.timer` (scans
   files `source.fswatch` queued; idle unless that source is configured).
-  The packages install the units and enable none of them. A manual install
+  The packages install these units and enable none of them. A manual install
   copies them as docs/install.md says.
 - `warden.service` gains `InaccessiblePaths=` for Docker's and
   containerd's paths. Run `systemctl daemon-reload` after a manual install.
