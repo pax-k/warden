@@ -196,17 +196,18 @@ export interface Signal {
   entities?: Entity[];
 }
 export const EntityFile = "file"; // a flagged file tied to the key (detector.filetraffic)
+export const EntityDir = "dir"; // its folder, unless that is a webroot (detector.filetraffic)
 export const EntityPID = "pid"; // a process the signal's exec started
 export const EntityPPID = "ppid"; // the process that ran the signal's exec
 export const EntityCwd = "cwd"; // the exec's working directory: finds the folder of a held file
 export const EntityExe = "exe"; // the exec's program: finds a held file
 export const EntityCrashed = "crashed"; // a process that crashed: finds a held pid
 /**
- * Entity kinds. An incident holds file, pid and ppid entities (a ppid is
- * held as a pid, a file also as its folder); a new signal finds an incident
- * through its cwd, exe or crashed entities.
+ * Entity kinds. An incident holds file, dir, pid and ppid entities (a ppid
+ * is held as a pid); a new signal finds an incident through its cwd, exe or
+ * crashed entities.
  */
-export type Entity = typeof EntityFile | typeof EntityPID | typeof EntityPPID | typeof EntityCwd | typeof EntityExe | typeof EntityCrashed;
+export type Entity = typeof EntityFile | typeof EntityDir | typeof EntityPID | typeof EntityPPID | typeof EntityCwd | typeof EntityExe | typeof EntityCrashed;
 /**
  * Entity is one thing a signal is about. Value is compared whole, never
  * split or parsed.

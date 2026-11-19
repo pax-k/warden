@@ -728,11 +728,14 @@ func (e *Engine) onSignal(ctx context.Context, s model.Signal, ev *model.Event) 
 		// failures starts the Compromise follow-up). Must not block.
 		e.signalHook(snapshot.ID, snapshot.Key, s)
 	}
-	if e.scorer != nil && !quiet && (res.New || res.Escalated) && inc.Severity >= e.cfg.Scorer.MinSeverity {
+	// A first link brings new evidence, so the scorer and the investigate
+	// job look again, as on a new or escalated incident (the analyst keeps
+	// its once-per-window limit per key).
+	if e.scorer != nil && !quiet && (res.New || res.Escalated || linked) && inc.Severity >= e.cfg.Scorer.MinSeverity {
 		e.scorer.enqueue(snapshot.ID)
 	}
 	switch {
-	case quiet || !(res.New || res.Escalated):
+	case quiet || !(res.New || res.Escalated || linked):
 	case e.investigate != nil:
 		// The agent's Investigate job took over from the analyst (A1a). It
 		// queues without blocking and applies its own severity floor.

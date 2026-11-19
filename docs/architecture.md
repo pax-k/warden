@@ -103,15 +103,18 @@ that holds an entity it shares (`internal/correlate`), and the incident
 records the link (`Incident.Links`, and `linked` in the evidence):
 
 - an exec (E5) whose working directory is the folder of a file that
-  `detector.filetraffic` tied to a requester, or whose program is that file;
+  `detector.filetraffic` tied to a requester (not a webroot, where other
+  scripts run), or whose program is that file;
 - a fault signal (E2) that counted the crash of a process an exec in the
   incident ran from or started.
 
 Entities come only from what warden derived itself (the scanner's file path,
 process ids from auditd and the crash logs), are compared whole and never
 read from a key, so an attacker-chosen `|src_ip:` inside a key merges
-nothing. An entity two open incidents hold links neither. Otherwise a signal
-opens its own incident.
+nothing. A flagged file stays with the first requester tied to it; a pid two
+open incidents hold links neither. A link is recorded once per key, rule and
+entity, and the first one notifies and reruns the scorer as an escalation
+would. Otherwise a signal opens its own incident.
 
 **Slow path** (per incident): severity ≥ threshold, not yet assessed, budget
 OK → analyst queue (dedup by key, bounded concurrency, daily budget) →

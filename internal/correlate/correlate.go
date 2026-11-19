@@ -9,7 +9,6 @@
 package correlate
 
 import (
-	"path"
 	"strings"
 	"time"
 
@@ -84,11 +83,17 @@ func (c *Correlator) Add(s model.Signal) Result {
 		return Result{Incident: inc, New: true, PrevSeverity: s.Severity}
 	}
 	prev := inc.Severity
-	if len(inc.Signals) < MaxSignalsPerIncident {
+	appended := len(inc.Signals) < MaxSignalsPerIncident
+	if appended {
 		inc.Signals = append(inc.Signals, s)
 		c.hold(inc, s)
 	}
-	if link != nil && len(inc.Links) < model.MaxIncidentLinks {
+	// A link is recorded (and reported) once per key, rule and entity: a
+	// webshell running ten commands links once, not ten times.
+	if link != nil && (!appended || len(inc.Links) >= model.MaxIncidentLinks || hasLink(inc, link)) {
+		link = nil
+	}
+	if link != nil {
 		inc.Links = append(inc.Links, *link)
 	}
 	inc.Updated = now
@@ -97,11 +102,24 @@ func (c *Correlator) Add(s model.Signal) Result {
 	return Result{Incident: inc, Escalated: inc.Severity > prev, PrevSeverity: prev, Link: link}
 }
 
-// holds lists the index keys an entity puts on its incident.
+func hasLink(inc *model.Incident, l *model.Link) bool {
+	for _, x := range inc.Links {
+		if x.Key == l.Key && x.Rule == l.Rule && x.Via == l.Via && x.Value == l.Value {
+			return true
+		}
+	}
+	return false
+}
+
+// holds lists the index keys an entity puts on its incident. A ppid is
+// held as a pid on purpose: the crash of the worker that ran an exec, within
+// the window, joins that exec's incident.
 func holds(e model.Entity) []string {
 	switch e.Kind {
 	case model.EntityFile:
-		return []string{"file:" + e.Value, "dir:" + path.Dir(e.Value)}
+		return []string{"file:" + e.Value}
+	case model.EntityDir:
+		return []string{"dir:" + e.Value}
 	case model.EntityPID, model.EntityPPID:
 		return []string{"pid:" + e.Value}
 	}
@@ -109,8 +127,8 @@ func holds(e model.Entity) []string {
 }
 
 // finds is the index key an entity looks for. A file entity finds nothing,
-// so a second requester of a flagged file keeps its own incident; nor does
-// a ppid, since one PHP-FPM worker serves many clients.
+// so a second requester of a flagged file keeps its own incident. A ppid
+// finds nothing either: one PHP-FPM worker runs execs for many clients.
 func finds(e model.Entity) string {
 	switch e.Kind {
 	case model.EntityCwd:
@@ -186,6 +204,13 @@ func (c *Correlator) hold(inc *model.Incident, s model.Signal) {
 			}
 			n++
 			if h, ok := c.live(k, s.Time); ok && h.inc != inc {
+				// A flagged file and its folder stay with the first
+				// requester tied to them (I8's join), so a second address
+				// requesting the file cannot switch the link off. A pid
+				// held by two incidents links neither.
+				if !strings.HasPrefix(k, "pid:") {
+					continue
+				}
 				c.held[k] = holder{at: s.Time}
 				continue
 			}

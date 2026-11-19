@@ -95,7 +95,7 @@ func TestLinks(t *testing.T) {
 		return model.Signal{ID: id, RuleID: rule, Severity: model.SevHigh, Key: key, Time: t0.Add(at), Entities: e}
 	}
 	const shellFile = "/var/www/html/uploads/x.php"
-	upload := sig("up", "upload-then-flagged", "src_ip:203.0.113.7", 0, ent(model.EntityFile, shellFile))
+	upload := sig("up", "upload-then-flagged", "src_ip:203.0.113.7", 0, ent(model.EntityFile, shellFile, model.EntityDir, "/var/www/html/uploads"))
 	shell := func(at time.Duration, cwd string) model.Signal {
 		return sig("sh", "exec-service-shell", "user:www-data|exe:/usr/bin/dash", at,
 			ent(model.EntityPID, "1172", model.EntityPPID, "1171", model.EntityCwd, cwd, model.EntityExe, "/usr/bin/dash"))
@@ -121,15 +121,19 @@ func TestLinks(t *testing.T) {
 		{"a crash of other processes stays apart", []model.Signal{upload, shell(time.Minute, "/var/www/html/uploads")}, false,
 			sig("cr", "service-crash-loop", "comm:php-fpm", 3*time.Minute, ent(model.EntityCrashed, "999")), "comm:php-fpm", ""},
 		{"a shell elsewhere stays apart", []model.Signal{upload}, false, shell(time.Minute, "/srv/app"), "user:www-data|exe:/usr/bin/dash", ""},
-		{"cwd / links nothing", []model.Signal{sig("up", "upload-then-flagged", "src_ip:203.0.113.7", 0, ent(model.EntityFile, "/x.php"))}, false,
+		{"cwd / links nothing", []model.Signal{sig("up", "upload-then-flagged", "src_ip:203.0.113.7", 0, ent(model.EntityFile, "/x.php", model.EntityDir, "/"))}, false,
 			shell(time.Minute, "/"), "user:www-data|exe:/usr/bin/dash", ""},
 		{"pid 1 links nothing", []model.Signal{sig("a", "exec-service-shell", "user:a", 0, ent(model.EntityPPID, "1"))}, false,
 			sig("cr", "service-crash-loop", "comm:x", time.Minute, ent(model.EntityCrashed, "1")), "comm:x", ""},
 		{"too late: own incident", []model.Signal{upload}, false, shell(2*time.Hour, "/var/www/html/uploads"), "user:www-data|exe:/usr/bin/dash", ""},
 		{"own open key wins over a link", []model.Signal{upload, sig("old", "exec-service-shell", "user:www-data|exe:/usr/bin/dash", 0, nil)}, false,
 			shell(time.Minute, "/var/www/html/uploads"), "user:www-data|exe:/usr/bin/dash", ""},
-		{"two requesters hold the folder: no link", []model.Signal{upload, sig("up2", "upload-then-flagged", "src_ip:198.51.100.9", 0, ent(model.EntityFile, "/var/www/html/uploads/y.php"))}, false,
-			shell(time.Minute, "/var/www/html/uploads"), "user:www-data|exe:/usr/bin/dash", ""},
+		{"the folder stays with the first requester", []model.Signal{upload, sig("req", "file-request-flagged", "src_ip:198.51.100.9", 0, ent(model.EntityFile, shellFile, model.EntityDir, "/var/www/html/uploads"))}, false,
+			shell(time.Minute, "/var/www/html/uploads"), "src_ip:203.0.113.7", "dir"},
+		{"a file alone holds no folder", []model.Signal{sig("up", "upload-then-flagged", "src_ip:203.0.113.7", 0, ent(model.EntityFile, "/var/www/html/x.php"))}, false,
+			shell(time.Minute, "/var/www/html"), "user:www-data|exe:/usr/bin/dash", ""},
+		{"two incidents hold a pid: no link", []model.Signal{upload, shell(time.Minute, "/var/www/html/uploads"), sig("o", "exec-service-shell", "user:other", 0, ent(model.EntityPPID, "1171"))}, false,
+			crash, "comm:php-fpm", ""},
 		{"a second requester of the flagged file keeps its own incident", []model.Signal{upload}, false,
 			sig("req", "file-request-flagged", "src_ip:198.51.100.9", time.Minute, ent(model.EntityFile, shellFile)), "src_ip:198.51.100.9", ""},
 		{"an address inside a key links nothing", []model.Signal{upload}, false,
@@ -175,11 +179,41 @@ func TestLinks(t *testing.T) {
 	}
 }
 
+func TestLinkOnce(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c := New(time.Hour)
+	c.Add(model.Signal{ID: "up", RuleID: "upload-then-flagged", Key: "src_ip:203.0.113.7", Time: t0,
+		Entities: []model.Entity{{Kind: model.EntityDir, Value: "/var/www/html/uploads"}}})
+	for i, want := range []bool{true, false, false} {
+		r := c.Add(model.Signal{ID: model.NewID(t0), RuleID: "exec-service-shell", Key: "user:www-data|exe:/usr/bin/dash", Time: t0.Add(time.Duration(i+1) * time.Minute),
+			Entities: []model.Entity{{Kind: model.EntityCwd, Value: "/var/www/html/uploads"}}})
+		if r.Incident.Key != "src_ip:203.0.113.7" || (r.Link != nil) != want {
+			t.Fatalf("shell %d: incident %s, link %v, want link %v", i, r.Incident.Key, r.Link, want)
+		}
+	}
+	if inc := c.Get("src_ip:203.0.113.7"); len(inc.Links) != 1 || len(inc.Signals) != 4 {
+		t.Fatalf("links %d, signals %d; want 1 and 4", len(inc.Links), len(inc.Signals))
+	}
+
+	// A full incident takes no more signals, so it records no link either.
+	full := New(time.Hour)
+	full.Add(model.Signal{ID: "up", RuleID: "upload-then-flagged", Key: "src_ip:203.0.113.7", Time: t0,
+		Entities: []model.Entity{{Kind: model.EntityDir, Value: "/var/www/html/uploads"}}})
+	for i := 1; i < MaxSignalsPerIncident; i++ {
+		full.Add(model.Signal{ID: "p", RuleID: "probe", Key: "src_ip:203.0.113.7", Time: t0})
+	}
+	r := full.Add(model.Signal{ID: "sh", RuleID: "exec-service-shell", Key: "user:www-data", Time: t0.Add(time.Minute),
+		Entities: []model.Entity{{Kind: model.EntityCwd, Value: "/var/www/html/uploads"}}})
+	if r.Link != nil || len(r.Incident.Links) != 0 {
+		t.Fatalf("link %+v on a full incident", r.Link)
+	}
+}
+
 func TestLinksExpire(t *testing.T) {
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	c := New(time.Hour)
 	c.Add(model.Signal{ID: "a", RuleID: "upload-then-flagged", Key: "src_ip:203.0.113.7", Time: t0,
-		Entities: []model.Entity{{Kind: model.EntityFile, Value: "/var/www/html/uploads/x.php"}}})
+		Entities: []model.Entity{{Kind: model.EntityFile, Value: "/var/www/html/uploads/x.php"}, {Kind: model.EntityDir, Value: "/var/www/html/uploads"}}})
 	if len(c.held) != 2 {
 		t.Fatalf("held = %d, want the file and its folder", len(c.held))
 	}

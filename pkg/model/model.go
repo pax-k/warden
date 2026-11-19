@@ -72,11 +72,12 @@ type Signal struct {
 	Entities []Entity `json:"entities,omitempty"`
 }
 
-// Entity kinds. An incident holds file, pid and ppid entities (a ppid is
-// held as a pid, a file also as its folder); a new signal finds an incident
-// through its cwd, exe or crashed entities.
+// Entity kinds. An incident holds file, dir, pid and ppid entities (a ppid
+// is held as a pid); a new signal finds an incident through its cwd, exe or
+// crashed entities.
 const (
 	EntityFile    = "file"    // a flagged file tied to the key (detector.filetraffic)
+	EntityDir     = "dir"     // its folder, unless that is a webroot (detector.filetraffic)
 	EntityPID     = "pid"     // a process the signal's exec started
 	EntityPPID    = "ppid"    // the process that ran the signal's exec
 	EntityCwd     = "cwd"     // the exec's working directory: finds the folder of a held file
