@@ -1200,8 +1200,10 @@ its own user, CPU and IO quotas.
 Each run, the job reads `scan.yr.path`, checks its sha256, and runs the copy
 of the bytes it checked from `/var/lib/warden-scan/yr/`. A different sha256
 means yr is not run at all: the yr packs are listed as not run and the
-health item warns. The job compiles the yr packs with `yr compile` once per
-run and scans in batches of 500 files with `yr scan --scan-list`. After yr
+health item warns. The job compiles the yr packs with `yr compile` and
+keeps the result next to the copy until yr or the packs change. It scans
+in batches of 500 files with `yr scan --scan-list`; a batch also ends with
+`scan.budget` (plus a minute). After yr
 reads a file, the job checks that it is still the file it read and hashed;
 if not, yr's hits for it are dropped and it is read again next run.
 

@@ -396,8 +396,8 @@ How I7a landed (for I7b, I7c and I8):
 - **As built, I7c (2026-11-19):** `engine: yr` on a yara section; the daemon
   reads yr rules' names and meta with a small lexer (`internal/scan/yrmeta.go`)
   and never runs yr. `scan.yr` (`path`, `sha256`, off by default) pins the
-  binary; the job runs the copy it hashed, compiles the yr packs once per run
-  (one namespace each) and scans in batches of 500 with `--scan-list` (one
+  binary; the job runs the copy it hashed, compiles the yr packs (one
+  namespace each, kept until yr or the packs change) and scans in batches of 500 with `--scan-list` (one
   exec per file cost ~160 ms under `CPUQuota=25%`), then drops yr's hits for
   any file that changed after the job read it. yr needs a
   `MemoryDenyWriteExecute=no` drop-in (operator's choice; the unit default

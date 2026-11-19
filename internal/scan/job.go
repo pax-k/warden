@@ -281,7 +281,13 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 		for i, f := range pending {
 			paths[i] = f.path
 		}
-		got, failed := yr.matchFiles(ctx, paths, o.FileTimeout)
+		// A batch ends with the budget (and a minute's grace) like the walk.
+		bctx, cancel := ctx, context.CancelFunc(func() {})
+		if o.Budget > 0 {
+			bctx, cancel = context.WithTimeout(ctx, max(deadline.Sub(clk.Now()), 0)+time.Minute)
+		}
+		got, failed := yr.matchFiles(bctx, paths, o.FileTimeout)
+		cancel()
 		for _, f := range pending {
 			if failed[f.path] || !sameFile(f.path, f.e) {
 				rep.Errors++

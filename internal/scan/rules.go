@@ -344,6 +344,16 @@ func Lookup(id string) (Rule, bool) {
 	return r, ok
 }
 
+// IsYRPack reports whether id is a loaded pack whose yara section runs
+// with yr.
+func IsYRPack(id string) bool {
+	c := current.Load()
+	if c == nil {
+		return false
+	}
+	return slices.ContainsFunc(c.packs, func(p Pack) bool { return p.ID == id && p.Engine == EngineYR })
+}
+
 // Rules lists the loaded YARA rules, sorted by id.
 func Rules() []Rule {
 	c := current.Load()

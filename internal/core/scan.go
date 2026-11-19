@@ -65,11 +65,8 @@ type scanQueue struct {
 	oldest time.Time
 }
 
-// Bounds on what a report says about packs it did not run (I7c).
-const (
-	maxNotRun       = 100
-	maxNotRunReason = 500
-)
+// At most this many packs a report may say it did not run (I7c).
+const maxNotRun = 100
 
 const (
 	maxScanQueue  = 1000
@@ -211,14 +208,25 @@ func (e *Engine) SubmitScan(ctx context.Context, rep scan.Report) (ScanResult, e
 	}
 	now := e.clock.Now()
 	roots := e.cfg.Scan.Roots
-	for id, why := range rep.NotRun {
-		if len(why) > maxNotRunReason {
-			rep.NotRun[id] = why[:maxNotRunReason]
+	// The job's reasons are its own text, and health reasons reach the
+	// agent's model as warden's: keep only the ids of yr packs the daemon
+	// loaded, with a reason of its own. The job prints its reason in
+	// journalctl -u warden-scan.
+	notRun := map[string]string{}
+	for id := range rep.NotRun {
+		if !scan.IsYRPack(id) {
+			continue
 		}
-		if e.cfg.Scan.YR.Path != "" {
-			// Expected without scan.yr; with it, yr was refused or failed.
-			e.Metrics.Inc("warden_scan_packs_not_run_total")
+		if e.cfg.Scan.YR.Path == "" {
+			notRun[id] = "scan.yr is not set"
+			continue
 		}
+		notRun[id] = "yr was refused or failed (journalctl -u warden-scan)"
+		e.Metrics.Inc("warden_scan_packs_not_run_total")
+	}
+	rep.NotRun = notRun
+	if len(notRun) == 0 {
+		rep.NotRun = nil
 	}
 	var fs []model.Finding
 	var evs []model.Event

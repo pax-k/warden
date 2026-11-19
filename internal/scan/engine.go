@@ -132,6 +132,11 @@ func newYR(ctx context.Context, cfg YR, packs []Pack) (e *yrEngine, notRun map[s
 	}
 	sum := sha256.Sum256(b)
 	if got := hex.EncodeToString(sum[:]); !strings.EqualFold(got, cfg.SHA256) {
+		if cfg.Dir != "" { // a copy from an earlier run is not used either
+			for _, f := range []string{"yr", "rules.yarc", "compiled.json"} {
+				_ = os.Remove(filepath.Join(cfg.Dir, f))
+			}
+		}
 		return nil, nil, fmt.Errorf("%s has sha256 %s, not the %s scan.yr.sha256 pins: refused, yr is not run", cfg.Path, got, cfg.SHA256)
 	}
 	e = &yrEngine{dir: cfg.Dir, packs: map[string]string{}}
@@ -148,6 +153,16 @@ func newYR(ctx context.Context, cfg YR, packs []Pack) (e *yrEngine, notRun map[s
 		return nil, nil, err
 	}
 	e.bin, e.rules, e.list = filepath.Join(e.dir, "yr"), filepath.Join(e.dir, "rules.yarc"), filepath.Join(e.dir, "files")
+	// A work dir kept between runs (the unit's state dir) keeps the copy
+	// and the compiled rules while the binary and the packs are the same,
+	// so the queue runs each minute don't redo them.
+	key := compileKey(cfg.SHA256, packs)
+	if !e.cleanup {
+		if c, ok := e.loadCompiled(key, sum); ok {
+			e.packs = c.Packs
+			return e, c.NotRun, nil
+		}
+	}
 	if err := writePrivate(e.bin, b, 0o700); err != nil {
 		return fail(err)
 	}
@@ -175,7 +190,46 @@ func newYR(ctx context.Context, cfg YR, packs []Pack) (e *yrEngine, notRun map[s
 	if out, err := e.run(ctx, yrCompileTO, append([]string{"compile", "-w", "-o", e.rules}, args...)...); err != nil {
 		return fail(errors.New("yr compile: " + yrError(out, err)))
 	}
+	if !e.cleanup {
+		if b, err := json.Marshal(compiled{Key: key, Packs: e.packs, NotRun: notRun}); err == nil {
+			_ = writePrivate(filepath.Join(e.dir, "compiled.json"), b, 0o600)
+		}
+	}
 	return e, notRun, nil
+}
+
+// compiled records what rules.yarc in a kept work dir was compiled from.
+type compiled struct {
+	Key    string            `json:"key"`
+	Packs  map[string]string `json:"packs"`
+	NotRun map[string]string `json:"not_run"`
+}
+
+func compileKey(binSHA string, packs []Pack) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\x00", strings.ToLower(binSHA))
+	for _, p := range packs {
+		fmt.Fprintf(h, "%s\x00%d\x00%s\x00", p.ID, len(p.Source), p.Source)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// loadCompiled reuses the work dir's copy and rules when they were made
+// from this key and the copy still has the pinned hash.
+func (e *yrEngine) loadCompiled(key string, sum [32]byte) (compiled, bool) {
+	var c compiled
+	b, err := os.ReadFile(filepath.Join(e.dir, "compiled.json"))
+	if err != nil || json.Unmarshal(b, &c) != nil || c.Key != key || len(c.Packs) == 0 {
+		return c, false
+	}
+	if _, err := os.Stat(e.rules); err != nil {
+		return c, false
+	}
+	bin, err := readBinary(e.bin)
+	if err != nil || sha256.Sum256(bin) != sum {
+		return c, false
+	}
+	return c, true
 }
 
 func readBinary(path string) ([]byte, error) {
@@ -266,13 +320,18 @@ func yrError(stderr []byte, err error) string {
 // that each file is still the one it hashed.
 func (e *yrEngine) matchFiles(ctx context.Context, paths []string, timeout time.Duration) (ids map[string][]string, failed map[string]bool) {
 	ids, failed = map[string][]string{}, map[string]bool{}
+	// yr runs in the work dir, so the list has absolute paths; byAbs maps
+	// them back to the paths Run walked.
+	byAbs := map[string]string{}
 	var list strings.Builder
 	for _, p := range paths {
-		if strings.ContainsAny(p, "\n\r") {
+		abs, err := filepath.Abs(p)
+		if err != nil || strings.ContainsAny(abs, "\n\r") {
 			failed[p] = true // one path per line
 			continue
 		}
-		list.WriteString(p + "\n")
+		byAbs[abs] = p
+		list.WriteString(abs + "\n")
 	}
 	failAll := func() (map[string][]string, map[string]bool) {
 		for _, p := range paths {
@@ -297,8 +356,8 @@ func (e *yrEngine) matchFiles(ctx context.Context, paths []string, timeout time.
 		}
 		named := false
 		for _, quoted := range []bool{true, false} { // yr quotes paths in backticks
-			for _, p := range paths {
-				if quoted && strings.Contains(l, "`"+p+"`") || !quoted && strings.Contains(l, p) {
+			for abs, p := range byAbs {
+				if quoted && strings.Contains(l, "`"+abs+"`") || !quoted && strings.Contains(l, abs) {
 					failed[p], named = true, true
 				}
 			}
@@ -323,9 +382,13 @@ func (e *yrEngine) matchFiles(ctx context.Context, paths []string, timeout time.
 		if err := json.Unmarshal(sc.Bytes(), &line); err != nil {
 			return failAll()
 		}
+		p, ok := byAbs[line.Path]
+		if !ok {
+			continue
+		}
 		for _, r := range line.Rules {
 			if id, ok := e.packs[r.Namespace]; ok {
-				ids[line.Path] = append(ids[line.Path], RuleID(id, r.Identifier))
+				ids[p] = append(ids[p], RuleID(id, r.Identifier))
 			}
 		}
 	}
@@ -343,7 +406,8 @@ func (e *yrEngine) close() {
 		_ = os.RemoveAll(e.dir)
 		return
 	}
-	for _, f := range []string{e.bin, e.rules, e.list, filepath.Join(e.dir, "check.yarc")} {
+	// The copy, rules.yarc and compiled.json stay for the next run.
+	for _, f := range []string{e.list, filepath.Join(e.dir, "check.yarc")} {
 		_ = os.Remove(f)
 	}
 	if m, _ := filepath.Glob(filepath.Join(e.dir, "p*.yar")); m != nil {

@@ -138,12 +138,25 @@ func TestYREngine(t *testing.T) {
 	if !ok || r.Author != "Jane" || r.License != "DRL-1.1" {
 		t.Fatalf("rule %+v", r)
 	}
-	if left, _ := os.ReadDir(opts.YR.Dir); len(left) != 0 {
-		t.Fatalf("work dir left: %v", left)
+	var left []string
+	if ents, _ := os.ReadDir(opts.YR.Dir); ents != nil {
+		for _, e := range ents {
+			left = append(left, e.Name())
+		}
 	}
+	if strings.Join(left, ",") != "compiled.json,rules.yarc,yr" {
+		t.Fatalf("work dir keeps %v", left)
+	}
+	// The next run reuses the copy and the compiled rules (rules.yarc is
+	// not written again).
+	marker := filepath.Join(opts.YR.Dir, "rules.yarc")
+	before, _ := os.Stat(marker)
 	// Same rules, same binary: from the cache.
-	if rep, _ = scan.Run(ctx, opts, ps); rep.Cached != 2 || len(rep.Hits) != 2 {
+	if rep, _ = scan.Run(ctx, opts, ps); rep.Cached != 2 || len(rep.Hits) != 2 || len(rep.NotRun) != 0 {
 		t.Fatalf("cached: %+v", rep)
+	}
+	if after, _ := os.Stat(marker); !after.ModTime().Equal(before.ModTime()) {
+		t.Fatal("recompiled although nothing changed")
 	}
 	// A file that changes after it was read loses yr's hits and is read
 	// again next run; a file yr names in an error is not scanned by it.
@@ -155,6 +168,23 @@ func TestYREngine(t *testing.T) {
 	}
 	if rep, _ = scan.Run(ctx, opts, ps); rep.Scanned != 2 || rep.Cached != 2 {
 		t.Fatalf("they are read again: %+v", rep)
+	}
+
+	// A relative root (warden scan ./site): yr runs in its work dir, so the
+	// list it gets is absolute, and hits map back to the walked paths.
+	t.Chdir(root)
+	rel := scan.Options{Roots: []string{"a"}, MaxFileSize: 1 << 20, FileTimeout: 2 * time.Second, Budget: time.Minute,
+		YR: &scan.YR{Path: bin, SHA256: sum}}
+	rep, err = scan.Run(ctx, rel, ps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, h := range rep.Hits {
+		got = append(got, h.Rule+" "+h.Path)
+	}
+	if rep.Errors != 0 || strings.Join(got, ",") != "curated-evil-rule a/evil.php,own-own-marker a/evil.php" {
+		t.Fatalf("relative: %v %+v", got, rep)
 	}
 }
 
