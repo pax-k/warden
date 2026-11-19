@@ -344,4 +344,8 @@ One architecture list read by goreleaser, the Makefile and install.sh;
 `WARDEN_REPO` in install.sh with the cosign identity derived from it; GitHub
 Actions pinned by SHA; Debian, Ubuntu and Rocky in the VM lab and itest.
 Split on 2026-11-19: G10 (v0.4) covers Debian and Ubuntu; G10b (#175, v0.6)
-adds Rocky, AlmaLinux and CentOS Stream.
+adds Rocky, AlmaLinux and CentOS Stream. Built: the facts live in
+`release-facts.env`, which the Makefile, `scripts/release.sh` and
+`scripts/vm-lab.sh` read. goreleaser (`goarch` is not templated) and
+install.sh (run from `curl | sh`) repeat them, and `TestReleaseFacts` in
+`cmd/warden` fails when they drift or an action is not pinned by SHA.

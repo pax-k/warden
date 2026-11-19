@@ -19,16 +19,20 @@
 #   WARDEN_NO_START=1      install without starting (images, snapshots)
 #   WARDEN_FORMAT          deb | rpm | tar (default: detected)
 #   WARDEN_BASE_URL        download from a mirror instead of GitHub
+#   WARDEN_REPO            owner/name of the GitHub repository to install from
+#                          (default: pax-k/warden). The signature must come
+#                          from that repository's release workflow.
 #
 #   sh install.sh --uninstall    remove warden (keeps /etc/warden and /var/lib/warden)
 set -eu
 
-REPO=pax-k/warden
-SIGNER="^https://github.com/${REPO}/.github/workflows/release.yml@refs/tags/v"
-ISSUER=https://token.actions.githubusercontent.com
+# Release facts, repeated from release-facts.env (TestReleaseFacts checks them).
+DEFAULT_REPO=pax-k/warden
+ARCHES="amd64 arm64"
 
 say() { printf 'warden-install: %s\n' "$*"; }
 die() { printf 'warden-install: error: %s\n' "$*" >&2; exit 1; }
+
 has() { command -v "$1" >/dev/null 2>&1; }
 
 fetch() { # url dest
@@ -84,10 +88,25 @@ uninstall() {
 [ "${1:-}" = --uninstall ] && { uninstall; exit 0; }
 [ $# -eq 0 ] || die "unknown argument: $1 (only --uninstall)"
 
+REPO=${WARDEN_REPO:-$DEFAULT_REPO}
+case "$REPO" in
+  */*/* | /* | */ | *[!A-Za-z0-9._/-]*) die "WARDEN_REPO must be owner/name, got: $REPO" ;;
+  */*) ;;
+  *) die "WARDEN_REPO must be owner/name, got: $REPO" ;;
+esac
+# The cosign identity is the release workflow of that repository, at a tag.
+# Dots are escaped because the identity is a regular expression.
+SIGNER="^https://github\\.com/$(printf '%s' "$REPO" | sed 's/\./\\./g')/\\.github/workflows/release\\.yml@refs/tags/v"
+ISSUER=https://token.actions.githubusercontent.com
+
 case "$(uname -m)" in
   x86_64 | amd64) arch=amd64 ;;
   aarch64 | arm64) arch=arm64 ;;
-  *) die "unsupported CPU $(uname -m): releases exist for amd64 and arm64" ;;
+  *) arch=$(uname -m) ;;
+esac
+case " $ARCHES " in
+  *" $arch "*) ;;
+  *) die "unsupported CPU $(uname -m): releases exist for $ARCHES" ;;
 esac
 
 format=${WARDEN_FORMAT:-}

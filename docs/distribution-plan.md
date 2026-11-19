@@ -93,8 +93,9 @@ These stay the same everywhere:
 The installers are only as good as the distros they're tested on. Before
 writing them, widen the lab:
 
-- `scripts/vm-lab.sh` takes `WARDEN_VM_DISTRO=debian-12|ubuntu-24.04|rocky-9`
-  with one Lima template each. These match RareCloud's curated images, which
+- `scripts/vm-lab.sh` takes `WARDEN_VM_DISTRO=debian-12|ubuntu-22.04|ubuntu-24.04`
+  (G10), with one image file each in `deploy/vm/images/`; `rocky-9` and the
+  rest of the RHEL family come with G10b. These match RareCloud's curated images, which
   are `ubuntu-24.04`, `ubuntu-22.04`, `debian-12`, `rocky-9`, `almalinux-9`
   and `centos-stream-9`.
 - **What differs on RHEL-family:** sshd logs go to `/var/log/secure`, not

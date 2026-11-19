@@ -24,6 +24,17 @@ any address banned without compromising anything.
   `warden ctl decision-log [--incident ID]` or `GET /v1/decision-log`. A
   table for operator labels is ready for confirm and reject (P0d). Nothing
   is written while the analyst is off.
+- `install.sh`, `warden-bootstrap.sh` and `cloud-init.yaml` take
+  `WARDEN_REPO=owner/name` to install from a fork. With cosign installed,
+  install.sh then expects that repository's release workflow as the signer.
+- The VM lab runs on Debian 12, Ubuntu 22.04 and Ubuntu 24.04
+  (`WARDEN_VM_DISTRO`, `make vm-lab-matrix`), and `make vm-lab-upgrade`
+  upgrades a v0.3.0 package with an active ban to the current build and
+  checks that config, store and ban are kept and migrations run once.
+- Release facts (repository, architectures, lab distros) live in
+  `release-facts.env`. A test fails when goreleaser, install.sh or the
+  first-boot kit disagree with it, or when a workflow uses an action that is
+  not pinned by commit SHA. The workflows' actions are now pinned.
 
 ### Upgrading
 - The store migrates itself on first start (migrations 0007 to 0009: draft

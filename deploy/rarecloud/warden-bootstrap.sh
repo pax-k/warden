@@ -17,9 +17,10 @@ WARDEN_INSTALLER_SHA256=""  # sha256 of that version's install.sh (pin both for 
 WARDEN_NEVER_TOUCH=""       # your management/monitoring/bastion ranges, comma-separated
 WARDEN_WEBHOOK_URL=""       # optional: Slack, Discord or JSON webhook for alerts
 WARDEN_WEB=""               # 1 = dashboard on 127.0.0.1:9478 (token in /etc/warden/warden.env)
+WARDEN_REPO="pax-k/warden"  # GitHub owner/name to install from (a fork, or your own builds)
 # ---------------------------------------------------------------------------
 
-export WARDEN_VERSION WARDEN_NEVER_TOUCH WARDEN_WEBHOOK_URL WARDEN_WEB
+export WARDEN_VERSION WARDEN_NEVER_TOUCH WARDEN_WEBHOOK_URL WARDEN_WEB WARDEN_REPO
 LOG=/var/log/warden-install.log
 exec >>"$LOG" 2>&1
 echo "=== warden bootstrap $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -46,9 +47,9 @@ if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
 fi
 
 if [ -n "$WARDEN_VERSION" ]; then
-  url="https://github.com/pax-k/warden/releases/download/v${WARDEN_VERSION#v}/install.sh"
+  url="https://github.com/${WARDEN_REPO}/releases/download/v${WARDEN_VERSION#v}/install.sh"
 else
-  url="https://github.com/pax-k/warden/releases/latest/download/install.sh"
+  url="https://github.com/${WARDEN_REPO}/releases/latest/download/install.sh"
 fi
 installer=$(mktemp)
 trap 'rm -f "$installer"' EXIT

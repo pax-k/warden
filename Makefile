@@ -5,7 +5,10 @@ export CGO_ENABLED=0
 
 NUCLEI_TEMPLATES ?= v10.5.1
 
-.PHONY: demo-v0.3 cve-pack build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke vm-lab vm-lab-destroy replay clean corpus
+# Release architectures, from release-facts.env (the one list).
+ARCHES   := $(shell . ./release-facts.env && echo $$WARDEN_ARCHES)
+
+.PHONY: demo-v0.3 cve-pack build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke vm-lab vm-lab-matrix vm-lab-upgrade vm-lab-destroy replay clean corpus
 
 build:
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/warden
@@ -61,8 +64,10 @@ lint:
 	golangci-lint run
 
 cross:
-	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '$(LDFLAGS)' -o dist/warden-linux-amd64 ./cmd/warden
-	GOOS=linux GOARCH=arm64 go build -trimpath -ldflags '$(LDFLAGS)' -o dist/warden-linux-arm64 ./cmd/warden
+	@test -n "$(ARCHES)" || { echo "no WARDEN_ARCHES in release-facts.env" >&2; exit 1; }
+	set -e; for a in $(ARCHES); do \
+		GOOS=linux GOARCH=$$a go build -trimpath -ldflags '$(LDFLAGS)' -o dist/warden-linux-$$a ./cmd/warden; \
+	done
 
 # Linux integration tests for the nftables actuator (needs docker/orbstack).
 itest:
@@ -74,16 +79,25 @@ smoke:
 	docker build -f deploy/docker/Dockerfile.itest -t warden-itest .
 	docker run --rm --privileged warden-itest bash deploy/docker/smoke.sh
 
-# Full Debian 12 VM (Lima) with the real systemd units: checks that the unit
-# hardening applies, then brute force -> nftables ban -> unban. See docs/vm-lab.md.
 # The v0.3 milestone demo on Docker: feed sets in nftables, CDN edges, a CVE
 # probe with KEV, a TAXII feed and STIX sightings, CrowdSec's bouncer on the
 # decisions stream, OTLP / syslog export, feed expiry. Prints PASS / FAIL.
 demo-v0.3:
 	deploy/demo/v0.3/run.sh
 
+# Full VM (Lima) with the real systemd units: checks that the unit hardening
+# applies, then brute force -> nftables ban -> unban. WARDEN_VM_DISTRO picks the
+# distro (default debian-12); vm-lab-matrix runs every distro in
+# release-facts.env; vm-lab-upgrade upgrades a v0.3.0 package with a ban to this
+# tree's package (needs goreleaser). See docs/vm-lab.md.
 vm-lab:
 	scripts/vm-lab.sh all
+
+vm-lab-matrix:
+	scripts/vm-lab.sh matrix
+
+vm-lab-upgrade:
+	scripts/vm-lab.sh upgrade
 
 vm-lab-destroy:
 	scripts/vm-lab.sh destroy
