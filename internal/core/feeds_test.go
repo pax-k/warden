@@ -81,8 +81,12 @@ policy:
 		t.Fatalf("set content: %s (never_touch and Cloudflare must be cut out)", joined)
 	}
 
-	// No change: no new action.
+	// No change: no new action, and the list is not parsed and split again.
+	hits := e.Metrics.Get("warden_feed_split_cache_hits_total")
 	e.syncFeeds(ctx)
+	if e.Metrics.Get("warden_feed_split_cache_hits_total") <= hits {
+		t.Fatal("unchanged list was parsed again")
+	}
 	if rows, _ := st.ActionsFor(ctx, model.ActBlockSet, "test-feed", model.ActionApplied); len(rows) != 1 || rows[0].Action.ID != first.Action.ID {
 		t.Fatalf("unchanged feed re-applied: %+v", rows)
 	}
@@ -96,6 +100,22 @@ policy:
 	if len(applied) != 1 || applied[0].Action.ID == first.Action.ID || old.Status != model.ActionReverted {
 		t.Fatalf("replace: applied %d, old %s", len(applied), old.Status)
 	}
+
+	// A list file that goes away is reported, not served from the cache.
+	lp, _ := intel.Paths(intelDir, "test-feed")
+	saved, err := os.ReadFile(lp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(lp)
+	e.syncFeeds(ctx)
+	if f := e.Feeds(); len(f) != 1 || f[0].Problem == "" {
+		t.Fatalf("missing list file: %+v", f)
+	}
+	if err := os.WriteFile(lp, saved, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.syncFeeds(ctx)
 
 	// Reconcile sends the prefixes of the active set again.
 	rs, _ := st.ActiveReceipts(ctx, time.Now())

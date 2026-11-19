@@ -124,6 +124,7 @@ func (r *Reloader) scheduleBacktests(res *Result) {
 		default: // queue full: picked up on the next reload
 			delete(r.btQueue, key)
 			r.btWG.Done()
+			r.e.Metrics.Inc("warden_backtests_deferred_total")
 		}
 	}
 }

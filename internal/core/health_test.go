@@ -34,3 +34,31 @@ func TestEdgeHealth(t *testing.T) {
 		}
 	}
 }
+
+func TestStoreHealth(t *testing.T) {
+	for _, tc := range []struct {
+		free   uint64
+		ok     bool
+		status string
+		reason string
+	}{
+		{50 << 30, true, HealthOK, "2.0 MiB on disk, 50.0 GiB free"},
+		{512 << 20, true, HealthWarn, "less than 1 GiB"},
+		{10 << 20, true, HealthFail, "nearly full"},
+		{0, false, HealthOK, "free space unknown"},
+	} {
+		it := storeItem(2<<20, func() (uint64, bool) { return tc.free, tc.ok })
+		if it.Status != tc.status || !strings.Contains(it.Reason, tc.reason) {
+			t.Errorf("free %d: %+v", tc.free, it)
+		}
+	}
+	a := Health{Items: []HealthItem{storeItem(1<<20, func() (uint64, bool) { return 50 << 30, true })}}
+	b := Health{Items: []HealthItem{storeItem(2<<20, func() (uint64, bool) { return 49 << 30, true })}}
+	if a.signature() != b.signature() {
+		t.Error("a growing store must not republish health")
+	}
+	c := Health{Items: []HealthItem{storeItem(2<<20, func() (uint64, bool) { return 10 << 20, true })}}
+	if a.signature() == c.signature() {
+		t.Error("a status change must republish health")
+	}
+}

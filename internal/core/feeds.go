@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -198,6 +199,7 @@ func (e *Engine) syncFeeds(ctx context.Context) {
 	dir, lists := src.Feeds()
 	now := e.clock.Now()
 	cut := append(append([]netip.Prefix{}, e.pol.Prefixes()...), e.pipe.benignRanges()...)
+	cutKey := prefixesHash(cut)
 	var counts map[netip.Addr]int
 	out := map[string]FeedStatus{}
 	for _, l := range lists {
@@ -214,25 +216,20 @@ func (e *Engine) syncFeeds(ctx context.Context) {
 			exp := active.Receipt.Expires
 			st.Expires = &exp
 		}
-		prefixes, meta, err := intel.ReadPrefixes(dir, l.Name)
+		split, meta, err := e.feedSplit(dir, l.Name, cut, cutKey)
 		switch {
 		case err != nil:
 			st.Problem = err.Error()
 		case now.Sub(meta.Updated) > l.MaxAge:
 			st.Problem = fmt.Sprintf("last downloaded %s, older than max_age %s: not renewed, the set in place expires", meta.Updated.Format(time.RFC3339), l.MaxAge)
 		}
-		st.Updated, st.Listed = meta.Updated, len(prefixes)
+		st.Updated, st.Listed = meta.Updated, split.listed
 		if st.Problem != "" {
 			out[l.Name] = st
 			continue
 		}
-		kept, touched := policy.SplitAround(prefixes, cut)
-		strs := make([]string, len(kept))
-		for i, p := range kept {
-			strs[i] = p.String()
-		}
-		sum := sha256.Sum256([]byte(strings.Join(strs, "\n")))
-		st.Blocked, st.Cut, st.SetHash = len(kept), touched, hex.EncodeToString(sum[:])
+		kept, strs := split.kept, split.strs
+		st.Blocked, st.Cut, st.SetHash = len(kept), split.touched, split.hash
 
 		if st.Mode == FeedMonitor {
 			if counts == nil {
@@ -241,11 +238,7 @@ func (e *Engine) syncFeeds(ctx context.Context) {
 					counts = map[netip.Addr]int{}
 				}
 			}
-			var b netipx.IPSetBuilder
-			for _, p := range kept {
-				b.AddPrefix(p)
-			}
-			if set, err := b.IPSet(); err == nil {
+			if set := split.ipSet(); set != nil {
 				for a, n := range counts {
 					if set.Contains(a) {
 						st.WouldDrop += n
@@ -285,9 +278,83 @@ func (e *Engine) syncFeeds(ctx context.Context) {
 		}
 		out[l.Name] = st
 	}
+	for name := range e.feedCache { // lists removed from config
+		if _, ok := out[name]; !ok {
+			delete(e.feedCache, name)
+		}
+	}
 	e.feedsMu.Lock()
 	e.feeds = out
 	e.feedsMu.Unlock()
+}
+
+// feedSplitResult is a feed list after cutting never_touch and benign
+// ranges out of it. Feed sync caches it per list, keyed by the list's
+// content hash and the cut, so an unchanged list is not parsed and split
+// again every five minutes.
+type feedSplitResult struct {
+	meta, cut string // cache key: the list's sha256 and the cut's hash
+	listed    int
+	kept      []netip.Prefix
+	strs      []string
+	touched   int
+	hash      string
+	set       *netipx.IPSet // built on first use (monitor mode)
+}
+
+func (r *feedSplitResult) ipSet() *netipx.IPSet {
+	if r.set == nil {
+		var b netipx.IPSetBuilder
+		for _, p := range r.kept {
+			b.AddPrefix(p)
+		}
+		r.set, _ = b.IPSet()
+	}
+	return r.set
+}
+
+// feedSplit returns the list's split, from the cache when the list file and
+// the cut are unchanged. Caller holds feedSyncMu.
+func (e *Engine) feedSplit(dir, name string, cut []netip.Prefix, cutKey string) (*feedSplitResult, intel.Meta, error) {
+	if meta, ok := intel.ReadMeta(dir, name); ok && meta.SHA256 != "" {
+		lp, _ := intel.Paths(dir, name)
+		if _, err := os.Stat(lp); err != nil {
+			delete(e.feedCache, name) // the list went: report the read error below
+		} else if r := e.feedCache[name]; r != nil && r.meta == meta.SHA256 && r.cut == cutKey {
+			e.Metrics.Inc("warden_feed_split_cache_hits_total")
+			return r, meta, nil
+		}
+	}
+	prefixes, meta, err := intel.ReadPrefixes(dir, name)
+	if err != nil {
+		delete(e.feedCache, name)
+		return &feedSplitResult{}, meta, err
+	}
+	kept, touched := policy.SplitAround(prefixes, cut)
+	strs := make([]string, len(kept))
+	for i, p := range kept {
+		strs[i] = p.String()
+	}
+	sum := sha256.Sum256([]byte(strings.Join(strs, "\n")))
+	r := &feedSplitResult{meta: meta.SHA256, cut: cutKey, listed: len(prefixes), kept: kept, strs: strs, touched: touched, hash: hex.EncodeToString(sum[:])}
+	if e.feedCache == nil {
+		e.feedCache = map[string]*feedSplitResult{}
+	}
+	if meta.SHA256 != "" {
+		e.feedCache[name] = r
+	} else {
+		delete(e.feedCache, name)
+	}
+	return r, meta, nil
+}
+
+func prefixesHash(ps []netip.Prefix) string {
+	h := sha256.New()
+	for _, p := range ps {
+		h.Write([]byte(p.String()))
+		h.Write([]byte{'\n'})
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func (e *Engine) applyFeed(ctx context.Context, l intel.List, prefixes []string, hash string, ttl time.Duration, prev *store.ActionRow) (model.Action, error) {
