@@ -160,8 +160,9 @@ case "$format" in
     [ -x /usr/local/bin/warden ] && action=1  # upgrade: restart instead of init
     tar -xzf "$tmp/$file" -C "$tmp"
     install -m 0755 "$tmp/warden" /usr/local/bin/warden
-    install -d -m 0755 /usr/local/share/warden/rules /usr/local/share/warden/pkg /usr/local/share/doc/warden
+    install -d -m 0755 /usr/local/share/warden/rules /usr/local/share/warden/catalogue /usr/local/share/warden/pkg /usr/local/share/doc/warden
     install -m 0644 "$tmp"/rules/*.yaml /usr/local/share/warden/rules/
+    install -m 0644 "$tmp"/catalogue/*.yaml /usr/local/share/warden/catalogue/
     install -m 0644 "$tmp"/deploy/pkg/*.sh /usr/local/share/warden/pkg/
     install -m 0644 "$tmp/deploy/warden.example.yaml" /usr/local/share/doc/warden/
     install -m 0644 "$tmp"/deploy/systemd/* /etc/systemd/system/

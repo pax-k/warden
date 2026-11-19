@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/pax-k/warden/catalogue"
+	"github.com/pax-k/warden/internal/inventory"
 	"github.com/pax-k/warden/internal/policy"
 	"github.com/pax-k/warden/modules/auditor/listeners"
 )
@@ -25,6 +27,13 @@ type Facts struct {
 	Listening  []int    // TCP ports listening on non-loopback addresses
 	RulesDir   string   // where the shipped rules are
 	Notes      []string // things the operator should know
+
+	Platform inventory.Platform // what kind of host this is
+	NetNS    Probe              // whether this is the namespace traffic arrives in
+	Target   catalogue.Target   // the deployment target init writes for
+	// NoEnforce says why the config gets no actuator.nftables; "" when
+	// bans can work here.
+	NoEnforce string
 }
 
 // Seed is one never-touch entry and why it is there.
@@ -38,6 +47,7 @@ type Options struct {
 	NeverTouch []string // extra addresses or CIDRs (WARDEN_NEVER_TOUCH, --never-touch)
 	Web        bool     // enable the dashboard on 127.0.0.1:9478
 	Webhook    string   // webhook format (slack, discord, json); "" disables
+	Target     string   // deployment target from catalogue/targets.yaml; "" or "auto" detects it
 }
 
 // Private ranges are never touched on any host, as in the example config.
@@ -109,7 +119,10 @@ func Detect(s System, o Options) (Facts, error) {
 		}
 	}
 
-	seeds, notes, err := neverTouch(s, o.NeverTouch)
+	if err := pickTarget(s, o.Target, &f); err != nil {
+		return f, err
+	}
+	seeds, notes, err := neverTouch(s, o.NeverTouch, f.Target.NeverTouch)
 	if err != nil {
 		return f, err
 	}
@@ -127,26 +140,106 @@ func Detect(s System, o Options) (Facts, error) {
 	return f, nil
 }
 
-// neverTouch builds the seeded list: private ranges, this host, its
-// gateways, the people logged in now, and the operator's extras.
-func neverTouch(s System, extra []string) ([]Seed, []string, error) {
-	out := slices.Clone(privateRanges)
-	var notes []string
-	add := func(p netip.Prefix, why string) {
-		p = p.Masked()
-		for _, e := range out {
-			if e.Prefix.Bits() <= p.Bits() && e.Prefix.Contains(p.Addr()) {
-				return // already covered
+// pickTarget chooses the deployment target: the operator's, or under auto
+// the first one matching the platform kind. A container in its own network
+// namespace gets detect-only.
+func pickTarget(s System, name string, f *Facts) error {
+	targets, note := s.loadTargets()
+	if note != "" {
+		f.Notes = append(f.Notes, note)
+	}
+	f.Platform = s.Platform()
+	f.NetNS = NetNS(s, f.Platform)
+	verdict, cause, reason := Verdict(f.Platform, f.NetNS, Probe{State: ProbeUnknown})
+	detectOnly, _ := targets.Get("detect-only")
+
+	if name == "" || name == "auto" {
+		t, ok := targets.ForKind(f.Platform.Kind)
+		if !ok {
+			t, _ = targets.Get("host")
+		}
+		if verdict != VerdictEnforce {
+			t = detectOnly
+		}
+		f.Target = t
+	} else {
+		t, ok := targets.Get(name)
+		if !ok {
+			return fmt.Errorf("target %q: use auto or one of %s", name, strings.Join(targets.Names(), ", "))
+		}
+		f.Target = t
+		if t.Enforce && verdict != VerdictEnforce {
+			f.Notes = append(f.Notes, fmt.Sprintf("target %s was asked for, but %s: %s", t.Name, VerdictLine(verdict, reason), detectOnly.ReasonFor(cause)))
+		}
+	}
+	if !f.Target.Enforce {
+		why := f.Target.Reason
+		if verdict != VerdictEnforce {
+			why = f.Target.ReasonFor(cause) + " (" + reason + ")"
+		}
+		f.NoEnforce = why
+		f.Notes = append(f.Notes, "detection only, no actuator.nftables: "+why)
+	}
+	return nil
+}
+
+// A seedProvider adds never-touch entries for one reason. Targets list
+// the providers they use, in this order; D5 adds a provider's ranges.
+type seedProvider struct {
+	name  string
+	seeds func(s System, extra []string) ([]Seed, []string, error)
+}
+
+var seedProviders = []seedProvider{
+	{"private", func(System, []string) ([]Seed, []string, error) { return slices.Clone(privateRanges), nil, nil }},
+	{"operator", operatorSeeds},
+	{"sessions", func(s System, _ []string) ([]Seed, []string, error) {
+		var out []Seed
+		for _, a := range SessionAddrs(s) {
+			out = append(out, hostSeed(a.IP, a.Iface)...)
+		}
+		return out, nil, nil
+	}},
+	{"host", func(s System, _ []string) ([]Seed, []string, error) {
+		var out []Seed
+		if s.Addrs != nil {
+			if addrs, err := s.Addrs(); err == nil {
+				for _, a := range addrs {
+					out = append(out, hostSeed(a.IP, "this host's own address ("+a.Iface+")")...)
+				}
 			}
 		}
-		out = append(out, Seed{p, why})
-	}
-	host := func(a netip.Addr, why string) {
-		if a.IsValid() && !a.IsLoopback() && !a.IsUnspecified() && !a.IsLinkLocalUnicast() {
-			add(netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()), why)
+		return out, nil, nil
+	}},
+	{"gateways", func(s System, _ []string) ([]Seed, []string, error) {
+		var out []Seed
+		for _, g := range gateways(s) {
+			out = append(out, hostSeed(g, "default gateway: NAT and some load balancers make traffic appear to come from it")...)
 		}
-	}
+		return out, nil, nil
+	}},
+}
 
+// SeedProviders lists the never-touch providers a target may name.
+func SeedProviders() []string {
+	out := make([]string, len(seedProviders))
+	for i, p := range seedProviders {
+		out[i] = p.name
+	}
+	return out
+}
+
+func hostSeed(a netip.Addr, why string) []Seed {
+	if !a.IsValid() || a.IsLoopback() || a.IsUnspecified() || a.IsLinkLocalUnicast() {
+		return nil
+	}
+	a = a.Unmap()
+	return []Seed{{netip.PrefixFrom(a, a.BitLen()), why}}
+}
+
+func operatorSeeds(_ System, extra []string) ([]Seed, []string, error) {
+	var out []Seed
+	var notes []string
 	for _, e := range extra {
 		for _, item := range strings.FieldsFunc(e, func(r rune) bool { return r == ',' || r == ' ' }) {
 			p, err := parsePrefix(item)
@@ -159,21 +252,37 @@ func neverTouch(s System, extra []string) ([]Seed, []string, error) {
 			if (p.Addr().Is4() && p.Bits() < 8) || (p.Addr().Is6() && p.Bits() < 16) {
 				notes = append(notes, fmt.Sprintf("never-touch %s is very broad", p))
 			}
-			add(p, "added by the operator (--never-touch / WARDEN_NEVER_TOUCH)")
+			out = append(out, Seed{p, "added by the operator (--never-touch / WARDEN_NEVER_TOUCH)"})
 		}
 	}
-	for _, a := range SessionAddrs(s) {
-		host(a.IP, a.Iface)
-	}
-	if s.Addrs != nil {
-		if addrs, err := s.Addrs(); err == nil {
-			for _, a := range addrs {
-				host(a.IP, "this host's own address ("+a.Iface+")")
+	return out, notes, nil
+}
+
+// neverTouch builds the seeded list from the named providers (all of them
+// when names is empty), dropping entries an earlier one already covers.
+// The operator's extras are always seeded.
+func neverTouch(s System, extra, names []string) ([]Seed, []string, error) {
+	var out []Seed
+	var notes []string
+	for _, p := range seedProviders {
+		if len(names) > 0 && !slices.Contains(names, p.name) && p.name != "operator" {
+			continue
+		}
+		seeds, n, err := p.seeds(s, extra)
+		if err != nil {
+			return nil, nil, err
+		}
+		notes = append(notes, n...)
+	next:
+		for _, sd := range seeds {
+			sd.Prefix = sd.Prefix.Masked()
+			for _, e := range out {
+				if e.Prefix.Bits() <= sd.Prefix.Bits() && e.Prefix.Contains(sd.Prefix.Addr()) {
+					continue next // already covered
+				}
 			}
+			out = append(out, sd)
 		}
-	}
-	for _, g := range gateways(s) {
-		host(g, "default gateway: NAT and some load balancers make traffic appear to come from it")
 	}
 	return out, notes, nil
 }

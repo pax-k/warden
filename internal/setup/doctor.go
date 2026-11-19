@@ -35,8 +35,9 @@ type Result struct {
 type HealthFunc func(ctx context.Context, socket string) (core.Health, error)
 
 // Doctor checks an install: config, the warden user, log sources,
-// never-touch, services, the enforcer socket, daemon health, nftables,
-// other firewalls and the clock.
+// never-touch, services, the enforcer socket, daemon health, the platform
+// and its probes (nftables, network namespace, datapath), other firewalls
+// and the clock.
 func Doctor(ctx context.Context, s System, configPath string, health HealthFunc) []Result {
 	var rs []Result
 	add := func(status, check, format string, a ...any) {
@@ -67,7 +68,7 @@ func Doctor(ctx context.Context, s System, configPath string, health HealthFunc)
 	rs = append(rs, checkServices(s)...)
 	rs = append(rs, checkEnforcerSocket(s, cfg)...)
 	rs = append(rs, checkHealth(ctx, s, cfg, health)...)
-	rs = append(rs, checkNFTables(s, cfg)...)
+	rs = append(rs, checkPlatform(s, cfg)...)
 	rs = append(rs, checkFirewalls(s)...)
 	rs = append(rs, checkClock(s)...)
 	rs = append(rs, checkFeedURLs(cfg)...)
@@ -249,23 +250,81 @@ func checkHealth(ctx context.Context, s System, cfg *config.Config, health Healt
 	return []Result{{status, "daemon", strings.Join(bad, "; ")}}
 }
 
-func checkNFTables(s System, cfg *config.Config) []Result {
-	uses := false
+// checkPlatform reports the platform with its evidence, the capability
+// probes, and the enforce verdict. Only a wrong network namespace fails;
+// probes that cannot run report unknown and never fail.
+func checkPlatform(s System, cfg *config.Config) []Result {
+	table, uses := NFTablesActuator(cfg)
+	return platformChecks(s, uses, table)
+}
+
+// NFTablesActuator reports whether the enforcer bans with actuator.nftables,
+// and in which inet table ("warden" unless its config names another).
+func NFTablesActuator(cfg *config.Config) (table string, ok bool) {
 	for _, a := range cfg.Enforcer.Actuators {
-		uses = uses || a.Module == "actuator.nftables"
+		if a.Module != "actuator.nftables" {
+			continue
+		}
+		var c struct {
+			Table string `yaml:"table"`
+		}
+		_ = a.Config.Decode(&c) // config validation reports a bad block
+		if c.Table == "" {
+			c.Table = "warden"
+		}
+		return c.Table, true
 	}
+	return "warden", false
+}
+
+// platformChecks are checkPlatform's lines; uses says whether the config
+// has actuator.nftables, and table is the inet table it uses.
+func platformChecks(s System, uses bool, table string) []Result {
+	var rs []Result
+	add := func(status, check, detail string) { rs = append(rs, Result{status, check, detail}) }
+
+	p := s.Platform()
+	desc := p.Kind
+	if p.Detail != "" {
+		desc += " (" + p.Detail + ")"
+	}
+	add(Info, "platform", desc+": "+strings.Join(p.Evidence, "; "))
+
+	netns := NetNS(s, p)
+	add(map[string]string{ProbeOK: OK, ProbeBad: Fail, ProbeUnknown: Info}[netns.State], "netns", netns.Detail)
+
+	nft := NFTables(s, table)
 	switch {
 	case !uses:
-		return []Result{{Info, "nftables", "not used (no actuator.nftables)"}}
-	case s.NFTables == nil:
-		return []Result{{Fail, "nftables", "actuator.nftables needs Linux"}}
-	case s.UID != 0:
-		return []Result{{Info, "nftables", "run doctor as root to check the kernel's nftables"}}
+		add(Info, "nftables", "not used (no actuator.nftables)")
+	case nft.State == ProbeOK:
+		add(OK, "nftables", nft.Detail+"; warden keeps to its own table, inet "+table)
+	case nft.State == ProbeBad:
+		add(Fail, "nftables", nft.Detail)
+	default:
+		add(Info, "nftables", nft.Detail)
 	}
-	if err := s.NFTables(); err != nil {
-		return []Result{{Fail, "nftables", "kernel nftables unavailable: " + err.Error()}}
+
+	dp := Datapath(s)
+	add(map[string]string{ProbeOK: OK, ProbeBad: Warn, ProbeUnknown: Info}[dp.State], "datapath", dp.Detail)
+
+	vis := Visible(s)
+	add(map[string]string{ProbeOK: OK, ProbeBad: Info}[vis.State], "host view", vis.Detail)
+
+	verdict, _, reason := Verdict(p, netns, nft)
+	switch {
+	case verdict == VerdictEnforce && nft.State == ProbeUnknown:
+		add(OK, "enforce", "bans should work here (nftables not probed: "+nft.Detail+")")
+	case verdict == VerdictEnforce:
+		add(OK, "enforce", VerdictLine(verdict, reason))
+	case verdict == VerdictHost:
+		add(Fail, "enforce", VerdictLine(verdict, reason))
+	case uses:
+		add(Warn, "enforce", VerdictLine(verdict, reason))
+	default:
+		add(Info, "enforce", VerdictLine(verdict, reason)+"; this config has no actuator.nftables")
 	}
-	return []Result{{OK, "nftables", "kernel nftables available; warden keeps to its own table, inet warden"}}
+	return rs
 }
 
 func checkFirewalls(s System) []Result {

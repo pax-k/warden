@@ -40,6 +40,7 @@ Settings are environment variables, so the same command works unattended:
 | `WARDEN_NEVER_TOUCH` | comma-separated addresses or CIDRs never to ban, added to what init finds |
 | `WARDEN_WEBHOOK_URL` | alerts to Slack, Discord or a JSON webhook (kept in `/etc/warden/warden.env`) |
 | `WARDEN_WEBHOOK_FORMAT` | `slack`, `discord` or `json` (default: from the URL) |
+| `WARDEN_TARGET` | deployment target for `warden init --target` (default: `auto`) |
 | `WARDEN_WEB=1` | enable the dashboard on 127.0.0.1:9478 and print its login token once |
 | `WARDEN_NO_START=1` | install without starting (for images and snapshots) |
 | `WARDEN_FORMAT` | `deb`, `rpm` or `tar` (default: detected) |
@@ -70,6 +71,7 @@ sudo dnf install ./warden_0.3.0_linux_amd64.rpm
 | `/usr/bin/warden` | the binary |
 | `/usr/lib/systemd/system/warden*.{service,timer}` | units |
 | `/usr/share/warden/rules/` | shipped rules (replaced on upgrade) |
+| `/usr/share/warden/catalogue/` | deployment targets for `warden init --target` (replaced on upgrade) |
 | `/etc/warden/warden.yaml` | your config, written once by `warden init`; upgrades never touch it |
 | `/etc/warden/rules.d/` | your own rule packs |
 | `/usr/share/doc/warden/warden.example.yaml` | every option, commented |
@@ -125,6 +127,13 @@ fork), logs to
   addresses, its gateways, and everyone logged in now (your SSH session),
   each with a comment saying why.
 - **Listener audit:** the ports listening now become the expected ones.
+- **Target:** `--target auto` (the default) detects the platform and picks a
+  target from `/usr/share/warden/catalogue/targets.yaml`: `host`, `docker`,
+  `kubernetes-ingress`, `kubernetes-node` or `detect-only`. Each target lists
+  what it needs for bans to work and what is lost compared to the packages
+  on a host. On OpenVZ, gVisor, or in a container with its own network
+  namespace, init writes `actuator.dryrun` instead of `actuator.nftables`
+  and says why in the config. Name a target to override the detection.
 
 It never overwrites a config without `--force` (the old one is kept as a
 backup); `warden init --print` shows what it would write.
@@ -138,9 +147,22 @@ backup); `warden init --print` shows what it would write.
 - both services;
 - the enforcer socket;
 - daemon health;
-- kernel nftables;
+- the platform (`metal`, `vm`, `lxc`, `openvz`, `container`, `k8s-pod`,
+  `gvisor`, `wsl` or `unknown`) and the evidence for it;
+- the network namespace: a container in its own namespace **fails**, since
+  bans there never see attack traffic;
+- kernel nftables, as root: a read-only check of `inet warden` if it exists,
+  otherwise it creates and deletes a scratch table `inet warden_probe`;
+- XDP or tc programs on interfaces, which see packets before nftables and
+  can bypass bans (a warning);
+- whether systemd, the journal and `/var/log` are visible;
 - other firewalls;
 - the clock.
+
+Its `enforce` line sums it up: "bans work here", "dry-run only here:
+<reason>" or "run warden on the host instead: <reason>". The daemon runs
+the platform and namespace checks at startup too, so `warden ctl health`
+and the dashboard show `platform: warn` on a bad deployment.
 
 Run it after any change.
 
@@ -159,6 +181,8 @@ sudo install -d -m 0755 /etc/warden /etc/warden/rules /etc/warden/rules.d
 sudo install -m 0644 rules/*.yaml /etc/warden/rules/
 sudo install -d -m 0755 /usr/share/warden/packs
 sudo install -m 0644 packs/*.yaml /usr/share/warden/packs/   # shipped packs (nuclei-cves)
+sudo install -d -m 0755 /usr/share/warden/catalogue
+sudo install -m 0644 catalogue/*.yaml /usr/share/warden/catalogue/   # targets for warden init --target
 sudo install -m 0644 deploy/systemd/*.service /etc/systemd/system/
 sudo warden init                             # or copy and edit deploy/warden.example.yaml
 ```

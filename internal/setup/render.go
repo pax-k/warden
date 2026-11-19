@@ -51,9 +51,21 @@ var tmpl = template.Must(template.New("warden.yaml").Funcs(template.FuncMap{
 		}
 		return "[" + strings.Join(s, ", ") + "]"
 	},
-	"comment": func(s string) string { return strings.ReplaceAll(s, "\n", " ") },
+	// comment keeps text on one comment line: every control character
+	// (\n, \r, ...) would end it in YAML.
+	"comment": func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if r < 0x20 || r == 0x7f || r == 0x85 || r == 0x2028 || r == 0x2029 {
+				return ' '
+			}
+			return r
+		}, s)
+	},
 }).Parse(`# warden configuration, written by "warden init" on {{.Now}}
 # for {{if .F.OS}}{{.F.OS}}{{else}}this host{{end}}. Edit freely: init never overwrites it without --force.
+{{- if .F.Target.Name}}
+# Platform: {{.F.Platform.Kind}}{{if .F.Platform.Detail}} ({{comment .F.Platform.Detail}}){{end}}. Target: {{.F.Target.Name}} (warden init --target).
+{{- end}}
 # Validate: warden check   Check the install: warden doctor
 # Reference with every option: /usr/share/doc/warden/warden.example.yaml
 {{- range .F.Notes}}
@@ -159,7 +171,12 @@ enforcer:
   socket_group: warden
   on_unreachable: queue
   actuators:
+{{- if .F.NoEnforce}}
+    # detection only: {{comment .F.NoEnforce}}
+    - module: actuator.dryrun
+{{- else}}
     - module: actuator.nftables
+{{- end}}
 
 analyst:
   enabled: false               # see the example config to enable Claude or a local model

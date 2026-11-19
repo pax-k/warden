@@ -24,6 +24,7 @@ archives:
       - rules/*
       - packs/*.yaml     # shipped packs (nuclei-cves)
       - packs/examples/*
+      - catalogue/*.yaml # deployment targets for warden init --target
       - scripts/install.sh
 
 # .deb and .rpm: binary in /usr/bin, units in /usr/lib/systemd/system, shipped
@@ -64,6 +65,8 @@ nfpms:
         dst: /usr/share/warden/rules/
       - src: packs/*.yaml
         dst: /usr/share/warden/packs/
+      - src: catalogue/*.yaml
+        dst: /usr/share/warden/catalogue/
       - src: deploy/warden.example.yaml
         dst: /usr/share/doc/warden/warden.example.yaml
       - src: docs/install.md

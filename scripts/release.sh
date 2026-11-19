@@ -19,7 +19,7 @@ for arch in $WARDEN_ARCHES; do
 		-ldflags "-s -w -X main.version=$version" -o "$dir/warden" ./cmd/warden
 	cp LICENSE README.md CHANGELOG.md "$dir/"
 	mkdir -p "$dir/packs"
-	cp -R docs deploy rules "$dir/"
+	cp -R docs deploy rules catalogue "$dir/"
 	cp -R packs/examples packs/*.yaml "$dir/packs/"
 	COPYFILE_DISABLE=1 tar -C dist --no-xattrs -czf "dist/$name.tar.gz" "$name"
 	rm -rf "$dir"

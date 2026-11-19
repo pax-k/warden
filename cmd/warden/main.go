@@ -41,6 +41,7 @@ import (
 	"github.com/pax-k/warden/internal/packs"
 	"github.com/pax-k/warden/internal/replay"
 	"github.com/pax-k/warden/internal/rulestest"
+	"github.com/pax-k/warden/internal/setup"
 	"github.com/pax-k/warden/internal/store"
 	"github.com/pax-k/warden/internal/web"
 	"github.com/pax-k/warden/pkg/clock"
@@ -151,6 +152,13 @@ func daemonCmd(load func() (*config.Config, error)) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// Where bans would land: checked once at startup, without root.
+			_, usesNFT := setup.NFTablesActuator(cfg)
+			platform := setup.PlatformHealth(setup.Host(), usesNFT)
+			if platform.Status != core.HealthOK {
+				log.Warn("platform check", "reason", platform.Reason)
+			}
+			e.RegisterHealth("platform", func() core.HealthItem { return platform })
 			// Rule packs: at startup each pack loads or fails on its own, so a
 			// bad pack never stops the daemon (see `warden rules list`). Later
 			// reloads (file change, SIGHUP, `warden ctl rules reload`) are all
