@@ -103,6 +103,27 @@ func TestIntegrationsListen(t *testing.T) {
 	}
 }
 
+func TestHubConfig(t *testing.T) {
+	c, err := Parse([]byte(base))
+	if err != nil || c.Hub.URL != "" || c.Hub.TokenEnv != "WARDEN_HUB_KEY" || c.Hub.PullEvery != time.Minute {
+		t.Fatalf("defaults: %v %+v", err, c.Hub)
+	}
+	for _, tc := range []struct{ yaml, err string }{
+		{"hub: {url: https://hub.example:9480}", ""},
+		{"hub: {url: http://127.0.0.1:9480}", ""},
+		{"hub: {url: http://hub.example:9480}", "not loopback"},
+		{"hub: {url: hub.example}", "want https"},
+		{"hub: {url: http://127.0.0.1:9480, ca_file: /ca.pem}", "ca_file needs"},
+		{"hub: {url: https://hub.example, pull_every: 1s}", "at least 10s"},
+		{"hub: {pull_every: 1s}", ""}, // off: not checked
+	} {
+		_, err := Parse([]byte(base + tc.yaml + "\n"))
+		if (tc.err == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tc.err)) {
+			t.Errorf("%s: %v, want %q", tc.yaml, err, tc.err)
+		}
+	}
+}
+
 func TestSingleIntelBlocks(t *testing.T) {
 	_, err := Parse([]byte(base + "enrichers: [{name: a, module: enricher.iplist}, {name: b, module: enricher.iplist}, {module: enricher.cdncheck}]\n"))
 	if err == nil || !strings.Contains(err.Error(), "enrichers[1]: enricher.iplist is already configured in enrichers[0]") {

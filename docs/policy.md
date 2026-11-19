@@ -42,6 +42,7 @@ Every proposal carries who made it. Policy rules match it with a glob.
 | `analyst:<name>` | the LLM analyst | never `auto` (ADR 0004) |
 | `agent:<job>` | the proactive agent's jobs (`agent:investigate`) | never `auto` (ADR 0010) |
 | `chat:<name>` | the dashboard chat agent | never `auto` (ADR 0005) |
+| `hub:<host>` | a ban an operator approved on another host, shared through warden-hub | never `auto` (ADR 0013) |
 | `soar:<key>` | a SOAR or script with a `proposals:write` integration key | `ask` unless a rule names it (below) |
 | `feed:<list>` | a promoted feed set (`block_set`) | the promotion is the decision (below) |
 
@@ -58,12 +59,14 @@ For a `block_ip` proposal:
 2. **TTL.** The proposal's TTL is raised to the escalation step for this
    target's previous offenses (1h, then 24h, then 7 days by default; dry-run
    decisions made before you switched to enforce do not count), then capped
-   at `max_ttl`. `max_ttl` itself is
+   at `max_ttl`. A `hub:` proposal is not escalated: it keeps the time left
+   at its origin, capped at `max_ttl`. `max_ttl` itself is
    capped at 30 days. A ban always has a TTL.
 3. **Rules.** The first rule whose `match` fits sets the verdict; if none
    fits, `default` (default `ask`).
 4. **Hard limits**, applied after the rules whatever they say:
-   - `analyst:`, `chat:` and `agent:` proposals are turned from `auto` into `ask`;
+   - `analyst:`, `chat:` and `agent:` proposals are turned from `auto` into `ask`,
+     and so are `hub:` proposals, which another host's operator approved;
    - `soar:` proposals are turned from `auto` into `ask` unless the matching
      rule's `by` itself starts with `soar:`; a catch-all rule or the default
      never makes them automatic;

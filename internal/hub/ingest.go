@@ -53,6 +53,7 @@ type record struct {
 		TTLSeconds int64  `json:"ttl_seconds"`
 		ApprovedBy string `json:"approved_by"`
 		IncidentID string `json:"incident_id"`
+		By         string `json:"by"`
 	} `json:"unmapped"`
 }
 
@@ -128,10 +129,10 @@ func (s *Store) Ingest(ctx context.Context, host string, body io.Reader, now tim
 			if r.Unmapped.ActionID == "" {
 				return Result{}, fmt.Errorf("%w: action without unmapped.action_id", ErrMalformed)
 			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO actions(host,action_id,time,kind,target,status,ttl_seconds,approved_by,incident_id,data) VALUES (?,?,?,?,?,?,?,?,?,?)
+			_, err = tx.ExecContext(ctx, `INSERT INTO actions(host,action_id,time,kind,target,status,ttl_seconds,approved_by,incident_id,data,proposed_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)
 				ON CONFLICT(host,action_id) DO UPDATE SET time=excluded.time, status=excluded.status, ttl_seconds=excluded.ttl_seconds,
-				approved_by=excluded.approved_by, data=excluded.data WHERE excluded.time >= actions.time`,
-				host, r.Unmapped.ActionID, r.Time, r.Unmapped.Kind, r.Unmapped.Target, r.Status, r.Unmapped.TTLSeconds, r.Unmapped.ApprovedBy, r.Unmapped.IncidentID, data)
+				approved_by=excluded.approved_by, data=excluded.data, proposed_by=excluded.proposed_by WHERE excluded.time >= actions.time`,
+				host, r.Unmapped.ActionID, r.Time, r.Unmapped.Kind, r.Unmapped.Target, r.Status, r.Unmapped.TTLSeconds, r.Unmapped.ApprovedBy, r.Unmapped.IncidentID, data, r.Unmapped.By)
 		}
 		if err != nil {
 			return Result{}, err

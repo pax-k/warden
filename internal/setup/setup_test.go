@@ -358,6 +358,13 @@ enforcer: { actuators: [ { module: actuator.dryrun } ] }
 			t.Errorf("a module that sends nothing is listed: %v", r)
 		}
 	}
+
+	// The hub pull names the hub, and warns without the host's key.
+	h.file("/etc/warden/warden.yaml", 0o640, cfg+"hub: { url: \"https://hub.example:9480\" }\n")
+	rs = Doctor(context.Background(), h.sys(), "/etc/warden/warden.yaml", nil)
+	if got := status(rs, "sends hub"); got != Warn {
+		t.Errorf("sends hub without a key = %q (%v)", got, rs)
+	}
 }
 
 var testNow = time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
