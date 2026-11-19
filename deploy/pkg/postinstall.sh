@@ -34,7 +34,9 @@ if [ "$action" = upgrade ]; then
   systemctl try-restart warden-enforcer.service warden.service || true
   exit 0
 fi
-systemctl enable warden-enforcer.service warden.service >/dev/null 2>&1 || true
+# warden-firstboot writes a config on boot when there is none (a clone of
+# an image made with "warden reset --for-image").
+systemctl enable warden-enforcer.service warden.service warden-firstboot.service >/dev/null 2>&1 || true
 if [ "${WARDEN_NO_START:-0}" = 1 ] || [ ! -e /etc/warden/warden.yaml ]; then
   echo "warden: installed, not started. Start with: systemctl start warden-enforcer warden"
   exit 0
