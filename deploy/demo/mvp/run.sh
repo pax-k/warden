@@ -334,26 +334,24 @@ step12() {
   fi
 }
 
-# briefed: a briefing with warden's counts from this daemon (its own
-# journal, not an earlier run's) and in the inbox.
+# briefed: a briefing in the inbox, and its text with warden's counts on
+# notifier.stdout in this daemon's journal (its current invocation, so an
+# earlier run's briefing does not count).
 briefed() {
-  h1 'journalctl -u warden _SYSTEMD_INVOCATION_ID=$(systemctl show -p InvocationID --value warden) -o cat --no-pager | grep -q "Counted by warden"' &&
-    [ "$(ctl1 'agent inbox --state all' | jq '[.[] | select(.job == "briefing")] | length')" -gt 0 ]
+  h1 'id=$(systemctl show -p InvocationID --value warden); [ -n "$id" ] && journalctl "_SYSTEMD_INVOCATION_ID=$id" -o cat --no-pager | grep -q "Counted by warden"' &&
+    ctl1 'agent inbox --state all' | jq -e 'any(.[]; .job == "briefing")' >/dev/null 2>&1
 }
 
 step13() {
   echo "== 13. The morning briefing (reporting.digest_every: 2m in the demo)"
-  local b
-  until_ok 180 briefed
-  b=$(ctl1 'agent inbox --state all' | jq -r '[.[] | select(.job == "briefing")] | length')
-  if briefed; then
+  if until_ok 180 briefed; then
     if [ "$MODE" = fake ]; then
       note 13 "briefing in the inbox and on notifier.stdout with warden's counts; ranking needs a model (chat.offline)"
     else
       pass 13 "briefing in the inbox and on notifier.stdout"
     fi
   else
-    fail 13 "no briefing with warden's counts (inbox items: ${b:-0})"
+    fail 13 "no briefing with warden's counts from this daemon (inbox briefings: $(ctl1 'agent inbox --state all' | jq '[.[]? | select(.job == "briefing")] | length' 2>/dev/null))"
   fi
 }
 
@@ -383,15 +381,17 @@ steps() {
 }
 
 # keys: the key values in this environment, one per line, for grep -f.
-# Never printed: they only go to grep's stdin. In fake mode the stand-in
-# Jev key that host 1's setup writes to warden.env is checked too, so the
-# check reads the VMs' logs in every run.
+# Never printed: they only go to grep's stdin. The stand-in Jev key that
+# host 1's fake setup writes to warden.env (read from guest-host1.sh, so
+# there is one copy) is checked too, so the check reads the VMs' logs in
+# every run. The whole journal is read on purpose: a key logged by any
+# earlier run is still a leak.
 keys() {
   local v
-  for v in "${ANTHROPIC_API_KEY:-}" "${TYPESAFE_API_KEY:-}"; do
+  for v in "${ANTHROPIC_API_KEY:-}" "${TYPESAFE_API_KEY:-}" \
+    "$(sed -n "s/.*echo 'TYPESAFE_API_KEY=\([^']*\)'.*/\1/p" deploy/demo/mvp/guest-host1.sh)"; do
     [ ${#v} -ge 8 ] && printf '%s\n' "$v"
   done
-  [ "$MODE" = fake ] && printf '%s\n' demo-fake-not-a-key
   return 0
 }
 # The logs the leak check reads on each host (missing ones are skipped).
