@@ -376,11 +376,19 @@ var Header = []string{
 	"# Undo with: sudo warden harden rollback (backups in /var/lib/warden/harden).",
 }
 
+// withHeader is a warden file's full text: the header, a checksum of the
+// setting lines (so the auditors can tell a hand edit), then the lines.
 func withHeader(lines []string) []string {
 	if len(lines) == 0 {
 		return nil
 	}
-	return append(append([]string{}, Header...), lines...)
+	out := append(append([]string{}, Header...), model.HardenSumPrefix+model.HardenSum(lines))
+	return append(out, lines...)
+}
+
+// render is the bytes apply writes for these setting lines.
+func render(lines []string) []byte {
+	return []byte(strings.Join(withHeader(lines), "\n") + "\n")
 }
 
 func sysctlKey(l string) string {
