@@ -33,3 +33,27 @@ func (a *Agent) Finish(ctx context.Context, item *store.AgentItem, urgent bool, 
 
 // ReviewTools lists the registry tools the review may call.
 func ReviewTools() []string { return reviewTools }
+
+// Poll runs the pollers once (health every time, KEV when due).
+func (a *Agent) Poll(ctx context.Context) { a.poll(ctx) }
+
+// Queued lists the waiting tasks as job|ref.
+func (a *Agent) Queued() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out []string
+	for _, t := range a.pending {
+		out = append(out, t.job+"|"+t.ref)
+	}
+	return out
+}
+
+// RunPosture runs the Posture job on findings an audit added.
+func (a *Agent) RunPosture(ctx context.Context, runID string, added []model.Finding) (store.AgentRun, error) {
+	return a.execute(ctx, task{job: JobPosture, ref: runID, trigger: "audit", findings: added})
+}
+
+// A4Tools lists the registry tools each A4 job may call.
+func A4Tools() map[string][]string {
+	return map[string][]string{JobHealth: healthTools, JobRetroHunt: retroHuntTools, JobPosture: postureTools}
+}
