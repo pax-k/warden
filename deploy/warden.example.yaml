@@ -234,6 +234,22 @@ analyst:
   # config: { base_url: "http://127.0.0.1:11434/v1", model: "qwen3:14b", max_tokens: 4096, temperature: 0.2, max_turns: 8 }
 
 # --- Audits (read-only). ---
+# --- Scorer (Jev): typed questions about an incident, with probabilities. ---
+# Off by default. Shadow mode only: answers go to the decision log and the
+# incident page, and change no decision, notification or analyst call. What
+# it sends: the incident's behaviour and host facts, never an address, user
+# name, path or raw line (see "What leaves the host" in docs/install.md).
+scorer:
+  enabled: false
+  module: scorer.jev
+  min_severity: low            # cheaper than the analyst, so it sees more
+  daily_budget: 5000           # calls per UTC day
+  timeout: 5s                  # per call, waiting out a 429 included
+  shadow: true                 # the only mode until the cascade (J3)
+  config:
+    model: jev-1.13.0          # pinned; aliases (jev-latest) are refused
+    api_key_env: TYPESAFE_API_KEY   # in /etc/warden/warden.env
+
 auditors:
   - module: auditor.sshd
   - module: auditor.listeners
@@ -241,6 +257,10 @@ auditors:
   - module: auditor.sysctl
   - module: auditor.suid
   - module: auditor.updates
+  # Runtime inventory (nginx, PHP-FPM, JVMs, …) and services still running code
+  # an update replaced. Off by default; it runs in warden-runtime.service
+  # (systemctl enable --now warden-runtime.timer), not in the daemon:
+  # - module: auditor.runtime
   # - module: auditor.lynis    # parses /var/log/lynis-report.dat written by a root cron job
 audit:
   every: 24h

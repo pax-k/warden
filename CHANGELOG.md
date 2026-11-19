@@ -6,6 +6,12 @@ Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
 ### Added
+- Agent and chat tools computed in code: `timeline`, `related_keys`,
+  `evidence`, `rule_stats`, `retro_hunt` (a CVE, a path fragment or a feed),
+  `simulate_rule` (replays a candidate rule without saving it), and `scores`
+  once the scorer is wired. The Investigate job uses the first three. A test
+  checks that no tool can unban, allowlist, edit config, load rules, run
+  commands or fetch URLs.
 - **The agent's inbox and briefing.** While the agent runs, the dashboard
   opens on the Inbox: pending approvals with the agent's case summary,
   investigations and briefings, with a one-tap dismiss whose reason labels
@@ -29,6 +35,26 @@ any address banned without compromising anything.
   forced to `ask` like the analyst's. `warden ctl agent
   status|inbox|show|dismiss|run|runs|pause|resume`. Off by default;
   `agent.daily_token_budget` caps it.
+- **Jev scorer, shadow mode (J1).** `scorer.jev` asks TypeSafe's Jev five
+  typed questions about an incident (intent, credential misuse, exploit
+  progress, collateral, urgency) and records every answer with its full
+  probabilities, the model id Jev returned and the hash of the state sent, in
+  the decision log and on the incident page. Off by default. It sends the
+  incident's behaviour without the address, user names, paths, User-Agent
+  strings, log lines or timestamps. In this release nothing acts on the
+  answers. See install.md, "The Jev scorer".
+- The decision log records scorer rows: state hash, questions version,
+  latency, tokens and the error of a failed call (new store migration).
+- `auditor.runtime`: an inventory of nginx, PHP-FPM, JVMs and other
+  long-running programs, and a finding (`runtime-stale:<unit>`) for each
+  service still running code that an update replaced, with the CVEs the
+  update fixed, KEV first. Bundled runtimes (a JRE inside Jira) are listed
+  as such. `warden ctl runtimes` shows the inventory, and
+  `warden audit runtime` runs just this auditor. Off by default. When
+  enabled, it runs in `warden-runtime.service` (a `User=warden` timer unit
+  without network). The daemon keeps its `ProtectProc=invisible`, so it
+  can't see other users' processes; the unit sends the inventory over the
+  ctl socket.
 - **RareCloud pilot kit.** `warden reset --for-image` clears a host's
   state, host id and config before it is snapshotted; on a clone's first
   boot `warden-firstboot.service` (enabled by the reset) runs `warden init --write` with the kit's

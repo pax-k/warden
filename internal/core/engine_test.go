@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -349,7 +350,7 @@ func TestAnalystWritesDecisionLog(t *testing.T) {
 			d.EvidenceHash == "" || d.EvidenceHash != inc.Assessment.EvidenceHash {
 			t.Fatalf("row = %+v", d)
 		}
-		if len(d.Answers) != 1 || d.Answers[0] != (model.Answer{Question: "verdict", Answer: "malicious", Probability: 1}) {
+		if len(d.Answers) != 1 || !reflect.DeepEqual(d.Answers[0], model.Answer{Question: "verdict", Answer: "malicious", Probability: 1}) {
 			t.Fatalf("answers = %+v", d.Answers)
 		}
 		acts, _ := st.FindActions(ctx, store.ActionFilter{IncidentID: incs[0].ID})

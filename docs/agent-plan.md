@@ -112,7 +112,7 @@ New read tools, all computed in code:
 | `evidence(incident)` | The analyst's evidence block (chat does not have it yet) |
 | `scores(incident)` | Jev answers and probabilities (J1) |
 | `rule_stats(rule, window)` | Fires, distinct keys, verdict mix, rejected and reverted share, monitor backtest |
-| `retro_hunt(cve \| feed \| path_class, window)` | Matching stored events, grouped by key and status class |
+| `retro_hunt(cve \| feed \| path, window)` | Matching stored events, grouped by key and status class |
 | `simulate_rule(yaml)` | What `draft_rule` computes, without queueing, so the agent can iterate |
 
 New tools with bounded side effects:
@@ -333,7 +333,8 @@ than one careful review.
 ### A2a: read tools computed in code
 
 - `timeline(key, window)`, `related_keys(key)`, `evidence(incident)`,
-  `rule_stats(rule, window)`, `retro_hunt(cve | path_class | feed, window)`,
+  `rule_stats(rule, window)`, `retro_hunt(cve | path | feed, window)` (a path
+  fragment: no `path_class` field exists in the event schema),
   `simulate_rule(yaml)`, and `scores(incident)` (available only once J1's
   scorer is wired, through G4's availability check). All are computed in
   code from the store, bounded in rows and bytes, and log-derived text in

@@ -176,3 +176,24 @@ func TestAgentConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestScorerDefaults(t *testing.T) {
+	c, err := Parse([]byte(base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := c.Scorer
+	if s.Enabled || s.MinSeverity != model.SevLow || s.DailyBudget != 5000 || s.Timeout.String() != "5s" || s.Shadow == nil || !*s.Shadow {
+		t.Fatalf("scorer defaults: %+v", s)
+	}
+	if _, err := Parse([]byte(base + "scorer: {shadow: false}\n")); err == nil || !strings.Contains(err.Error(), "scorer.shadow") {
+		t.Fatalf("shadow: false accepted: %v", err)
+	}
+	if _, err := Parse([]byte(base + "scorer: {enabled: true, module: scorer.nope}\n")); err == nil || !strings.Contains(err.Error(), "scorer") {
+		t.Fatalf("unknown scorer module: %v", err)
+	}
+	c.Scorer.Shadow = nil // a config built without Parse
+	if err := c.Validate(); err != nil {
+		t.Fatalf("Validate without defaults: %v", err)
+	}
+}

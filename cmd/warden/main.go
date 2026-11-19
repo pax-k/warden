@@ -571,11 +571,16 @@ line several times, e.g. to see a "5 failures in 10m" rule fire.`,
 }
 
 func auditCmd(load func() (*config.Config, error)) *cobra.Command {
-	var asJSON bool
+	var asJSON, submit bool
 	cmd := &cobra.Command{
-		Use:   "audit",
+		Use:   "audit [NAME...]",
 		Short: "Run the configured auditors once and print findings (no daemon needed)",
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		Long: `Runs every configured auditor, or only the named ones (by name or module,
+e.g. "warden audit runtime" for auditor.runtime), and prints the findings.
+With --submit (warden-runtime.service), auditors that take a runtime
+inventory send it and their findings to the daemon over the ctl socket; when
+none is configured, it does nothing.`,
+		RunE: func(cmd *cobra.Command, names []string) error {
 			cfg, err := load()
 			if err != nil {
 				return err
@@ -585,12 +590,33 @@ func auditCmd(load func() (*config.Config, error)) *cobra.Command {
 			log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 			deps := module.Deps{Log: log, Clock: clock.Real{}, Host: cfg.Host}
 			var all []model.Finding
+			ran := 0
 			for _, s := range cfg.Auditors {
+				if !auditorNamed(s, names) {
+					continue
+				}
 				a, err := core.Provision[module.Auditor](ctx, s, deps)
 				if err != nil {
 					return err
 				}
+				rr, inventories := a.(module.RuntimeReporter)
+				if submit && !inventories {
+					continue
+				}
+				ran++
 				fs, err := a.Audit(ctx)
+				if submit {
+					if err != nil {
+						return fmt.Errorf("%s: %w", s.DisplayName(), err)
+					}
+					body, _ := json.Marshal(map[string]any{"findings": fs, "runtimes": rr.Runtimes()})
+					var out map[string]int
+					if err := ctl.NewClient(cfg.CtlSocket).DoBody(ctx, "POST", "/v1/runtimes", nil, bytes.NewReader(body), &out); err != nil {
+						return fmt.Errorf("submit to the daemon: %w", err)
+					}
+					fmt.Fprintf(cmd.OutOrStdout(), "%s: sent %d runtimes and %d findings to the daemon\n", s.DisplayName(), out["runtimes"], out["findings"])
+					continue
+				}
 				if err != nil {
 					fs = append(fs, model.Finding{CheckID: "error", Severity: model.SevLow, Title: "auditor failed", Detail: err.Error()})
 				}
@@ -601,6 +627,15 @@ func auditCmd(load func() (*config.Config, error)) *cobra.Command {
 				}
 				all = append(all, fs...)
 			}
+			if submit {
+				if ran == 0 {
+					fmt.Fprintln(cmd.OutOrStdout(), "no auditor that takes a runtime inventory is configured (auditor.runtime is off): nothing to send")
+				}
+				return nil
+			}
+			if len(names) > 0 && ran == 0 {
+				return fmt.Errorf("no configured auditor is named %s", strings.Join(names, ", "))
+			}
 			if asJSON {
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(all)
 			}
@@ -609,6 +644,7 @@ func auditCmd(load func() (*config.Config, error)) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
+	cmd.Flags().BoolVar(&submit, "submit", false, "send runtime inventories to the daemon (warden-runtime.service)")
 	return cmd
 }
 
@@ -623,6 +659,20 @@ func printFindings(cmd *cobra.Command, fs []model.Finding) {
 		}
 	}
 	tw.Flush()
+}
+
+// auditorNamed reports whether an auditor is one of names ("runtime",
+// "auditor.runtime" or its configured name); no names means all.
+func auditorNamed(s config.ModuleSpec, names []string) bool {
+	if len(names) == 0 {
+		return true
+	}
+	for _, n := range names {
+		if n == s.DisplayName() || n == s.Module || "auditor."+n == s.Module {
+			return true
+		}
+	}
+	return false
 }
 
 func checkCmd(load func() (*config.Config, error)) *cobra.Command {
@@ -819,6 +869,7 @@ a history; the newest one counts.`,
 		simple("unban IP", "Remove all active bans for an IP", "DELETE", "/v1/bans/{}", nil, anyOut),
 		simple("audit", "Run an audit now (via the daemon) and show the result", "POST", "/v1/audit", nil, anyOut),
 		simple("findings", "Show the latest audit findings", "GET", "/v1/findings", nil, anyOut),
+		simple("runtimes", "Show the runtime inventory of the last audit (auditor.runtime): nginx, PHP-FPM, JVMs, …, stale ones first", "GET", "/v1/runtimes", nil, anyOut),
 		simple("health", "Show the health of each component (enforcer, events, analyst, rules)", "GET", "/v1/health", nil, anyOut),
 		rulesCtl(client, printJSON),
 		feedsCtl(simple, anyOut),

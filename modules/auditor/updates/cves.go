@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/pax-k/warden/modules/auditor/internal/cvefind"
 	"github.com/pax-k/warden/modules/enricher/cve"
 	"github.com/pax-k/warden/pkg/model"
 )
@@ -89,27 +90,8 @@ func cveFindings(fixes map[string][]string, db *cve.DB, fix func(pkg string) str
 		if len(ids) == 0 {
 			continue
 		}
-		r := row{pkg: pkg}
-		for _, id := range ids {
-			f, ok := db.Lookup(id)
-			if !ok {
-				f = model.CVEFact{ID: id}
-			}
-			if f.KEV {
-				r.kev++
-			}
-			r.facts = append(r.facts, f)
-		}
-		sort.Slice(r.facts, func(i, j int) bool {
-			if r.facts[i].KEV != r.facts[j].KEV {
-				return r.facts[i].KEV
-			}
-			if r.facts[i].EPSS != r.facts[j].EPSS {
-				return r.facts[i].EPSS > r.facts[j].EPSS
-			}
-			return r.facts[i].ID < r.facts[j].ID
-		})
-		rows = append(rows, r)
+		facts, kev := cvefind.Facts(ids, db)
+		rows = append(rows, row{pkg: pkg, facts: facts, kev: kev})
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].kev != rows[j].kev {
@@ -126,32 +108,12 @@ func cveFindings(fixes map[string][]string, db *cve.DB, fix func(pkg string) str
 	var out []model.Finding
 	for _, r := range rows {
 		f := model.Finding{CheckID: "update-fixes-cves:" + r.pkg, Severity: model.SevMedium, Remediation: fix(r.pkg)}
-		f.Title = fmt.Sprintf("%s: pending update fixes %d CVE", r.pkg, len(r.facts))
-		if len(r.facts) != 1 {
-			f.Title += "s"
-		}
+		f.Title = r.pkg + ": pending update fixes " + cvefind.Count(len(r.facts))
 		if r.kev > 0 {
 			f.Severity = model.SevHigh
 			f.Title += fmt.Sprintf(", %d known exploited (CISA KEV)", r.kev)
 		}
-		var parts []string
-		for i, x := range r.facts {
-			if i == 15 {
-				parts = append(parts, fmt.Sprintf("and %d more", len(r.facts)-15))
-				break
-			}
-			s := x.ID
-			switch {
-			case x.KEV && x.Ransomware:
-				s += " (KEV since " + x.KEVAdded + ", used by ransomware)"
-			case x.KEV:
-				s += " (KEV since " + x.KEVAdded + ")"
-			case x.EPSS > 0:
-				s += fmt.Sprintf(" (EPSS %.2f)", x.EPSS)
-			}
-			parts = append(parts, s)
-		}
-		f.Detail = strings.Join(parts, "; ")
+		f.Detail = cvefind.Detail(r.facts)
 		out = append(out, f)
 	}
 	return out

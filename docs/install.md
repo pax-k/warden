@@ -273,6 +273,7 @@ enabled in your config.
 | `exporter.syslog` | host | the configured syslog server (OCSF incidents, actions and findings) |
 | `notifier.sighting` | attacker | the configured MISP or STIX target (addresses, counts, times, rule ids) |
 | `notifier.webhook` | host | the webhook URL (alerts and digests) |
+| `scorer.jev` | host | api.typesafe.ai (the scorer state: incident behaviour and host facts, without addresses, names or raw lines) |
 <!-- /sends-table -->
 
 Senders of `attacker` or `host` data are off unless you configure them, with
@@ -288,6 +289,37 @@ It never sends secrets, the config file or anything from the enforcer.
 Anthropic keeps API inputs and outputs under its commercial terms and
 retention policy; check them before you set a key. A config written by
 hand without an `analyst:` block sends nothing.
+
+
+### The Jev scorer (shadow mode)
+
+`scorer.jev` asks TypeSafe's Jev five typed questions about each incident
+at `low` or above (intent, credential misuse, how far exploit probing got,
+collateral, urgency) and records the answers with their probabilities. It
+is off by default. In this release it runs in shadow mode only: the
+answers show on the incident page ("Jev scores (shadow)") and in
+`warden ctl decision-log`, and nothing acts on them.
+
+```yaml
+scorer:
+  enabled: true
+  module: scorer.jev
+  config: { model: jev-1.13.0, api_key_env: TYPESAFE_API_KEY }   # key in /etc/warden/warden.env
+```
+
+What it sends is not the evidence the analyst sees. The state keeps the
+behaviour and drops the identity: the incident key's type (`src_ip`), not
+the address; counts and durations, not timestamps; path and User-Agent
+classes, not the strings; whether the network is hosting, a CDN edge or an
+anonymiser, and the hosting provider's name from the GeoIP data, but not the
+country, ASN or organisation; and host facts from your config (the services warden reads logs
+for, and whether `trusted_proxies` is set). No user name or log line is
+sent. TypeSafe's privacy policy says inputs are not used to train models
+and are kept as long as reasonably necessary; there is no zero-retention
+option. Answers are cached by the state's hash, so the same behaviour from
+another address costs no call. `daily_budget` (5000 calls) and
+`llm.daily_tokens` bound the cost (about $0.0001 a call at jev-1.13.0's
+price). Without the key it is idle and health shows `scorer: off`.
 
 ## Manual install
 
@@ -307,7 +339,7 @@ sudo install -m 0644 packs/*.yaml /usr/share/warden/packs/   # shipped packs (nu
 sudo install -d -m 0755 /usr/share/warden/catalogue /usr/share/warden/catalogue/profiles
 sudo install -m 0644 catalogue/*.yaml /usr/share/warden/catalogue/   # targets and services for warden init
 sudo install -m 0644 catalogue/profiles/*.yaml /usr/share/warden/catalogue/profiles/   # config profiles
-sudo install -m 0644 deploy/systemd/*.service /etc/systemd/system/   # includes warden-firstboot
+sudo install -m 0644 deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/   # includes warden-firstboot and the timers
 sudo warden init --write                     # or copy and edit deploy/warden.example.yaml
 ```
 
@@ -354,6 +386,7 @@ warden ctl bans
 warden ctl unban 198.51.100.23
 warden ctl audit                         # run an audit now
 warden ctl findings                      # the latest audit findings
+warden ctl runtimes                      # nginx, PHP-FPM, JVMs, …: stale or bundled ones first
 warden ctl rules reload|reloads          # reload packs now; recent loads and errors
 warden ctl feeds                         # feed sets: monitor counts or the set in place
 warden ctl keys                          # integration keys
@@ -715,6 +748,50 @@ rules name CVEs (the shipped `nuclei-cves` pack):
     config:
       min_ratio: { ubuntu-security: 0.5 }   # cisa-kev, first-epss, debian-security, ubuntu-security
   ```
+
+- `auditor.runtime` (off by default) takes an inventory of the long-running
+  programs: nginx, PHP-FPM, JVMs, Node,
+  Python, Ruby, Apache, MySQL/MariaDB, PostgreSQL, Redis and sshd. For each it
+  records where the code came from: a package and its version, or a runtime
+  bundled inside an application (a JVM's version comes from its `release`
+  file). A service that started before its package's last upgrade still
+  runs the old code: finding `runtime-stale:<unit>`, with the CVEs that
+  upgrade fixed (from dpkg's log and the feeds above), and high when one is
+  known exploited. Restarting the unit resolves it. A bundled runtime gets
+  an info finding, `runtime-bundled:<path>`, because no package update
+  reaches it. `warden ctl runtimes` lists the last inventory, and
+  `warden audit runtime` runs just this auditor.
+
+  It doesn't run in the daemon: `warden.service` has `ProtectProc=invisible`,
+  so the daemon can't see other users' processes. Add the auditor to the
+  config and enable its timer. Every 6 hours, `warden-runtime.service`
+  (`User=warden`, no network, without `ProtectProc=invisible`) runs
+  `warden audit runtime --submit` and sends the inventory and findings to
+  the daemon over the ctl socket. The nightly audit then reports them.
+
+  ```yaml
+  auditors:
+    - module: auditor.runtime
+  ```
+
+  ```bash
+  sudo systemctl enable --now warden-runtime.timer
+  ```
+
+  What it sends is unit names, executable paths, package names and
+  versions, and start and install times: never command lines or
+  environments. The `runtime` health item warns when no inventory has
+  arrived for a day.
+
+  It runs as the `warden` user, so it sees what any user sees: process names,
+  command lines, start times and systemd units, and the package database. It
+  can't read another user's `/proc/PID/exe` or memory maps, so it judges by
+  start time against install time, not by the replaced file itself. It
+  doesn't see a service that loaded a library (OpenSSL, glibc) an update
+  replaced, or a process outside systemd that dpkg's log doesn't cover.
+  Those checks need root, and come as a one-shot job later (E1c). On rpm
+  systems, `rpm -qf` names the package, but the CVEs aren't listed: the
+  version it replaced isn't known.
 
 **Indicator feeds: TAXII, OpenCTI, MISP.** A list can also come from your own
 threat-intel platform, with your token:

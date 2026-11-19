@@ -19,7 +19,7 @@ import (
 // investigateTools are the registry tools the Investigate job may call:
 // reads only. Its proposals come through submit_assessment, so they get the
 // analyst's checks (off-incident targets dropped, policy forces ask).
-var investigateTools = []string{"query_events", "get_incident", "list_incidents", "active_bans", "list_actions", "cve_info", "event_stats"}
+var investigateTools = []string{"evidence", "timeline", "related_keys", "query_events", "get_incident", "list_incidents", "active_bans", "list_actions", "cve_info", "event_stats", "scores"}
 
 const submitTool = "submit_assessment"
 
