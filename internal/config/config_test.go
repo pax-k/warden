@@ -145,3 +145,16 @@ func TestStoreRetention(t *testing.T) {
 		}
 	}
 }
+
+func TestLLMDailyTokens(t *testing.T) {
+	c, err := Parse([]byte(base))
+	if err != nil || c.LLM.DailyTokens != 0 {
+		t.Fatalf("default must be no shared cap: %v %v", c.LLM, err)
+	}
+	if c, err = Parse([]byte(base + "llm: {daily_tokens: 500000}\n")); err != nil || c.LLM.DailyTokens != 500000 {
+		t.Fatalf("%v %v", c, err)
+	}
+	if _, err = Parse([]byte(base + "llm: {daily_tokens: -1}\n")); err == nil || !strings.Contains(err.Error(), "llm.daily_tokens") {
+		t.Fatalf("negative accepted: %v", err)
+	}
+}
