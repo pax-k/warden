@@ -13,7 +13,8 @@ PORT=9480
 hub() {
   id warden-hub >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin warden-hub
   install -d -m 0755 /etc/warden
-  if [ ! -f /etc/warden/hub-ca.pem ]; then
+  # A new CA and certificate when missing or expiring within a day (they last 7 days).
+  if ! openssl x509 -checkend 86400 -noout -in /etc/warden/hub-cert.pem >/dev/null 2>&1; then
     local t
     t=$(mktemp -d)
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 7 \
@@ -41,21 +42,23 @@ EOF
   systemctl daemon-reload
   systemctl enable warden-hub >/dev/null 2>&1
   systemctl restart warden-hub
+  local up=0
   for _ in $(seq 1 20); do
-    curl -s -o /dev/null --cacert /etc/warden/hub-ca.pem "https://127.0.0.1:$PORT/metrics" && break
+    # curl fails on a TLS error; a 401 without the token means the hub answers.
+    curl -s -o /dev/null --cacert /etc/warden/hub-ca.pem "https://127.0.0.1:$PORT/metrics" && { up=1; break; }
     sleep 1
   done
-  systemctl is-active --quiet warden-hub || { journalctl -u warden-hub -n 30 --no-pager >&2; exit 1; }
+  [ $up = 1 ] || { echo "hub does not answer over TLS on :$PORT" >&2; journalctl -u warden-hub -n 30 --no-pager >&2; exit 1; }
   echo "hub: warden-hub on :$PORT with TLS"
 }
 
-# key HOST FILE: the key is printed once by `hub key add`; keep only the
-# token-shaped word of its output, in FILE, and print nothing.
+# key HOST FILE: the key is printed once by `hub key add`; keep it in FILE
+# and print nothing.
 key() {
   local host=$1 out=$2 k
   sudo -u warden-hub warden hub key revoke "$host" --hub-config /etc/warden/hub.yaml >/dev/null 2>&1 || true
-  k=$(sudo -u warden-hub warden hub key add "$host" --hub-config /etc/warden/hub.yaml 2>/dev/null |
-    grep -oE '[A-Za-z0-9_-]{32,}' | head -n 1)
+  # The key is the first line on stdout; the notes go to stderr.
+  k=$(sudo -u warden-hub warden hub key add "$host" --hub-config /etc/warden/hub.yaml 2>/dev/null | head -n 1)
   [ -n "$k" ] || { echo "hub key add $host printed no key" >&2; exit 1; }
   (umask 077; printf '%s\n' "$k" > "$out")
   echo "hub: key made for $host"

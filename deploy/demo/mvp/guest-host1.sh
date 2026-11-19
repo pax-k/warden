@@ -156,6 +156,9 @@ echo "== host 1: warden eval --jev (thresholds for the cascade)"
 set -a; . "$f"; set +a
 ( cd "$SRC" && warden eval -c /etc/warden/warden.yaml --jev --no-forecaster \
     --corpus testdata/eval/corpus.yaml --root . --thresholds /var/lib/warden/eval-thresholds.yaml ) > /opt/warden-mvp/eval-setup.txt
+[ -f /var/lib/warden/eval-thresholds.yaml ] || {
+  echo "warden eval wrote no thresholds: the scorer gave no answers (is Jev reachable, is TYPESAFE_API_KEY right?)" >&2
+  cat /opt/warden-mvp/eval-setup.txt >&2; exit 1; }
 chown warden:warden /var/lib/warden/eval-thresholds.yaml
 tail -n 4 /opt/warden-mvp/eval-setup.txt
 

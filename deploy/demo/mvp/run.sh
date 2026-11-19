@@ -29,7 +29,6 @@ failed=0
 h1() { limactl shell --workdir / "$VM1" sudo bash -c "$1"; }
 h2() { limactl shell --workdir / "$VM2" sudo bash -c "$1"; }
 ctl1() { h1 "sudo -u warden warden ctl $*"; }
-ctl2() { h2 "sudo -u warden warden ctl $*"; }
 
 pass() { echo "  PASS  step $1: $2"; RESULTS+=("$1 PASS $2"); }
 fail() { echo "  FAIL  step $1: $2"; RESULTS+=("$1 FAIL $2"); failed=1; }
@@ -48,13 +47,16 @@ wait_for() {
 # run so a rule's quiet window from an earlier run doesn't hide them.
 # Kept in build/demo-mvp/addrs, so single steps after a setup use the same ones.
 ADDRS=build/demo-mvp/addrs
-if [ -f "$ADDRS" ] && [ "${1:-all}" != all ] && [ "${1:-all}" != setup ]; then
+# The mode is kept too, so a single step after `FAKE=1 run.sh setup` keeps
+# its fake-mode notes.
+case "${1:-all}" in [0-9]*) single=1 ;; *) single=0 ;; esac
+if [ -f "$ADDRS" ] && [ $single = 1 ]; then
   . "$ADDRS"
 else
   A="198.51.100.$((RANDOM % 200 + 20))"   # the web attacker
   B="203.0.113.$((RANDOM % 200 + 20))"    # the SSH login after failures
   C="198.51.100.$((RANDOM % 19 + 1))"     # the CVE probe answered 200
-  mkdir -p "$(dirname "$ADDRS")" && printf 'A=%s\nB=%s\nC=%s\n' "$A" "$B" "$C" >| "$ADDRS"
+  mkdir -p "$(dirname "$ADDRS")" && printf 'A=%s\nB=%s\nC=%s\nMODE=%s\n' "$A" "$B" "$C" "$MODE" >| "$ADDRS"
 fi
 
 setup() {
@@ -148,9 +150,11 @@ step4() {
   n=$(rules_of "src_ip:$A" | tr ',' '\n' | grep -c .)
   ev=$(api1 "/v1/incidents/$id/evidence" | jq -r '.hash // empty')
   echo "  src_ip:$A ($id): $n rules, evidence $ev"
-  if [ "$n" -ge 4 ] && [ -n "$ev" ]; then
-    echo "  the web steps (probe, upload, flagged file, its requests) are one incident with evidence"
+  if [ -z "$id" ] || [ -z "$ev" ] || [ "$n" -lt 4 ]; then
+    fail 4 "the web incident src_ip:$A has $n rules and evidence '${ev:-none}'"
+    return
   fi
+  echo "  the web steps (probe, upload, flagged file, its requests) are one incident with evidence"
   # The shell and the crash are keyed by user|exe and by comm, not by address.
   if [[ "$(rules_of "src_ip:$A")" == *exec-service* ]]; then
     pass 4 "one incident holds the web, exec and fault signals"
@@ -209,7 +213,8 @@ step8() {
   watch=$(api1 /v1/watches | jq -r '[.[]? | select(.by == "agent:compromise")] | length')
   out=$(h1 "journalctl -u warden --since -3min -o cat | grep -c 'urgent: Possible compromise: deploy from $B'")
   local audit
-  audit=$([ -n "$item" ] && ctl1 "agent show $item" | grep -c 'auditor.sshd\|sshd audit' || echo 0)
+  audit=0
+  [ -n "$item" ] && audit=$(ctl1 "agent show $item" | grep -c 'auditor.sshd\|sshd audit')
   if [ -n "$item" ] && [ "${watch:-0}" -gt 0 ] && [ "${out:-0}" -gt 0 ] && [ "${audit:-0}" -gt 0 ]; then
     pass 8 "urgent item $item, $watch agent watch(es), sshd audit in the item, on notifier.stdout$([ "$MODE" = fake ] && echo ' (summary by chat.offline)')"
   else
@@ -238,10 +243,11 @@ step10() {
   echo "== 10. The operator rejects a proposal; the agent reviews the rule (A3a)"
   local act it
   act=$(api1 '/v1/actions?status=pending' | jq -r --arg t "$B" '[.[] | select(.kind == "block_ip" and .target == $t and (.by | startswith("rule:")))][0].id // empty')
-  [ -n "$act" ] && ctl1 "reject $act" >/dev/null
+  [ -n "$act" ] || { fail 10 "no pending rule proposal for $B to reject"; return; }
+  ctl1 "reject $act" >/dev/null
   until_ok 40 "ctl1 'agent inbox --state all' | jq -e '.[] | select(.job == \"review\" and .ref == \"$act\")'"
   it=$(ctl1 'agent inbox --state all' | jq -r --arg r "$act" '[.[] | select(.job == "review" and .ref == $r)][0] | "\(.kind): \(.title)"')
-  if [ -z "$act" ] || [ -z "$it" ] || [ "$it" = "null: null" ]; then
+  if [ -z "$it" ] || [ "$it" = "null: null" ]; then
     fail 10 "rejected '$act'; no review item"
   elif [[ "$it" == *"no narrower rule"* ]]; then
     note 10 "rejected $act; review ran: $it. The narrower draft needs a model (chat.offline drafts nothing)"
