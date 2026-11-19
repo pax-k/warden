@@ -376,12 +376,16 @@ steps() {
 }
 
 # keys: the key values in this environment, one per line, for grep -f.
-# Never printed: they only go to grep's stdin.
+# Never printed: they only go to grep's stdin. In fake mode the stand-in
+# Jev key that host 1's setup writes to warden.env is checked too, so the
+# check reads the VMs' logs in every run.
 keys() {
   local v
   for v in "${ANTHROPIC_API_KEY:-}" "${TYPESAFE_API_KEY:-}"; do
     [ ${#v} -ge 8 ] && printf '%s\n' "$v"
   done
+  [ "$MODE" = fake ] && printf '%s\n' demo-fake-not-a-key
+  return 0
 }
 # The logs the leak check reads on each host (missing ones are skipped).
 LEAK_LOGS='/var/log/nginx /var/log/php*-fpm.log /var/log/audit'
