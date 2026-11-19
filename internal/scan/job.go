@@ -50,6 +50,10 @@ type Report struct {
 	// id: their clean scan (I8c). Draft hits are never findings or events.
 	Drafts map[string]*DraftResult `json:"drafts,omitempty"`
 	Hits   []Hit                   `json:"hits"`
+	// Clean is the scan of scan.clean_roots, the known-clean copies a new
+	// pack is backtested on (I7b). Its hits are false positives, never
+	// findings.
+	Clean *CleanRun `json:"clean,omitempty"`
 }
 
 // DraftResult is one draft's clean scan: how many files it matched, and
@@ -82,6 +86,16 @@ func DraftPack(d Draft) (Pack, error) {
 	return Pack{ID: DraftPrefix + d.ID, Source: d.Source, rules: compiled}, nil
 }
 
+// CleanRun is one run's scan of the clean roots.
+type CleanRun struct {
+	Roots   []string `json:"roots"`
+	Files   int      `json:"files"`
+	Scanned int      `json:"scanned"`
+	Hits    []Hit    `json:"hits"`
+	// DroppedHits are hits beyond MaxHits, counted and not sent.
+	DroppedHits int `json:"dropped_hits,omitempty"`
+}
+
 // Hit is one file matching one rule.
 type Hit struct {
 	Rule   string    `json:"rule"`
@@ -92,6 +106,11 @@ type Hit struct {
 	// New is set when the file was read this run (new or changed), not
 	// taken from the cache. Only new hits become events.
 	New bool `json:"new,omitempty"`
+	// Unchanged is set when the file is the same as in the previous run,
+	// which this rule did not match: only the rules changed. For a new
+	// pack, such hits on long-standing files are its likely false
+	// positives (the backtest on "the previous clean run").
+	Unchanged bool `json:"unchanged,omitempty"`
 }
 
 // Options are one run's roots and caps.
@@ -105,7 +124,9 @@ type Options struct {
 	Budget      time.Duration
 	// CachePath is the mtime + hash cache ("" runs without one).
 	CachePath string
-	Clock     clock.Clock
+	// CleanRoots are scanned after Roots; their hits go to Report.Clean.
+	CleanRoots []string
+	Clock      clock.Clock
 }
 
 // cache is kept between runs: per file its size, mtime, hash and the rule
@@ -144,21 +165,27 @@ func rulesKey(packs []Pack) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func loadCache(path, rules string) *cache {
-	c := &cache{Rules: rules, Files: map[string]cacheEntry{}}
+// loadCache returns the cache for these rules, and the previous run's
+// entries whatever its rules were (to tell which hits only a rule change
+// brought).
+func loadCache(path, rules string) (c *cache, prev map[string]cacheEntry) {
+	c = &cache{Rules: rules, Files: map[string]cacheEntry{}}
 	if path == "" {
-		return c
+		return c, nil
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return c
+		return c, nil
 	}
 	var old cache
-	if json.Unmarshal(b, &old) != nil || old.Rules != rules || old.Files == nil {
-		return c // unreadable, or other rules: start again
+	if json.Unmarshal(b, &old) != nil || old.Files == nil {
+		return c, nil // unreadable: start again
 	}
-	old.Files, c.Files = nil, old.Files
-	return c
+	if old.Rules != rules {
+		return c, old.Files // other rules: read every file again
+	}
+	c.Files = old.Files
+	return c, old.Files
 }
 
 func (c *cache) save(path string) error {
@@ -189,7 +216,7 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 	}
 	rep := Report{Started: clk.Now(), Roots: o.Roots, Hits: []Hit{}}
 	deadline := rep.Started.Add(o.Budget)
-	old := loadCache(o.CachePath, rulesKey(packs))
+	old, prevRun := loadCache(o.CachePath, rulesKey(packs))
 	next := &cache{Rules: old.Rules, Files: map[string]cacheEntry{}}
 	seen := map[string]bool{}
 	for _, p := range packs {
@@ -200,25 +227,31 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 			rep.Drafts[id] = &DraftResult{}
 		}
 	}
+	// hits is where visit puts hits: the report's, or the clean run's.
+	hits, dropped := &rep.Hits, &rep.DroppedHits
 
+	addHit := func(h Hit) {
+		if rest, ok := strings.CutPrefix(h.Rule, DraftPrefix); ok {
+			// A draft's hit counts toward its clean scan only (I8c), and
+			// only in the roots.
+			did, _, _ := strings.Cut(rest, "-")
+			if dr := rep.Drafts[did]; dr != nil && hits == &rep.Hits {
+				dr.Matched++
+				if len(dr.Paths) < maxDraftPaths {
+					dr.Paths = append(dr.Paths, h.Path)
+				}
+			}
+			return
+		}
+		if len(*hits) >= MaxHits {
+			*dropped++
+			return
+		}
+		*hits = append(*hits, h)
+	}
 	addHits := func(ids []string, path string, e cacheEntry, isNew bool) {
 		for _, id := range ids {
-			if rest, ok := strings.CutPrefix(id, DraftPrefix); ok {
-				// A draft's hit counts toward its clean scan only.
-				did, _, _ := strings.Cut(rest, "-")
-				if dr := rep.Drafts[did]; dr != nil {
-					dr.Matched++
-					if len(dr.Paths) < maxDraftPaths {
-						dr.Paths = append(dr.Paths, path)
-					}
-				}
-				continue
-			}
-			if len(rep.Hits) >= MaxHits {
-				rep.DroppedHits++
-				continue
-			}
-			rep.Hits = append(rep.Hits, Hit{Rule: id, Path: path, SHA256: e.SHA256, Size: e.Size, MTime: e.MTime, New: isNew})
+			addHit(Hit{Rule: id, Path: path, SHA256: e.SHA256, Size: e.Size, MTime: e.MTime, New: isNew})
 		}
 	}
 	visit := func(path string, d fs.DirEntry, err error) error {
@@ -273,8 +306,14 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 		next.Files[path] = e
 		rep.Scanned++
 		// Same content, same rule: the daemon has seen this hit already.
+		// Same content, rule that did not match it last run: only the
+		// rules changed.
+		last, ran := prevRun[path]
 		for _, id := range ids {
-			addHits([]string{id}, path, e, !(had && prev.SHA256 == e.SHA256 && slices.Contains(prev.Hits, id)))
+			h := Hit{Rule: id, Path: path, SHA256: e.SHA256, Size: e.Size, MTime: e.MTime,
+				New: !(had && prev.SHA256 == e.SHA256 && slices.Contains(prev.Hits, id))}
+			h.Unchanged = ran && !last.Incomplete && last.SHA256 == e.SHA256 && !slices.Contains(last.Hits, id)
+			addHit(h)
 		}
 		return nil
 	}
@@ -326,12 +365,34 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 			break
 		}
 	}
-	sort.SliceStable(rep.Hits, func(i, j int) bool {
-		if rep.Hits[i].Path != rep.Hits[j].Path {
-			return rep.Hits[i].Path < rep.Hits[j].Path
+	if walkErr == nil && !rep.Partial && len(o.CleanRoots) > 0 && len(o.Files) == 0 {
+		// The clean copies, with what the budget left. Their files are
+		// counted apart from the roots'.
+		c := &CleanRun{Roots: o.CleanRoots, Hits: []Hit{}}
+		hits, dropped = &c.Hits, &c.DroppedHits
+		files, scanned, cached, skipped := rep.Files, rep.Scanned, rep.Cached, rep.Skipped
+		for _, root := range o.CleanRoots {
+			start := root
+			if !strings.HasSuffix(start, "/") {
+				start += "/"
+			}
+			if err := filepath.WalkDir(start, visit); err != nil {
+				if errors.Is(err, errBudget) {
+					rep.Partial = true
+				} else {
+					walkErr = err
+				}
+				break
+			}
 		}
-		return rep.Hits[i].Rule < rep.Hits[j].Rule
-	})
+		c.Files, c.Scanned = rep.Files-files, rep.Scanned-scanned
+		rep.Files, rep.Scanned, rep.Cached, rep.Skipped = files, scanned, cached, skipped
+		rep.Clean = c
+	}
+	sortHits(rep.Hits)
+	if rep.Clean != nil {
+		sortHits(rep.Clean.Hits)
+	}
 	rep.Finished = clk.Now()
 	if walkErr != nil {
 		return rep, walkErr
@@ -340,6 +401,15 @@ func Run(ctx context.Context, o Options, packs []Pack) (Report, error) {
 		return rep, fmt.Errorf("scan cache %s: %w", o.CachePath, err)
 	}
 	return rep, nil
+}
+
+func sortHits(hs []Hit) {
+	sort.SliceStable(hs, func(i, j int) bool {
+		if hs[i].Path != hs[j].Path {
+			return hs[i].Path < hs[j].Path
+		}
+		return hs[i].Rule < hs[j].Rule
+	})
 }
 
 // readCapped reads at most max bytes of a regular file: one that grew past
