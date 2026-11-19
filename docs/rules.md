@@ -169,7 +169,10 @@ event. Points under `min_value` never signal. Requests in all and per service
 are kept as series too, without signals, for `warden eval`. The host-wide
 series and the account profiles are saved every 10 minutes and at shutdown,
 so a restart keeps the warm baseline. The minutes the daemon was down are
-not counted as quiet.
+not counted as quiet. An event dated more than two minutes ahead of the
+clock counts in the current minute and is counted
+(`warden_detector_future_events_total`), so one future-dated line can't
+fill the history with quiet minutes.
 
 ## Labels
 

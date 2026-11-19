@@ -35,6 +35,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pax-k/warden/pkg/clock"
 	"github.com/pax-k/warden/pkg/model"
 	"github.com/pax-k/warden/pkg/module"
 )
@@ -74,6 +75,7 @@ const (
 	sampleIDs       = 20  // event ids kept per series and minute for evidence
 	saveEveryMinute = 10  // closed minutes between state saves
 	maxGapMinutes   = 7 * 24 * 60
+	maxAhead        = 2 * time.Minute // event times further ahead of the clock are not trusted
 )
 
 type config struct {
@@ -164,10 +166,11 @@ type state struct {
 
 // Detector implements module.Detector, module.RuleLister and module.Runner.
 type Detector struct {
-	cfg  config
-	fc   Forecaster
-	deps module.Deps
-	log  *slog.Logger
+	cfg   config
+	fc    Forecaster
+	deps  module.Deps
+	log   *slog.Logger
+	clock clock.Clock
 
 	mu       sync.Mutex
 	minute   time.Time // start of the open minute; zero before the first event
@@ -193,7 +196,10 @@ func (d *Detector) Provision(ctx context.Context, deps module.Deps, c module.Con
 	if deps.Name != "" {
 		cfg.StateName += ":" + deps.Name
 	}
-	d.cfg, d.deps, d.fc = cfg, deps, EWMA{K: cfg.K}
+	d.cfg, d.deps, d.fc, d.clock = cfg, deps, EWMA{K: cfg.K}, deps.Clock
+	if d.clock == nil {
+		d.clock = clock.Real{}
+	}
 	d.log = deps.Log
 	if d.log == nil {
 		d.log = slog.Default()
@@ -212,6 +218,16 @@ func (d *Detector) Observe(e *model.Event) []model.Signal {
 	defer d.mu.Unlock()
 	var sigs []model.Signal
 	t := e.Time.UTC().Truncate(time.Minute)
+	if e.Time.After(d.clock.Now().Add(maxAhead)) {
+		// A timestamp from the future (clock skew, or a log line someone
+		// shaped) must not move the minute ahead: the jump would fill the
+		// history with quiet minutes, or reset it, and blind the baseline.
+		// It counts in the open minute.
+		d.deps.Add(`warden_detector_future_events_total{rule="baseline"}`, 1)
+		if !d.minute.IsZero() {
+			t = d.minute
+		}
+	}
 	switch {
 	case d.minute.IsZero():
 		d.minute = t

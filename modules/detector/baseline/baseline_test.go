@@ -69,7 +69,7 @@ type counts struct {
 }
 
 func (c *counts) add(name string, n uint64) { c.mu.Lock(); c.m[name] += n; c.mu.Unlock() }
-func (c *counts) get(name string) uint64   { c.mu.Lock(); defer c.mu.Unlock(); return c.m[name] }
+func (c *counts) get(name string) uint64    { c.mu.Lock(); defer c.mu.Unlock(); return c.m[name] }
 
 func newDetector(t *testing.T, yml string, st module.StateStore, c *counts) *Detector {
 	t.Helper()
@@ -82,7 +82,7 @@ func newDetector(t *testing.T, yml string, st module.StateStore, c *counts) *Det
 		cfg = n.Content[0]
 	}
 	d := &Detector{}
-	deps := module.Deps{Name: "test", State: st}
+	deps := module.Deps{Name: "test", State: st, Clock: testClock{}}
 	if c != nil {
 		deps.Count = c.add
 	}
@@ -287,5 +287,50 @@ func TestConfig(t *testing.T) {
 		if r.Mode != "monitor" || r.Proposes != "" {
 			t.Fatalf("default rule: %+v", r)
 		}
+	}
+}
+
+// testClock is far ahead of the synthetic events, so none is "from the future".
+type testClock struct{}
+
+func (testClock) Now() time.Time { return t0.Add(365 * 24 * time.Hour) }
+
+// nowClock follows the events, as the engine's clock does in replay and live.
+type nowClock struct{ t *time.Time }
+
+func (c nowClock) Now() time.Time { return *c.t }
+
+func TestFutureTimestampDoesNotBlind(t *testing.T) {
+	c := &counts{m: map[string]uint64{}}
+	var now time.Time
+	d := &Detector{}
+	var n yaml.Node
+	yaml.Unmarshal([]byte("{warmup: 2h, history: 6h}"), &n)
+	if err := d.Provision(context.Background(), module.Deps{Clock: nowClock{&now}, Count: c.add}, n.Content[0]); err != nil {
+		t.Fatal(err)
+	}
+	feed := func(e *model.Event) []model.Signal { now = e.Time; return d.Observe(e) }
+	for m := range 180 {
+		at := t0.Add(time.Duration(m) * time.Minute)
+		for i := range 1 + m%3 {
+			feed(fail(at.Add(time.Duration(i)*time.Second), fmt.Sprintf("203.0.113.%d", 1+(m+i)%5), "root"))
+		}
+	}
+	// One line dated two days ahead: counted, but the minute does not move.
+	future := fail(t0.Add(48*time.Hour), "203.0.113.9", "root")
+	if sigs := d.Observe(future); len(sigs) != 0 || !d.minute.Equal(t0.Add(179*time.Minute)) {
+		t.Fatalf("future event moved the minute to %s", d.minute)
+	}
+	if c.get(`warden_detector_future_events_total{rule="baseline"}`) != 1 {
+		t.Fatal("future event not counted")
+	}
+	var sigs []model.Signal
+	start := t0.Add(180 * time.Minute)
+	for i := range 120 {
+		sigs = append(sigs, feed(fail(start.Add(time.Duration(i*5)*time.Second), fmt.Sprintf("192.0.2.%d", i%60+1), "u"))...)
+	}
+	sigs = append(sigs, feed(fail(start.Add(11*time.Minute), "203.0.113.1", "root"))...)
+	if rules(sigs)[RuleAuthFail] != 1 {
+		t.Fatalf("the spray after a future-dated line: %v", rules(sigs))
 	}
 }
