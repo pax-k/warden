@@ -8,10 +8,10 @@
 package uaclass
 
 import (
-	"sync/atomic"
 	_ "embed"
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	"gopkg.in/yaml.v3"
 )

@@ -22,7 +22,7 @@ func backtestKey(id string) string          { return "pack_backtest:" + id }
 // storedBacktest is what is kept per pack: the summary and the full result.
 type storedBacktest struct {
 	Summary core.BacktestSummary `json:"summary"`
-	Result  *simulate.Result       `json:"result,omitempty"`
+	Result  *simulate.Result     `json:"result,omitempty"`
 }
 
 // applyOverrides applies the operator's promotions/demotions, which are kept
