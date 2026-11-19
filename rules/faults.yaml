@@ -1,0 +1,60 @@
+# Service faults (E2): a service that keeps crashing. Faults have no source
+# address, so these rules alert and never propose a ban. parser.fault makes
+# the events (kernel segfaults and OOM kills, core dumps, unit crashes,
+# nginx and PHP-FPM workers killed by a signal, PHP memory limits, JVM fatal
+# errors). An operator's own restarts (planned=true) don't count.
+rules:
+  - id: service-crash-loop
+    description: A service crashed 5 times in 10 minutes
+    type: event_count
+    match: { kind: service.fault }
+    when: 'fields["planned"] != "true"'
+    group_by: comm
+    count: 5
+    timespan: 10m
+    severity: high
+    labels: { confidence: 2, spoofable: 1, attack: [T1499.004], attack_version: v19 }
+
+tests:
+  - name: nginx workers killed by SIGSEGV five times
+    log_type: fault
+    log: |
+      2026/11/18 10:02:00 [alert] 1234#0: worker process 5679 exited on signal 11
+      2026/11/18 10:02:10 [alert] 1234#0: worker process 5680 exited on signal 11
+      2026/11/18 10:02:20 [alert] 1234#0: worker process 5681 exited on signal 11
+      Nov 18 10:02:30 web1 kernel: [123456.7] nginx[5682]: segfault at 0 ip 000055d1c0a1b2c3 sp 00007ffd1a2b3c40 error 4 in nginx[55d1c0a00000+120000]
+      2026/11/18 10:02:40 [alert] 1234#0: worker process 5683 exited on signal 6
+    expect:
+      rules: { service-crash-loop: 1 }
+      incidents: 1
+      keys: ["comm:nginx"]
+
+  - name: PHP-FPM children, a core dump and a unit crash count per program
+    log_type: fault
+    log: |
+      [18-Nov-2026 10:03:00] WARNING: [pool www] child 6002 exited on signal 11 (SIGSEGV - core dumped) after 1.2 seconds from start
+      [18-Nov-2026 10:03:05] WARNING: [pool www] child 6003 exited on signal 11 (SIGSEGV - core dumped) after 1.2 seconds from start
+      Nov 18 10:03:10 web1 systemd-coredump[7100]: Process 7003 (java) of user 998 dumped core.
+      Nov 18 10:03:11 web1 systemd[1]: jira.service: Main process exited, code=dumped, status=11/SEGV
+      Nov 18 10:03:12 web1 kernel: Out of memory: Killed process 7001 (java) total-vm:8123456kB
+    expect:
+      rules: {}
+
+  - name: an operator restarting nginx five times is not a crash loop
+    log_type: fault
+    log: |
+      Nov 18 10:04:00 web1 systemd[1]: Stopping nginx.service - A high performance web server...
+      Nov 18 10:04:10 web1 systemd[1]: Stopping nginx.service - A high performance web server...
+      Nov 18 10:04:20 web1 systemd[1]: Stopping nginx.service - A high performance web server...
+      Nov 18 10:04:30 web1 systemd[1]: Stopping nginx.service - A high performance web server...
+      Nov 18 10:04:40 web1 systemd[1]: Stopping nginx.service - A high performance web server...
+    expect:
+      rules: {}
+
+  - name: JVM fatal errors and PHP memory limits are faults too
+    log_type: fault
+    log: |
+      # A fatal error has been detected by the Java Runtime Environment:
+      [18-Nov-2026 10:05:00 UTC] PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted (tried to allocate 20480 bytes)
+    expect:
+      rules: {}

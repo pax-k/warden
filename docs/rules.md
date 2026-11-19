@@ -61,9 +61,37 @@ Every event kind is declared once, in `pkg/model/kinds.go`, with the module
 that emits it and its usual fields: `auth.fail`, `auth.ok`,
 `auth.invalid_user`, `auth.preauth_disconnect` (parser.sshd), `http.req`
 (parser.nginx, and parser.json or parser.regex mapped onto it),
-`integration.finding`, and `service.fault` and `proc.exec` for parsers still
-to come. `derived.*` is kept for events warden derives from others, and
+`integration.finding`, `service.fault` (parser.fault, below), and
+`proc.exec` for a parser still to come. `derived.*` is kept for events warden derives from others, and
 `custom.*` is yours. `parser.regex` and `parser.json` refuse any other kind.
+
+### Service faults
+
+`parser.fault` turns crashes into `service.fault` events, whatever the
+runtime. These events have no `src_ip`, so rules on them alert and never
+ban. The fields are `fault` (`segv`, `abort`, `core`, `oom`, `memlimit`,
+`jvm-fatal`, `restart`, `signal`), `comm` (the program, always set), `unit`,
+`pid`, `uid`, `signal`, `origin` (`kernel`, `systemd-coredump`, `systemd`,
+`nginx`, `php-fpm`, `php`, `jvm`), `pool` (PHP-FPM) and `planned` (`true`
+for an operator's `systemctl restart`). It reads:
+
+| Origin | Example line |
+|---|---|
+| kernel | `nginx[5678]: segfault at 0 ip … error 4 in nginx[…]`, `traps: … general protection`, `Out of memory: Killed process 5678 (php-fpm8.2)` |
+| systemd-coredump | `Process 5678 (java) of user 998 dumped core.` (the journal's `COREDUMP_*` fields when there) |
+| systemd (PID 1) | `jira.service: Main process exited, code=dumped, status=11/SEGV`, `… Scheduled restart job …`, `Stopping nginx.service …` (planned) |
+| nginx error log | `[alert] 1234#0: worker process 5678 exited on signal 11` |
+| PHP-FPM log | `WARNING: [pool www] child 5678 exited on signal 11 (SIGSEGV …)` |
+| PHP error log | `PHP Fatal error:  Allowed memory size of … exhausted` |
+| JVM | `# A fatal error has been detected by the Java Runtime Environment` |
+
+From the journal, records are tagged `fault` only when journald itself says
+they come from the kernel, from `systemd-coredump` running as root, or from
+PID 1, so `logger -t kernel …` can't make one. From files, the source's
+`tag: fault` decides. A user who can write to those files can make a fault
+event, which costs an alert. `rules/faults.yaml` ships
+`service-crash-loop`: 5 unplanned faults of one program in 10 minutes, high,
+alert only.
 
 ### Logs in other formats
 

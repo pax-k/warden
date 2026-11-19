@@ -35,10 +35,26 @@ sources:
     module: source.file
     tag: nginx
     config: { path: /var/log/nginx/access.log }
+  # Service faults (E2): segfaults, core dumps, OOM kills and unit crashes
+  # from the kernel, systemd-coredump and PID 1 (journald trusts only those),
+  # and nginx's and PHP-FPM's own reports. parser.fault makes them
+  # service.fault events; they alert, never ban.
+  - name: journal-faults
+    module: source.journald
+    config: { kernel: true, matches: [[SYSLOG_IDENTIFIER=systemd-coredump], [_PID=1]] }
+  - name: nginx-errors
+    module: source.file
+    tag: fault
+    config: { path: /var/log/nginx/error.log }
+  # - name: php-fpm
+  #   module: source.file
+  #   tag: fault
+  #   config: { path: /var/log/php8.2-fpm.log }
 
 parsers:
   - module: parser.sshd
   - module: parser.nginx
+  - module: parser.fault                # tags: [fault] by default
   # Other formats are config: parser.json maps JSON paths onto events (Caddy,
   # Traefik, Docker, app logs), parser.regex maps named captures. Examples
   # with tests: packs/examples/example-caddy-json.yaml, example-app-regex.yaml.

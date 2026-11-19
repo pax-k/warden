@@ -1,0 +1,3 @@
+# A fatal error has been detected by the Java Runtime Environment:
+#
+#  SIGSEGV (0xb) at pc=0x00007f0a1b2c3d4e, pid=7004, tid=7005

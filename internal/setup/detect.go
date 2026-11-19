@@ -22,6 +22,7 @@ type Facts struct {
 	OS         string      // PRETTY_NAME from os-release
 	AuthLog    string      // file to tail for sshd; "" with Journald
 	Journald   bool        // read sshd from the journal instead
+	Faults     bool        // journalctl is here: read service faults from the journal
 	Logs       []LogSource // other service logs (nginx, Apache, Caddy, Traefik)
 	Profiles   []Pick      // the profiles warden.yaml names, with reasons
 	NeverTouch []Seed      // addresses that must never be banned
@@ -126,6 +127,7 @@ func Detect(s System, o Options) (Facts, error) {
 			break
 		}
 	}
+	f.Faults = s.hasCommand("journalctl")
 	return f, nil
 }
 

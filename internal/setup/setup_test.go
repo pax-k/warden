@@ -19,12 +19,12 @@ import (
 
 	_ "github.com/pax-k/warden/modules/actuator/dryrun"
 	_ "github.com/pax-k/warden/modules/analyst/anthropic"
-	_ "github.com/pax-k/warden/modules/chat/anthropic"
 	_ "github.com/pax-k/warden/modules/auditor/listeners"
 	_ "github.com/pax-k/warden/modules/auditor/sshd"
 	_ "github.com/pax-k/warden/modules/auditor/suid"
 	_ "github.com/pax-k/warden/modules/auditor/sysctl"
 	_ "github.com/pax-k/warden/modules/auditor/updates"
+	_ "github.com/pax-k/warden/modules/chat/anthropic"
 	_ "github.com/pax-k/warden/modules/detector/pathprobe"
 	_ "github.com/pax-k/warden/modules/detector/threshold"
 	_ "github.com/pax-k/warden/modules/enricher/cdncheck"
@@ -33,6 +33,7 @@ import (
 	_ "github.com/pax-k/warden/modules/enricher/warninglist"
 	_ "github.com/pax-k/warden/modules/notifier/stdout"
 	_ "github.com/pax-k/warden/modules/notifier/webhook"
+	_ "github.com/pax-k/warden/modules/parser/fault"
 	_ "github.com/pax-k/warden/modules/parser/json"
 	_ "github.com/pax-k/warden/modules/parser/nginx"
 	_ "github.com/pax-k/warden/modules/parser/sshd"
@@ -477,7 +478,7 @@ func TestRenderEveryProfile(t *testing.T) {
 	for _, p := range cfg.Parsers {
 		parsers = append(parsers, p.DisplayName())
 	}
-	if !slices.Equal(parsers, []string{"parser.sshd", "parser.nginx", "caddy", "traefik"}) {
+	if !slices.Equal(parsers, []string{"parser.fault", "parser.sshd", "parser.nginx", "caddy", "traefik"}) {
 		t.Errorf("parsers %v", parsers)
 	}
 	if !strings.Contains(string(out), "profiles: [ssh, nginx, caddy, traefik]") || !strings.Contains(string(out), "#   caddy, because caddy: test.") {
@@ -536,6 +537,36 @@ scorer: { enabled: true, module: scorer.jev }
 	for _, r := range Doctor(context.Background(), h.sys(), "/etc/warden/warden.yaml", nil) {
 		if r.Check == "sends scorer.jev" && strings.Contains(r.Detail, "idle") {
 			t.Fatalf("with the key in warden.env: %q", r.Detail)
+		}
+	}
+}
+
+func TestCheckFaultSource(t *testing.T) {
+	parse := func(yml string) *config.Config {
+		t.Helper()
+		cfg, err := config.Parse([]byte(yml))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	base := "parsers: [{module: parser.sshd}%s]\nsources: [%s]\nenforcer: {actuators: [{module: actuator.dryrun}]}\n"
+	for _, tt := range []struct {
+		parsers, sources string
+		want             string
+	}{
+		{"", "{name: a, module: source.file, tag: sshd, config: {path: /x}}", ""},
+		{", {module: parser.fault}", "{name: a, module: source.file, tag: sshd, config: {path: /x}}", "info"},
+		{", {module: parser.fault}", "{name: f, module: source.journald, config: {kernel: true}}", "ok"},
+		{", {module: parser.fault, config: {tags: [crash]}}", "{name: e, module: source.file, tag: crash, config: {path: /x}}", "ok"},
+	} {
+		rs := checkFaultSource(parse(fmt.Sprintf(base, tt.parsers, tt.sources)))
+		got := ""
+		if len(rs) == 1 {
+			got = rs[0].Status
+		}
+		if got != tt.want {
+			t.Errorf("%s / %s: %+v, want %q", tt.parsers, tt.sources, rs, tt.want)
 		}
 	}
 }
