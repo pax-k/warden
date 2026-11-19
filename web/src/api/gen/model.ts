@@ -21,6 +21,11 @@ export const KindIntegrationFinding = "integration.finding";
  */
 export const KindServiceFault = "service.fault";
 /**
+ * KindFileYara is a file that matched a YARA rule in a `warden scan`
+ * run (I7a). The scan job sends the hit; the daemon makes the event.
+ */
+export const KindFileYara = "file.yara";
+/**
  * KindProcExec is a process execution. Planned for E5 (auditd).
  */
 export const KindProcExec = "proc.exec";
@@ -29,7 +34,7 @@ export const KindProcExec = "proc.exec";
  * declared here once, with its owner and fields in Kinds. The dashboard gets
  * the same list through tygo (`make gen-types`).
  */
-export type Kind = typeof KindAuthFail | typeof KindAuthOK | typeof KindAuthInvalid | typeof KindAuthPreauth | typeof KindHTTPRequest | typeof KindIntegrationFinding | typeof KindServiceFault | typeof KindProcExec;
+export type Kind = typeof KindAuthFail | typeof KindAuthOK | typeof KindAuthInvalid | typeof KindAuthPreauth | typeof KindHTTPRequest | typeof KindIntegrationFinding | typeof KindServiceFault | typeof KindFileYara | typeof KindProcExec;
 export const FamilyDerived = "derived.";
 export const FamilyCustom = "custom.";
 /**
@@ -65,11 +70,18 @@ export const FieldSignal = "signal"; // SEGV, ABRT, …
 export const FieldOrigin = "origin"; // kernel, systemd-coredump, systemd, nginx, php-fpm, php, jvm
 export const FieldPlanned = "planned"; // "true" for an operator's restart
 export const FieldPool = "pool"; // PHP-FPM pool
+export const FieldFile = "file"; // absolute path of a scanned file
+export const FieldRule = "rule"; // the rule id that matched
+export const FieldPack = "pack"; // the rule's pack
+export const FieldSHA256 = "sha256"; // the file's content hash
+export const FieldAuthor = "author"; // the rule's author
+export const FieldLicense = "license"; // the rule's licence
+export const FieldSeverity = "severity";
 /**
  * Well-known event field names. Parsers that fill one of these use the
  * name here, so rules and detectors work the same on every log format.
  */
-export type Field = typeof FieldService | typeof FieldMethod | typeof FieldPort | typeof FieldPath | typeof FieldURI | typeof FieldStatus | typeof FieldBytes | typeof FieldReferer | typeof FieldUA | typeof FieldUAClass | typeof FieldProto | typeof FieldReason | typeof FieldInvalidUser | typeof FieldTitle | typeof FieldRef | typeof FieldFault | typeof FieldUnit | typeof FieldComm | typeof FieldPID | typeof FieldUID | typeof FieldSignal | typeof FieldOrigin | typeof FieldPlanned | typeof FieldPool;
+export type Field = typeof FieldService | typeof FieldMethod | typeof FieldPort | typeof FieldPath | typeof FieldURI | typeof FieldStatus | typeof FieldBytes | typeof FieldReferer | typeof FieldUA | typeof FieldUAClass | typeof FieldProto | typeof FieldReason | typeof FieldInvalidUser | typeof FieldTitle | typeof FieldRef | typeof FieldFault | typeof FieldUnit | typeof FieldComm | typeof FieldPID | typeof FieldUID | typeof FieldSignal | typeof FieldOrigin | typeof FieldPlanned | typeof FieldPool | typeof FieldFile | typeof FieldRule | typeof FieldPack | typeof FieldSHA256 | typeof FieldAuthor | typeof FieldLicense | typeof FieldSeverity;
 /**
  * KindInfo describes one event kind.
  */

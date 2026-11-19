@@ -411,22 +411,24 @@ func (a *annotated) Rules() []module.RuleInfo {
 func Apply(e *core.Engine, dirs []string, now time.Time) *Result {
 	res := Build(dirs, e.NonPackRuleIDs(), now)
 	e.SetPacks(res.Detectors, res.Modes, res.Info)
-	res.installData()
+	res.InstallData()
 	return res
 }
 
-// installData hands each data section (ua_classes) the content of the
+// InstallData hands each data section (ua_classes, yara) the content of the
 // active operator packs, so a reload that drops a pack drops its data too.
-func (res *Result) installData() {
+// Apply calls it; a job that only needs the data (warden scan) calls it
+// after Build.
+func (res *Result) InstallData() {
 	for _, name := range section.Names() {
 		sec, _ := section.Lookup(name)
 		if sec.Install == nil {
 			continue
 		}
-		var all []section.Rules
+		var all []section.Installed
 		for _, p := range res.active {
 			if r := p.Section(name); r != nil {
-				all = append(all, r)
+				all = append(all, section.Installed{PackID: p.Meta.ID, Rules: r})
 			}
 		}
 		if err := sec.Install(all); err != nil {
@@ -446,9 +448,13 @@ func (res *Result) setMode(packID, mode string) {
 	for i, d := range res.Detectors {
 		if a, ok := d.Detector.(*annotated); ok && packOf(d.Name) == packID {
 			res.Detectors[i].Detector = &annotated{Detector: a.Detector, p: a.p, mode: mode}
-			for _, id := range a.p.RuleIDs() {
-				res.Modes[id] = mode
-			}
+		}
+	}
+	// Every rule of the pack, including those of data sections (yara),
+	// which compile to no detector.
+	if p := res.pack(packID); p != nil {
+		for _, id := range p.RuleIDs() {
+			res.Modes[id] = mode
 		}
 	}
 	for i := range res.Info {
@@ -461,10 +467,20 @@ func (res *Result) setMode(packID, mode string) {
 
 // pack returns the parsed pack behind a loaded pack id.
 func (res *Result) pack(id string) *Pack {
-	for _, d := range res.Detectors {
-		if a, ok := d.Detector.(*annotated); ok && a.p.Meta.ID == id {
-			return a.p
+	for _, p := range res.active {
+		if p.Meta.ID == id {
+			return p
 		}
 	}
 	return nil
+}
+
+// compiles reports whether a loaded pack compiled to at least one detector.
+func (res *Result) compiles(id string) bool {
+	for _, d := range res.Detectors {
+		if packOf(d.Name) == id {
+			return true
+		}
+	}
+	return false
 }
