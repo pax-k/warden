@@ -173,3 +173,35 @@ func TestUpdateRejectsWrongType(t *testing.T) {
 		t.Fatal("a bad download replaced the existing file")
 	}
 }
+
+func TestSharedSet(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "country.mmdb")
+	writeFile(t, p, countryDB("DE"))
+	a, err := Shared(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := Shared(p)
+	if a != b {
+		t.Fatal("same files gave two sets")
+	}
+	if c, _ := Shared(p, filepath.Join(dir, "asn.mmdb")); c == a {
+		t.Fatal("other files gave the same set")
+	} else {
+		c.Close()
+	}
+	a.Close() // one reference left
+	if info, ok := b.Lookup(netip.MustParseAddr("198.51.100.7")); !ok || info.Country != "DE" {
+		t.Fatalf("after first close: %+v %v", info, ok)
+	}
+	b.Close()
+	if b.Loaded() != 0 {
+		t.Fatal("last close left databases open")
+	}
+	d, _ := Shared(p)
+	defer d.Close()
+	if d == a {
+		t.Fatal("closed set was handed out again")
+	}
+}

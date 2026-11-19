@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,6 +51,8 @@ type Store struct {
 	countsMu sync.Mutex
 	counts   map[string]int
 	countsAt time.Time
+
+	path string // the database file; the WAL is path+"-wal"
 }
 
 // Options for Open.
@@ -72,7 +76,7 @@ func Open(path string, opt Options) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(4)
-	s := &Store{db: db, w: w, evCh: make(chan model.Event, 4096), lossless: opt.Lossless, flushReq: make(chan chan struct{}), stopped: make(chan struct{})}
+	s := &Store{db: db, w: w, evCh: make(chan model.Event, 4096), lossless: opt.Lossless, flushReq: make(chan chan struct{}), stopped: make(chan struct{}), path: path}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		w.Close()
@@ -134,6 +138,21 @@ func (s *Store) Dropped() uint64 { return s.dropped.Load() }
 
 // WriteErrors counts event batches that failed to write even after a retry.
 func (s *Store) WriteErrors() uint64 { return s.writeErrors.Load() }
+
+// Size is the bytes on disk of the database and its WAL. Files that don't
+// exist (an in-memory database, a WAL not yet created) count as zero.
+func (s *Store) Size() int64 {
+	var n int64
+	for _, p := range []string{s.path, s.path + "-wal"} {
+		if st, err := os.Stat(p); err == nil {
+			n += st.Size()
+		}
+	}
+	return n
+}
+
+// Dir is the directory that holds the database, for free-space checks.
+func (s *Store) Dir() string { return filepath.Dir(s.path) }
 
 // AppendEvent queues an event for batched insertion.
 func (s *Store) AppendEvent(e model.Event) {
@@ -390,6 +409,14 @@ func scanIncidents(rows *sql.Rows) ([]model.Incident, error) {
 // PastIncidents implements part of module.Toolbox.
 func (s *Store) PastIncidents(ctx context.Context, key string, limit int) ([]model.Incident, error) {
 	return s.ListIncidents(ctx, key, time.Time{}, limit)
+}
+
+// CountPastIncidents counts incidents with key other than exclude, up to
+// limit, without decoding them.
+func (s *Store) CountPastIncidents(ctx context.Context, key, exclude string, limit int) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT 1 FROM incidents WHERE key=? AND id<>? LIMIT ?)`, key, exclude, limit).Scan(&n)
+	return n, err
 }
 
 // SaveAction inserts or updates an action, with an optional receipt.

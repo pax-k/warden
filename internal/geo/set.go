@@ -29,6 +29,35 @@ type Set struct {
 	paths []string
 	mu    sync.Mutex // serializes Reload and Close
 	cur   atomic.Pointer[[]loaded]
+	key   string // set for a Shared set
+}
+
+// shared holds one Set per list of files, so the enricher and the dashboard
+// keep a single copy of each database in memory.
+var shared struct {
+	mu   sync.Mutex
+	sets map[string]*Set
+	refs map[string]int
+}
+
+// Shared returns the process's Set for these files, opening it on first
+// use. Each caller's Close releases its reference; the databases close with
+// the last one. The error is from the first open only.
+func Shared(paths ...string) (*Set, error) {
+	key := strings.Join(paths, "\x00")
+	shared.mu.Lock()
+	defer shared.mu.Unlock()
+	if s, ok := shared.sets[key]; ok {
+		shared.refs[key]++
+		return s, nil
+	}
+	s, err := OpenSet(paths...)
+	s.key = key
+	if shared.sets == nil {
+		shared.sets, shared.refs = map[string]*Set{}, map[string]int{}
+	}
+	shared.sets[key], shared.refs[key] = s, 1
+	return s, err
 }
 
 // OpenSet opens the given files. Missing files are skipped (Loaded reports how
@@ -136,8 +165,21 @@ func (s *Set) Type() string {
 // Loaded is the number of open databases.
 func (s *Set) Loaded() int { return len(*s.cur.Load()) }
 
-// Close closes all databases.
+// Close closes all databases. For a Shared set it releases one reference.
 func (s *Set) Close() error {
+	if s.key != "" {
+		shared.mu.Lock()
+		shared.refs[s.key]--
+		last := shared.refs[s.key] <= 0
+		if last {
+			delete(shared.sets, s.key)
+			delete(shared.refs, s.key)
+		}
+		shared.mu.Unlock()
+		if !last {
+			return nil
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var errs []error

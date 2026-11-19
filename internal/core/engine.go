@@ -120,7 +120,8 @@ type Engine struct {
 	exporters      []*namedExporter
 	feedsMu        sync.Mutex
 	feeds          map[string]FeedStatus
-	feedSyncMu     sync.Mutex // one feed sync at a time
+	feedSyncMu     sync.Mutex                  // one feed sync at a time
+	feedCache      map[string]*feedSplitResult // under feedSyncMu
 
 	mu     sync.Mutex // guards corr, active and action decisions
 	corr   *correlate.Correlator
@@ -271,6 +272,15 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		return float64(e.corr.Open())
 	})
 	e.Metrics.Gauge("warden_store_events_dropped_total", func() float64 { return float64(e.store.Dropped()) })
+	e.Metrics.Gauge("warden_live_updates_lost_total", func() float64 { return float64(e.bus.Lost()) })
+	e.Metrics.Gauge("warden_store_bytes", func() float64 { return float64(e.store.Size()) })
+	e.Metrics.Gauge("warden_data_dir_free_bytes", func() float64 {
+		free, ok := diskFree(e.store.Dir())
+		if !ok {
+			return -1
+		}
+		return float64(free)
+	})
 	return e, nil
 }
 
