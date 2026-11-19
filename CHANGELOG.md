@@ -6,6 +6,13 @@ Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
 ### Added
+- **Proactive agent, first job** (ADR 0010). With `agent.level: proactive`,
+  the Investigate job takes new incidents over from the analyst, on the
+  chat tool loop with read-only tools, and leaves a case item in an inbox.
+  Every run is stored with its trigger, tools and tokens. Its proposals are
+  forced to `ask` like the analyst's. `warden ctl agent
+  status|inbox|show|dismiss|run|runs|pause|resume`. Off by default;
+  `agent.daily_token_budget` caps it.
 - **`chat.openaicompat`**: the dashboard chat on any OpenAI-compatible
   server with tool calls (Ollama, llama.cpp, vLLM), so it can run on a local
   model.
