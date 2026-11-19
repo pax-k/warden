@@ -313,3 +313,23 @@ enforcer: { socket: /run/warden/enforcer.sock, actuators: [ { module: actuator.d
 		t.Errorf("missing config: %v", missing)
 	}
 }
+
+func TestDoctorListsSenders(t *testing.T) {
+	h := newHost(t, "Debian")
+	cfg := `
+sources: [{ name: auth, module: source.file, tag: sshd, config: { path: /var/log/auth.log } }]
+notifiers: [{ module: notifier.stdout }, { name: hook, module: notifier.webhook, config: { url_env: X } }]
+policy: { mode: dryrun }
+enforcer: { actuators: [ { module: actuator.dryrun } ] }
+`
+	h.file("/etc/warden/warden.yaml", 0o640, cfg)
+	rs := Doctor(context.Background(), h.sys(), "/etc/warden/warden.yaml", nil)
+	if got := status(rs, "sends hook"); got != Info {
+		t.Errorf("sends hook = %q (%v)", got, rs)
+	}
+	for _, r := range rs {
+		if strings.HasPrefix(r.Check, "sends ") && r.Check != "sends hook" {
+			t.Errorf("a module that sends nothing is listed: %v", r)
+		}
+	}
+}

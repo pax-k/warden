@@ -23,7 +23,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("source.file", func() module.Module { return &Source{} }) }
+func init() {
+	module.Register("source.file", func() module.Module { return &Source{} })
+	module.DeclareSends("source.file", module.SendsNothing, "")
+}
 
 const maxLine = 64 * 1024
 

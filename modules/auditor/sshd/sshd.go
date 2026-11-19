@@ -14,7 +14,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("auditor.sshd", func() module.Module { return &Auditor{} }) }
+func init() {
+	module.Register("auditor.sshd", func() module.Module { return &Auditor{} })
+	module.DeclareSends("auditor.sshd", module.SendsNothing, "")
+}
 
 type config struct {
 	Path string `yaml:"path"`

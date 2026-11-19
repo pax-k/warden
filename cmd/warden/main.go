@@ -624,10 +624,15 @@ func checkCmd(load func() (*config.Config, error)) *cobra.Command {
 }
 
 func modulesCmd() *cobra.Command {
-	return &cobra.Command{
+	var sends bool
+	c := &cobra.Command{
 		Use:   "modules",
 		Short: "List modules compiled into this binary, with the licence of any data they use",
 		Run: func(cmd *cobra.Command, _ []string) {
+			if sends {
+				fmt.Fprint(cmd.OutOrStdout(), sendsTable())
+				return
+			}
 			for _, id := range module.IDs() {
 				if note := moduleDataNotes[id]; note != "" {
 					fmt.Fprintf(cmd.OutOrStdout(), "%-22s data: %s\n", id, note)
@@ -637,6 +642,8 @@ func modulesCmd() *cobra.Command {
 			}
 		},
 	}
+	c.Flags().BoolVar(&sends, "sends", false, "print what each module sends off the host, as a Markdown table")
+	return c
 }
 
 func ctlCmd(load func() (*config.Config, error)) *cobra.Command {

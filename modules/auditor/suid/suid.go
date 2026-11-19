@@ -14,7 +14,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("auditor.suid", func() module.Module { return &Auditor{} }) }
+func init() {
+	module.Register("auditor.suid", func() module.Module { return &Auditor{} })
+	module.DeclareSends("auditor.suid", module.SendsNothing, "")
+}
 
 // KnownSUID are common, expected setuid/setgid programs (basename).
 var KnownSUID = []string{

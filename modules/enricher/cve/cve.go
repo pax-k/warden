@@ -37,7 +37,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("enricher.cve", func() module.Module { return &Enricher{} }) }
+func init() {
+	module.Register("enricher.cve", func() module.Module { return &Enricher{} })
+	module.DeclareSends("enricher.cve", module.SendsOwn, "cisa.gov, empiricalsecurity.com and security-tracker.debian.org (from warden intel update)")
+}
 
 // Defaults for the two sources.
 const (

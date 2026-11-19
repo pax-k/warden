@@ -16,7 +16,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("parser.json", func() module.Module { return &Parser{} }) }
+func init() {
+	module.Register("parser.json", func() module.Module { return &Parser{} })
+	module.DeclareSends("parser.json", module.SendsNothing, "")
+}
 
 // maxDepth bounds how deep a path may reach.
 const maxDepth = 16

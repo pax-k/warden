@@ -20,7 +20,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("analyst.anthropic", func() module.Module { return &Analyst{} }) }
+func init() {
+	module.Register("analyst.anthropic", func() module.Module { return &Analyst{} })
+	module.DeclareSends("analyst.anthropic", module.SendsAttacker, "the Anthropic API (incident evidence and the events the model asks for)")
+}
 
 type config struct {
 	Model     string `yaml:"model"`
@@ -37,7 +40,12 @@ type Analyst struct {
 	cfg    config
 	client sdk.Client
 	tools  []sdk.BetaToolUnionParam
+	idle   string
 }
+
+// Idle reports a missing API key: the engine then sends nothing and shows
+// it in health as information (ADR 0011).
+func (a *Analyst) Idle() string { return a.idle }
 
 func (a *Analyst) Provision(_ context.Context, _ module.Deps, c module.Config) error {
 	cfg := config{Model: "claude-opus-5-5", Effort: "medium", APIKeyEnv: "ANTHROPIC_API_KEY", MaxTokens: 16000}
@@ -55,6 +63,9 @@ func (a *Analyst) Provision(_ context.Context, _ module.Deps, c module.Config) e
 	}
 	if cfg.BaseURL != "" {
 		opts = append(opts, option.WithBaseURL(cfg.BaseURL))
+	}
+	if len(opts) == 0 && os.Getenv("ANTHROPIC_AUTH_TOKEN") == "" {
+		a.idle = "no API key (" + cfg.APIKeyEnv + " is not set)"
 	}
 	a.cfg = cfg
 	a.client = sdk.NewClient(opts...) // falls back to the SDK's normal credential resolution

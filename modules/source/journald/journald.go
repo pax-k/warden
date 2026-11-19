@@ -18,7 +18,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("source.journald", func() module.Module { return &Source{} }) }
+func init() {
+	module.Register("source.journald", func() module.Module { return &Source{} })
+	module.DeclareSends("source.journald", module.SendsNothing, "")
+}
 
 type config struct {
 	Units       []string `yaml:"units"`       // -u filters

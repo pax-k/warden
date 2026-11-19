@@ -85,6 +85,8 @@ type Engine struct {
 	pipe     *Pipeline
 	auditors []namedAuditor
 	analyst  *analystRunner
+	// analystIdle says why an enabled analyst is not running ("no API key").
+	analystIdle string
 	bus      *Bus
 	// extra holds detectors added at runtime (approved rule drafts). It is
 	// replaced wholesale, never mutated, so the hot path reads it lock-free.
@@ -251,6 +253,11 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		a, err := Provision[module.Analyst](ctx, cfg.Analyst.ModuleSpec, deps)
 		if err != nil {
 			errs = append(errs, err)
+		} else if i, ok := a.(module.Idler); ok && i.Idle() != "" {
+			// Enabled but nothing to call with (no API key): no runner,
+			// so nothing is sent; health says why (ADR 0011).
+			e.analystIdle = i.Idle()
+			e.log.Info("analyst idle", "module", cfg.Analyst.Module, "reason", e.analystIdle)
 		} else {
 			e.analyst = newAnalystRunner(e, cfg.Analyst.DisplayName(), a)
 		}

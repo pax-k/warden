@@ -16,7 +16,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("parser.nginx", func() module.Module { return &Parser{} }) }
+func init() {
+	module.Register("parser.nginx", func() module.Module { return &Parser{} })
+	module.DeclareSends("parser.nginx", module.SendsNothing, "")
+}
 
 type Parser struct {
 	tags  map[string]bool

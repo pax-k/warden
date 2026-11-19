@@ -19,7 +19,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("exporter.http", func() module.Module { return &Exporter{} }) }
+func init() {
+	module.Register("exporter.http", func() module.Module { return &Exporter{} })
+	module.DeclareSends("exporter.http", module.SendsHost, "the configured SIEM endpoint (OCSF incidents, actions and findings)")
+}
 
 type config struct {
 	URL        string            `yaml:"url"`

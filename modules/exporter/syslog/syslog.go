@@ -16,7 +16,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("exporter.syslog", func() module.Module { return &Exporter{} }) }
+func init() {
+	module.Register("exporter.syslog", func() module.Module { return &Exporter{} })
+	module.DeclareSends("exporter.syslog", module.SendsHost, "the configured syslog server (OCSF incidents, actions and findings)")
+}
 
 type config struct {
 	Address string `yaml:"address"` // host:port

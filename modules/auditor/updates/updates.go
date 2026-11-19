@@ -21,7 +21,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("auditor.updates", func() module.Module { return &Auditor{} }) }
+func init() {
+	module.Register("auditor.updates", func() module.Module { return &Auditor{} })
+	module.DeclareSends("auditor.updates", module.SendsNothing, "")
+}
 
 type Auditor struct {
 	cfg struct {

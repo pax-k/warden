@@ -12,7 +12,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("auditor.sysctl", func() module.Module { return &Auditor{} }) }
+func init() {
+	module.Register("auditor.sysctl", func() module.Module { return &Auditor{} })
+	module.DeclareSends("auditor.sysctl", module.SendsNothing, "")
+}
 
 // Check is one expected kernel setting.
 type Check struct {

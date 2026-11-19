@@ -26,7 +26,10 @@ import (
 	"github.com/pax-k/warden/pkg/module"
 )
 
-func init() { module.Register("enricher.geoip", func() module.Module { return &Enricher{} }) }
+func init() {
+	module.Register("enricher.geoip", func() module.Module { return &Enricher{} })
+	module.DeclareSends("enricher.geoip", module.SendsOwn, "download.db-ip.com (from warden geoip update)")
+}
 
 // DefaultDir is where `warden geoip update` writes by default.
 const DefaultDir = "/var/lib/warden/geoip"
