@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+- `detector.filetraffic` (I8a) ties YARA hits from `warden scan` to web
+  traffic. A request for a flagged file, and a POST to an upload endpoint
+  followed by a flagged file in an upload dir within 10 minutes (by the
+  file's mtime, however late the scan), become critical incidents keyed
+  on the requester, proposing a ban. It starts in monitor (dry runs).
+  `file.yara` events now carry the file's `mtime`.
+
 ## v0.4.0 — 2026-11-19
 
 "Production on RareCloud": warden is ready to protect Debian 12 and Ubuntu
@@ -34,12 +42,6 @@ Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
 ### Added
-- `detector.filetraffic` (I8a) ties YARA hits from `warden scan` to web
-  traffic. A request for a flagged file, and a POST to an upload endpoint
-  followed by a flagged file in an upload dir within 10 minutes (by the
-  file's mtime, however late the scan), become critical incidents keyed
-  on the requester, proposing a ban. It starts in monitor (dry runs).
-  `file.yara` events now carry the file's `mtime`.
 - Agent jobs for health triage, intel retro-hunt and posture × traffic
   (A4). A health item that turns bad gets an FYI with the likely cause
   and the fix. A CVE your stored incidents name that is newly in CISA KEV
