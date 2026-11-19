@@ -10,6 +10,7 @@ import (
 
 	"github.com/pax-k/warden/pkg/clock"
 
+	_ "github.com/pax-k/warden/modules/parser/auditd"
 	_ "github.com/pax-k/warden/modules/parser/fault"
 	_ "github.com/pax-k/warden/modules/parser/json"
 	_ "github.com/pax-k/warden/modules/parser/nginx"

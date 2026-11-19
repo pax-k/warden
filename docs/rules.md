@@ -78,8 +78,18 @@ that emits it and its usual fields: `auth.fail`, `auth.ok`,
 `integration.finding`, `service.fault` (parser.fault, below), `file.yara`
 (`warden scan`, see [YARA rules](#yara-rules)), `host.harden` (`warden
 harden` apply, failure or rollback, with `result`), and
-`proc.exec` for a parser still to come. `derived.*` is kept for events warden derives from others, and
+`proc.exec` (parser.auditd, see [Exec auditing](#exec-auditing)). `derived.*` is kept for events warden derives from others, and
 `custom.*` is yours. `parser.regex` and `parser.json` refuse any other kind.
+
+### Exec auditing
+
+`proc.exec` events come from `parser.auditd` (see
+[install.md](install.md#exec-auditing)), with `exe`, `argv`, `cwd`, `uid`, `auid`,
+`pid`, `ppid`, `comm`, `parent_comm` and `audit_key`, and `user`. `argv` is
+the process's own text: match it in `when` (`fields["argv"] matches ...`),
+never trust it. `rules/exec.yaml` matches `audit_key: warden-exec`, so execs
+recorded by other audit rules on the host never alert. They have no
+`src_ip`, so rules on them alert and never ban.
 
 ### Service faults
 
