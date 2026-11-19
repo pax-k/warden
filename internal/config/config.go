@@ -189,11 +189,18 @@ type Agent struct {
 	Paused bool `yaml:"paused"`
 	// DailyTokenBudget caps the agent's own tokens per UTC day, shared by
 	// its jobs; 0 leaves only llm.daily_tokens.
-	DailyTokenBudget int           `yaml:"daily_token_budget"`
-	MaxConcurrent    int           `yaml:"max_concurrent"` // default 2
-	MaxTurns         int           `yaml:"max_turns"`      // per run, default 8, at most 32
-	Timeout          time.Duration `yaml:"timeout"`        // per run, default 3m
-	Investigate      struct {
+	DailyTokenBudget int `yaml:"daily_token_budget"`
+	MaxConcurrent    int `yaml:"max_concurrent"` // default 2
+	MaxTurns         int `yaml:"max_turns"`      // per run, default 8, at most 32
+	// UrgentPerDay caps the urgent items that reach the notifiers each UTC
+	// day (default 5); past it they stay urgent in the inbox only.
+	UrgentPerDay int `yaml:"urgent_per_day"`
+	// MaxWatches caps the agent's open watches (default 10, within the
+	// daemon's 20 watches in all). Agent watches expire after 7 days by
+	// default, 30 at most.
+	MaxWatches  int           `yaml:"max_watches"`
+	Timeout     time.Duration `yaml:"timeout"` // per run, default 3m
+	Investigate struct {
 		// MinSeverity is the floor for the Investigate job; unset, it
 		// follows analyst.min_severity.
 		MinSeverity *model.Severity `yaml:"min_severity"`
@@ -434,6 +441,12 @@ func (c *Config) applyDefaults() {
 	if c.Agent.MaxTurns == 0 {
 		c.Agent.MaxTurns = 8
 	}
+	if c.Agent.UrgentPerDay == 0 {
+		c.Agent.UrgentPerDay = 5
+	}
+	if c.Agent.MaxWatches == 0 {
+		c.Agent.MaxWatches = 10
+	}
 	if c.Agent.Timeout <= 0 {
 		c.Agent.Timeout = 3 * time.Minute
 	}
@@ -539,6 +552,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Agent.MaxTurns < 1 || c.Agent.MaxTurns > 32 {
 		errs = append(errs, errors.New("agent.max_turns: must be between 1 and 32"))
+	}
+	if c.Agent.UrgentPerDay < 0 || c.Agent.MaxWatches < 0 || c.Agent.MaxWatches > 20 {
+		errs = append(errs, errors.New("agent.urgent_per_day must not be negative, and agent.max_watches must be 0 to 20"))
 	}
 	if c.Agent.DailyTokenBudget < 0 {
 		errs = append(errs, errors.New("agent.daily_token_budget: must be 0 (only llm.daily_tokens) or a positive number of tokens"))

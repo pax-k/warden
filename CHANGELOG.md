@@ -6,6 +6,13 @@ Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
 ### Added
+- **Compromise follow-up.** A login right after repeated failures (a T1078
+  rule) makes the agent watch the account, run the sshd audit and leave an
+  urgent item with the steps to take, even if the model fails. Agent jobs
+  can schedule follow-ups (3 per case), run read-only auditors (once an hour
+  each), add notes and raise a case to urgent (`agent.urgent_per_day`,
+  default 5). The agent's watches expire after 7 days (`ttl_days` up to 30)
+  and are capped by `agent.max_watches` (default 10).
 - Rule pack sections are a registry: `threshold`, `pathprobe` and
   `ua_classes` register from their own engines, and fixtures, backtests and
   coverage work for any section. A key no engine knows fails the pack as an

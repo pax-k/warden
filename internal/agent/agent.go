@@ -27,6 +27,7 @@ import (
 const (
 	JobInvestigate = "investigate"
 	JobBriefing    = "briefing"
+	JobCompromise  = "compromise"
 )
 
 // job describes one kind of work: its priority (higher runs first) and its
@@ -39,6 +40,9 @@ type job struct {
 }
 
 var jobs = map[string]job{
+	// Shares overlap on purpose: each caps one job; the sum is not a split.
+	// Compromise follow-up runs first and keeps a reserve of its own.
+	JobCompromise:  {name: JobCompromise, priority: 90, share: 0.3, run: compromise},
 	JobInvestigate: {name: JobInvestigate, priority: 50, share: 0.8, run: investigate},
 	JobBriefing:    {name: JobBriefing, priority: 20, share: 0.2, run: brief},
 }
@@ -52,6 +56,7 @@ const pausedKey = "agent.paused"
 type task struct {
 	job, ref, trigger string
 	priority          int
+	depth             int // 0 for a triggered run, 1+ for follow-ups
 	// briefing input (the Briefing job only)
 	digest     *model.Report
 	since, now time.Time
@@ -76,6 +81,7 @@ type Agent struct {
 	errSince time.Time
 	skipped  map[string]time.Time // job → last time the budget stopped it
 	sig      chan struct{}
+	lim      limits
 	wg       sync.WaitGroup
 }
 
@@ -87,7 +93,8 @@ func New(ctx context.Context, e *core.Engine, cfg config.Agent, svc *chat.Servic
 	if log == nil {
 		log = slog.Default()
 	}
-	a := &Agent{e: e, cfg: cfg, svc: svc, idle: idle, log: log, queued: map[string]bool{}, skipped: map[string]time.Time{}, sig: make(chan struct{}, 1)}
+	a := &Agent{e: e, cfg: cfg, svc: svc, idle: idle, log: log, queued: map[string]bool{}, skipped: map[string]time.Time{}, sig: make(chan struct{}, 1),
+		lim: limits{audits: map[string]time.Time{}}}
 	if svc == nil && a.idle == "" {
 		a.idle = "no provider"
 	}
@@ -98,6 +105,11 @@ func New(ctx context.Context, e *core.Engine, cfg config.Agent, svc *chat.Servic
 	e.RegisterHealth("agent", a.health)
 	if a.active() {
 		e.SetBriefer(a.briefer)
+		e.SetSignalHook(func(id, _ string, sig model.Signal) {
+			if compromiseSignal(sig) {
+				a.enqueue(task{job: JobCompromise, ref: id, trigger: "signal:" + sig.RuleID})
+			}
+		})
 		min := model.SevHigh
 		if cfg.Investigate.MinSeverity != nil {
 			min = *cfg.Investigate.MinSeverity
@@ -119,6 +131,11 @@ func (a *Agent) Start(ctx context.Context) {
 	if !a.active() {
 		return
 	}
+	a.wg.Add(1)
+	go func() {
+		defer a.wg.Done()
+		a.followups(ctx)
+	}()
 	for range a.cfg.MaxConcurrent {
 		a.wg.Add(1)
 		go func() {
@@ -134,6 +151,35 @@ func (a *Agent) Start(ctx context.Context) {
 				a.mu.Unlock()
 			}
 		}()
+	}
+}
+
+// followups hands due follow-ups to the queue, once a minute.
+func (a *Agent) followups(ctx context.Context) {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		a.dueFollowups(ctx)
+	}
+}
+
+func (a *Agent) dueFollowups(ctx context.Context) {
+	st := a.e.Store()
+	due, err := st.DueFollowups(ctx, a.e.Now(), 50)
+	if err != nil {
+		a.log.Error("agent: follow-ups", "err", err)
+		return
+	}
+	for _, f := range due {
+		if err := st.MarkFollowupDone(ctx, f.ID); err != nil {
+			continue
+		}
+		a.enqueue(task{job: f.Job, ref: f.Ref, trigger: "followup", depth: f.Depth})
 	}
 }
 
