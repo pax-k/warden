@@ -222,7 +222,7 @@ enabled in your config.
 | `analyst.openaicompat` | attacker | the configured base_url (incident evidence and the events the model asks for) |
 | `chat.anthropic` | host | the Anthropic API (what the operator asks, and the warden state the agent reads) |
 | `enricher.cdncheck` | own | raw.githubusercontent.com (the cdncheck ranges, from warden intel update) |
-| `enricher.cve` | own | cisa.gov, empiricalsecurity.com and security-tracker.debian.org (from warden intel update) |
+| `enricher.cve` | own | cisa.gov, empiricalsecurity.com, and security-tracker.debian.org or security-metadata.canonical.com (from warden intel update) |
 | `enricher.geoip` | own | download.db-ip.com (from warden geoip update) |
 | `enricher.iplist` | own | the list publishers (from warden intel update) |
 | `exporter.http` | host | the configured SIEM endpoint (OCSF incidents, actions and findings) |
@@ -573,12 +573,29 @@ rules name CVEs (the shipped `nuclei-cves` pack):
   `cve_info` tool;
 - `auditor.updates` says which CVEs each pending update fixes, KEV ones first
   (finding `update-fixes-cves:<package>`, high when one is known exploited):
-  on dnf systems from `dnf updateinfo --with-cve`, on Debian from the Debian
+  on dnf systems from `dnf updateinfo --with-cve`; on Debian from the Debian
   Security Tracker feed for the host's release (source `debian-security`,
-  fetched only on Debian; set `debian_release` to override or `none`). The
-  feed lists only vulnerabilities still open in the release, so an update on
-  a long-unpatched host may fix more than it shows. Ubuntu has no such feed
-  yet; there only the counts are reported.
+  fetched only on Debian; set `debian_release` to override or `none`); on
+  Ubuntu from Canonical's Ubuntu Security Notices OVAL for the host's release
+  (source `ubuntu-security`, about 2 MB a day, CC BY-SA 4.0; fetched only on
+  Ubuntu and derivatives that name their Ubuntu base; set `ubuntu_release` to
+  override or `none`). The Debian feed lists only vulnerabilities still open
+  in the release, so an update on a long-unpatched host may fix more than it
+  shows. The Ubuntu feed lists every notice, but notices that match kernel
+  packages by name pattern are skipped, so kernel updates show only as
+  counts. A feed copy older than 7 days is no longer used, so turning a feed
+  off (or a timer that stopped) can't leave findings from old data.
+
+  Each of these downloads has a shrink guard: one with fewer than
+  `min_ratio` (default 0.8) of the last copy's entries is refused and the
+  last copy stays. Set it per source, or accept a real shrink once with
+  `warden intel update --allow-shrink`:
+
+  ```yaml
+  - module: enricher.cve
+    config:
+      min_ratio: { ubuntu-security: 0.5 }   # cisa-kev, first-epss, debian-security, ubuntu-security
+  ```
 
 **Indicator feeds: TAXII, OpenCTI, MISP.** A list can also come from your own
 threat-intel platform, with your token:

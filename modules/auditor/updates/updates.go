@@ -4,7 +4,7 @@
 // With the data `warden intel update` keeps (enricher.cve), it also says
 // which CVEs each pending update fixes and which of them CISA lists as known
 // exploited: on dnf systems from `dnf updateinfo --with-cve`, on Debian from
-// the Debian Security Tracker feed. Ubuntu has no such feed yet.
+// the Debian Security Tracker feed, on Ubuntu from Canonical's USN OVAL.
 package updates
 
 import (
@@ -29,7 +29,7 @@ func init() {
 type Auditor struct {
 	cfg struct {
 		// IntelDir is where `warden intel update` keeps KEV, EPSS and the
-		// Debian feed (enricher.cve's dir).
+		// Debian or Ubuntu feed (enricher.cve's dir).
 		IntelDir string `yaml:"intel_dir"`
 	}
 }
@@ -70,12 +70,8 @@ func (a *Auditor) Audit(ctx context.Context) ([]model.Finding, error) {
 		}
 		total, sec := CountApt(out)
 		fs = append(fs, finding(total, sec, "apt-get update && apt-get upgrade (or enable unattended-upgrades)")...)
-		if deb, err := cve.LoadDebian(a.cfg.IntelDir, ""); err == nil {
-			db, _ := cve.Load(a.cfg.IntelDir)
-			fs = append(fs, cveFindings(aptFixes(ParseApt(out), deb), db, func(p string) string {
-				return "apt-get install --only-upgrade " + p
-			})...)
-		}
+		db, _ := cve.Load(a.cfg.IntelDir)
+		fs = append(fs, aptCVEFindings(out, db)...)
 	case lookPath("dnf"):
 		out, _ := exec.CommandContext(ctx, "dnf", "-q", "updateinfo", "list", "--security").Output()
 		sec := countLines(out)

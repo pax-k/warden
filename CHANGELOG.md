@@ -75,6 +75,14 @@ any address banned without compromising anything.
   `release-facts.env`. A test fails when goreleaser, install.sh or the
   first-boot kit disagree with it, or when a workflow uses an action that is
   not pinned by commit SHA. The workflows' actions are now pinned.
+- `auditor.updates` names the CVEs that pending updates fix on Ubuntu too,
+  known exploited (KEV) ones first, as on Debian. `warden intel update` keeps
+  Canonical's Ubuntu Security Notices OVAL for the host's release (source
+  `ubuntu-security`, about 2 MB a day, CC BY-SA 4.0). `ubuntu_release` on
+  `enricher.cve` overrides the release or turns it off with `none`.
+- `enricher.cve` sources (`cisa-kev`, `first-epss`, `debian-security`,
+  `ubuntu-security`) each have a shrink guard, `min_ratio` (default 0.8, as
+  before), and `warden intel update --allow-shrink` now reaches them too.
 - Open incidents survive a daemon restart. At start, incidents updated within
   `correlation.window` go back into the correlator, so an attack that goes on
   after a restart or upgrade continues the same incident (same id, signals and

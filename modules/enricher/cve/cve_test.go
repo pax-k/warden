@@ -86,10 +86,24 @@ func TestUpdateLoadLookup(t *testing.T) {
 		t.Fatal("unknown id answered")
 	}
 
-	// A sudden drop of more than 20% keeps the last copy.
+	// A sudden drop of more than 20% keeps the last copy; --allow-shrink
+	// accepts it once; a lower min_ratio accepts it for good.
 	os.WriteFile(kevF, []byte(kevJSON(120)), 0o644)
-	if res := intel.UpdateSources(context.Background(), nil, Sources(cfg)[:1], now.Add(48*time.Hour), false); res[0].Err == nil || !strings.Contains(res[0].Err.Error(), "20%") {
+	if res := intel.UpdateSources(context.Background(), nil, Sources(cfg)[:1], now.Add(48*time.Hour), false); res[0].Err == nil || !strings.Contains(res[0].Err.Error(), "min_ratio 0.80") {
 		t.Fatalf("drop: %+v", res[0])
+	}
+	if db, _ := LoadFacts(cfg.Dir); db.Count(KEVName) != 201 {
+		t.Fatalf("the last copy was not kept: %d", db.Count(KEVName))
+	}
+	low := cfg
+	low.MinRatio = map[string]float64{KEVName: 0.5}
+	if res := intel.UpdateSources(context.Background(), nil, Sources(low)[:1], now.Add(48*time.Hour), false); res[0].Err != nil || res[0].Count != 121 {
+		t.Fatalf("min_ratio 0.5: %+v", res[0])
+	}
+	os.WriteFile(kevF, []byte(kevJSON(100)), 0o644)
+	allow := Sources(cfg)[0].(intel.ShrinkAllower).AllowShrink()
+	if res := intel.UpdateSources(context.Background(), nil, []intel.Source{allow}, now.Add(72*time.Hour), false); res[0].Err != nil || res[0].Count != 101 {
+		t.Fatalf("--allow-shrink: %+v", res[0])
 	}
 	// A changed format fails loudly.
 	os.WriteFile(epssF, epssGz(t, "cve,score", 2000), 0o644)
