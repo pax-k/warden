@@ -571,3 +571,20 @@ func TestCheckFaultSource(t *testing.T) {
 		}
 	}
 }
+
+func TestDoctorCascade(t *testing.T) {
+	h := newHost(t, "Debian")
+	h.file("/etc/warden/warden.yaml", 0o640, `
+sources: [{ name: auth, module: source.file, tag: sshd, config: { path: /var/log/auth.log } }]
+policy: { mode: dryrun }
+enforcer: { actuators: [ { module: actuator.dryrun } ] }
+scorer: { enabled: true, module: scorer.jev, shadow: false, thresholds: /var/lib/warden/eval-thresholds.yaml }
+`)
+	if got := status(Doctor(context.Background(), h.sys(), "/etc/warden/warden.yaml", nil), "cascade"); got != Warn {
+		t.Errorf("missing thresholds file: %q", got)
+	}
+	h.file("/var/lib/warden/eval-thresholds.yaml", 0o644, "model_version: jev-1.13.0\nlabels: 40\nquestions: {intent: {review: 0.1, act: 0.95}}\n")
+	if got := status(Doctor(context.Background(), h.sys(), "/etc/warden/warden.yaml", nil), "cascade"); got != OK {
+		t.Errorf("a readable file: %q", got)
+	}
+}

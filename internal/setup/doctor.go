@@ -15,6 +15,7 @@ import (
 	"github.com/pax-k/warden/internal/hostid"
 	"github.com/pax-k/warden/internal/intel"
 	"github.com/pax-k/warden/internal/policy"
+	"github.com/pax-k/warden/internal/thresholds"
 	"github.com/pax-k/warden/modules/enricher/iplist"
 	"github.com/pax-k/warden/pkg/module"
 )
@@ -85,6 +86,7 @@ func Doctor(ctx context.Context, s System, configPath string, health HealthFunc)
 	rs = append(rs, checkClock(s)...)
 	rs = append(rs, checkFeedURLs(cfg)...)
 	rs = append(rs, checkSenders(s, cfg, configPath)...)
+	rs = append(rs, checkCascade(s, cfg)...)
 	rs = append(rs, checkDataFiles(s, cfg)...)
 	return rs
 }
@@ -131,6 +133,23 @@ func checkSenders(s System, cfg *config.Config, configPath string) []Result {
 		rs = append(rs, Result{Info, "sends " + sp.DisplayName(), detail})
 	}
 	return rs
+}
+
+// checkCascade reads the thresholds file the cascade needs (J3), so a
+// wrong path shows here and not only in the daemon's health.
+func checkCascade(s System, cfg *config.Config) []Result {
+	if !cfg.Scorer.Enabled || cfg.Scorer.Shadow == nil || *cfg.Scorer.Shadow {
+		return nil
+	}
+	th, err := thresholds.Read(s.P(cfg.Scorer.Thresholds))
+	if err != nil {
+		return []Result{{Warn, "cascade", fmt.Sprintf("%v: the LLM decides every incident until warden eval writes the file", err)}}
+	}
+	cut := th.Intent()
+	if cut.Act >= thresholds.Never {
+		return []Result{{Info, "cascade", fmt.Sprintf("%s: act never for %s, the LLM decides every incident", cfg.Scorer.Thresholds, th.ModelVersion())}}
+	}
+	return []Result{{OK, "cascade", fmt.Sprintf("the LLM is skipped at or above %.2f for %s (%d labels)", cut.Act, th.ModelVersion(), th.Labels)}}
 }
 
 // keyedModules are the senders that stay idle without an API key, with
