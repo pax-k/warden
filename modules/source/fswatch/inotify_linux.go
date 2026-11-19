@@ -26,7 +26,7 @@ func (s *Source) Run(ctx context.Context, emit func(model.RawRecord) bool) error
 	defer unix.Close(fd)
 	w := &watcher{fd: fd, s: s, dirs: map[int32]string{}}
 	for _, p := range s.cfg.Paths {
-		if err := w.addTree(p); err != nil {
+		if err := w.addTree(p, nil); err != nil {
 			return err
 		}
 	}
@@ -82,8 +82,10 @@ func (w *watcher) add(dir string) error {
 }
 
 // addTree watches dir and, when recursive, the directories below it. A
-// root that cannot be watched is an error; a subdirectory is counted.
-func (w *watcher) addTree(root string) error {
+// root that cannot be watched is an error; a subdirectory is counted. With
+// emit set (a directory created while watching), the files already in it
+// are reported: they may have been written before its watch was added.
+func (w *watcher) addTree(root string, emit func(model.RawRecord) bool) error {
 	if err := w.add(root); err != nil {
 		return fmt.Errorf("source.fswatch: watch %s: %w", root, err)
 	}
@@ -94,10 +96,13 @@ func (w *watcher) addTree(root string) error {
 		if err != nil || p == root {
 			return nil
 		}
-		if d.IsDir() {
+		switch {
+		case d.IsDir():
 			if err := w.add(p); err != nil {
 				w.s.deps.Add("warden_fswatch_unwatched_total", 1)
 			}
+		case emit != nil && d.Type().IsRegular():
+			w.report(p, "written", emit)
 		}
 		return nil
 	})
@@ -130,7 +135,7 @@ func (w *watcher) handle(b []byte, emit func(model.RawRecord) bool) {
 		p := filepath.Join(dir, name)
 		if ev.Mask&unix.IN_ISDIR != 0 {
 			if ev.Mask&(unix.IN_CREATE|unix.IN_MOVED_TO) != 0 && *w.s.cfg.Recursive {
-				_ = w.addTree(p)
+				_ = w.addTree(p, emit)
 			}
 			continue
 		}
@@ -141,8 +146,12 @@ func (w *watcher) handle(b []byte, emit func(model.RawRecord) bool) {
 		if ev.Mask&unix.IN_MOVED_TO != 0 {
 			op = "moved"
 		}
-		if !emit(model.RawRecord{Tag: Tag, Time: w.s.clock.Now(), Line: p, Meta: map[string]string{"op": op}}) {
-			w.s.deps.Add("warden_fswatch_dropped_total", 1)
-		}
+		w.report(p, op, emit)
+	}
+}
+
+func (w *watcher) report(p, op string, emit func(model.RawRecord) bool) {
+	if !emit(model.RawRecord{Tag: Tag, Time: w.s.clock.Now(), Line: p, Meta: map[string]string{"op": op}}) {
+		w.s.deps.Add("warden_fswatch_dropped_total", 1)
 	}
 }

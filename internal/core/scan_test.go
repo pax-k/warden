@@ -221,3 +221,18 @@ func TestScanQueueHealth(t *testing.T) {
 		t.Fatalf("bounds: %d queued, %d dropped", n, m.Get("warden_scan_queue_dropped_total"))
 	}
 }
+
+// Before any full run, a queue run's findings still reach the audit.
+func TestQueueFindingsBeforeAFullRun(t *testing.T) {
+	ctx := context.Background()
+	installYara(t, "shells", `rule php_eval { strings: $a = "eval(" condition: $a }`)
+	e, _, _ := newTestEngine(t, cfgYAML+"scan: {roots: [/var/www]}\n")
+	p := "/var/www/up/new.php"
+	if _, err := e.SubmitScan(ctx, scan.Report{Paths: []string{p}, Hits: []scan.Hit{{Rule: "shells-php-eval", Path: p, SHA256: strings.Repeat("ab", 32), New: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.RunAudit(ctx)
+	if err != nil || len(res.Findings) != 1 || res.Findings[0].CheckID != "yara:shells-php-eval:"+p {
+		t.Fatalf("audit: %+v %v", res, err)
+	}
+}

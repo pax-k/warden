@@ -43,10 +43,11 @@ func TestWatch(t *testing.T) {
 		}
 	}
 	write(filepath.Join(root, "2026/11/a.php"))
+	// A dir made and written into at once: its file is reported even if it
+	// landed before the dir's watch.
 	if err := os.Mkdir(filepath.Join(root, "new"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(200 * time.Millisecond)
 	write(filepath.Join(root, "new/b.php"))
 	tmp := filepath.Join(t.TempDir(), "c.php")
 	write(tmp)
@@ -68,7 +69,11 @@ func TestWatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{filepath.Join(root, "2026/11/a.php"): "written", filepath.Join(root, "new/b.php"): "written", filepath.Join(root, "c.php"): "moved"}
-	if len(got) != 3 {
+	seen := map[string]bool{}
+	for _, r := range got {
+		seen[r.Line] = true
+	}
+	if len(seen) != 3 || len(got) > 4 { // b.php may come twice: from the walk and from its close
 		t.Fatalf("records: %+v", got)
 	}
 	for _, r := range got {

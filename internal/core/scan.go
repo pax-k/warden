@@ -31,7 +31,10 @@ const (
 )
 
 type scanSubmission struct {
-	Time     time.Time       `json:"time"`
+	Time time.Time `json:"time"` // of the last full run (health judges the nightly timer by it)
+	// Updated is the last submission of any kind (the audit takes findings
+	// fresher than scanMaxAge by it).
+	Updated  time.Time       `json:"updated,omitempty"`
 	Report   scan.Report     `json:"report"` // without its hits
 	Findings []model.Finding `json:"findings"`
 	Rejected int             `json:"rejected,omitempty"` // hits the daemon refused
@@ -210,6 +213,7 @@ func (e *Engine) SubmitScan(ctx context.Context, rep scan.Report) (ScanResult, e
 		// counts (health judges the nightly timer by them).
 		s = mergeSingle(e.scan.last.Load(), rep.Paths, fs)
 	}
+	s.Updated = now
 	b, err := json.Marshal(s)
 	if err == nil {
 		err = e.store.SetState(ctx, scanStateKey, string(b))
@@ -265,7 +269,14 @@ func (e *Engine) submittedScanFindings(now time.Time) []model.Finding {
 		return nil
 	}
 	last := e.scan.last.Load()
-	if last == nil || now.Sub(last.Time) > scanMaxAge {
+	if last == nil {
+		return nil
+	}
+	fresh := last.Updated
+	if fresh.IsZero() {
+		fresh = last.Time // stored before Updated existed
+	}
+	if now.Sub(fresh) > scanMaxAge {
 		return nil
 	}
 	out := make([]model.Finding, len(last.Findings))
