@@ -108,6 +108,19 @@ Files: `internal/hub` (new), `cmd/warden/hub.go` (new), `internal/export`
 `deploy/systemd/warden-hub.service`, the goreleaser archives and nfpms entries
 and install.md (all three for the unit), docs/failure-modes.md, CHANGELOG.
 
+### As built (2026-11-19)
+
+As planned, with these details: the hub listens on `127.0.0.1:9480` by
+default; key and record limits are constants in `internal/hub` (120
+requests a minute per key, 4 MiB bodies, 64 KiB lines); a batch with a
+malformed line is refused whole (`400`) so the host's outbox retries it
+unchanged; `/hub/v1/bans` also accepts a host key with `bans:read` (for W2);
+`/metrics` needs the operator token (a local TLS proxy would make every
+caller look like loopback). Failed authentications are limited to 30 a
+minute per address, record ids are kept for a week for dedup, and
+`/hub/v1/incidents` takes `limit` (at most 1,000) and says `more`. Keys look like `whk_<64 hex>`;
+`warden hub key add` runs as `warden-hub` so `hub.db` keeps its owner.
+
 ## W2: shared bans as `ask` proposals
 
 - **What is shared:** an applied `block_ip` action that an operator

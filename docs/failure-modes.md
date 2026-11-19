@@ -70,4 +70,20 @@ component as ok, warn, fail or off.
 | **Integration client misbehaves** (wrong key, revoked key, too many requests) | `401` / `403` for a bad key or a missing scope; `429` past a burst of 30 requests, then 5 a second per key; bodies over 64 KiB are refused. A finding that arrives while the event queue is full or the pipeline is stopped is refused with `503`; the sender should retry. | `integrations.listen` | (logged per use) | (none) |
 | **GeoIP databases missing or broken** | Enrichment and the dashboard map stay off until the files exist; a broken update keeps the previous database. The enricher and the dashboard share one copy of the databases when they read the same files. | (none) | (logged) | (none) |
 
+## warden-hub
+
+The hub (`warden hub serve`, W1) is a separate server. Hosts send to it with
+`exporter.http`, whose outbox keeps every record until the hub takes it, so
+none of these failures loses data on a host.
+
+| Failure | Behaviour | Setting | Metric (on the hub, `/metrics` with the operator token) | Seen as |
+|---|---|---|---|---|
+| **A bad, revoked or under-scoped key** | `401`; the host's outbox retries and its `export` health item warns. | `warden hub key add\|revoke` | `warden_hub_ingest_total{result="unauthorized"}` | the host's `export` health |
+| **Bad keys from one address** (30 failed authentications in a minute) | `429` for that address for the rest of the minute; other addresses are unaffected. | (hardcoded) | `{result="rate_limited"}` | (none) |
+| **A host sends too fast** (over 120 requests a minute) | `429` with `Retry-After`; the outbox retries. | (hardcoded) | `{result="rate_limited"}` | the host's `export` health |
+| **A batch is too big or malformed** (body over 4 MiB, a line over 64 KiB, a line that isn't a JSON record with `metadata.uid`) | `400`; the whole batch is refused, nothing of it stored. | (hardcoded) | `{result="too_large"\|"malformed"}` | the host's `export` health |
+| **The hub can't write hub.db** (disk full, locked) | `500`; the outbox retries. | `data_dir` | `{result="store_error"}` | the hub's journal |
+| **A batch is sent again** (the outbox retried after a lost reply) | Stored once: records are deduplicated on (host, record id). | (none) | `{result="duplicate"}` | (none) |
+| **The fleet API without the operator token** | `401`; ingest is unaffected. | `token_env` | (none) | the hub logs a warning at start when the token is unset |
+
 Alerts go to the configured notifiers at most once per 15 minutes per kind.

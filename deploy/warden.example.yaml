@@ -346,6 +346,9 @@ llm:
 # exporters:
 #   - module: exporter.otlp
 #     config: { endpoint: "http://127.0.0.1:4318/v1/logs" }
+#   # To a warden-hub (warden hub key add <host>; the key in warden.env):
+#   - module: exporter.http
+#     config: { url: "https://hub.example.net:9480/hub/v1/ingest", token_env: WARDEN_HUB_KEY, ca_file: /etc/warden/hub-ca.pem }
 
 # API for other systems with scoped integration keys (`warden ctl keys create`):
 # SOAR proposals, EDR / SIEM findings, proxy bouncers. Off when empty; a

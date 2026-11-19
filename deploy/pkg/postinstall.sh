@@ -22,6 +22,10 @@ getent group warden >/dev/null || groupadd --system warden
 getent passwd warden >/dev/null ||
   useradd --system --gid warden --no-create-home --home-dir /var/lib/warden --shell "$nologin" warden
 install -d -m 0755 /etc/warden /etc/warden/rules.d
+# The hub's own user (warden-hub.service is not enabled by the package).
+getent group warden-hub >/dev/null || groupadd --system warden-hub
+getent passwd warden-hub >/dev/null ||
+  useradd --system --gid warden-hub --no-create-home --home-dir /var/lib/warden-hub --shell "$nologin" warden-hub
 
 if [ ! -e /etc/warden/warden.yaml ]; then
   "$bin" init --write ||

@@ -134,6 +134,13 @@ func Action(a model.Action, decision, host, version string, at time.Time) Record
 	if a.Kind == model.ActBlockIP {
 		o["src_endpoint"] = map[string]any{"ip": a.Target}
 	}
+	if a.ApprovedBy != "" {
+		u := o["unmapped"].(map[string]any)
+		u["approved_by"] = a.ApprovedBy
+		if a.ApprovedAt != nil {
+			u["approved_at"] = ms(*a.ApprovedAt)
+		}
+	}
 	return Record{ID: id, Time: at, OCSF: o}
 }
 

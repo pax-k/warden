@@ -245,6 +245,7 @@ func (e *Engine) Approve(ctx context.Context, id string) (model.Action, error) {
 	}
 	key := activeKey(a.Kind, a.Target)
 	reason := "approved by " + Actor(ctx)
+	a.ApprovedBy, a.ApprovedAt = Actor(ctx), &now
 	var rec *model.Receipt
 	if dryrun {
 		a.Status = model.ActionDryRun
