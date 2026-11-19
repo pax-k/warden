@@ -509,7 +509,7 @@ func TestCatalogue(t *testing.T) {
 	}
 	for n := range floors {
 		switch {
-		case builtin[n], n == "cdncheck", n == "cisa-kev", n == "first-epss":
+		case builtin[n], n == "cdncheck", n == "cisa-kev", n == "first-epss", n == "ubuntu-security":
 		default:
 			t.Errorf("scripts/check-sources.sh checks %s, which is not a built-in source", n)
 		}
