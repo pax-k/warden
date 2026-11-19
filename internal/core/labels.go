@@ -43,7 +43,7 @@ func Actor(ctx context.Context) string {
 // decision-log row) or an action, found by id. The actor comes from ctx and
 // the time from the engine's clock.
 func (e *Engine) Label(ctx context.Context, id, label, note string) (store.DecisionLabel, error) {
-	l := store.DecisionLabel{Label: strings.ToLower(strings.TrimSpace(label)), Actor: Actor(ctx), Note: cleanNote(note), Time: e.clock.Now()}
+	l := store.DecisionLabel{Label: strings.ToLower(strings.TrimSpace(label)), Actor: Actor(ctx), Note: cleanNote(note), Time: e.clock.Now().UTC()}
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return l, fmt.Errorf("%w: name an incident, an assessment or an action", ErrInvalid)
