@@ -250,6 +250,48 @@ program, and `service-crash-loop` alerts when a program crashes 5 times in
 of their own, without `units` or `identifiers`. `warden doctor` notes (info)
 when `parser.fault` has no source feeding it.
 
+### Exec auditing
+
+The strongest sign that a web exploit worked is the web server's user
+running a program. auditd records that, and `parser.auditd` turns it into
+`proc.exec` events. warden does not install audit rules; add the one it
+documents:
+
+```bash
+sudo apt install auditd
+sudo cp /usr/share/doc/warden/warden-exec.rules /etc/audit/rules.d/   # keep only your service users
+sudo augenrules --load
+```
+
+Then read the audit log (root:adm 0640 on Debian and Ubuntu; the daemon
+is in `adm`):
+
+```yaml
+sources:
+  - name: audit
+    module: source.file
+    tag: auditd
+    config: { path: /var/log/audit/audit.log }
+parsers:
+  - module: parser.auditd
+```
+
+- Each exec becomes one event: `exe`, `argv`, `cwd`, `uid`, `pid`, `ppid`,
+  `comm`, `audit_key` and, when the parent's own exec was seen,
+  `parent_comm`. `user` is the name from auditd's ENRICHED format (the
+  default on Debian and Ubuntu), else the uid. The arguments are the
+  process's own, so they stay quoted text, at most 64 arguments of 256
+  bytes each.
+- `rules/exec.yaml` alerts (critical, no ban: there is no address) when a
+  user under the `warden-exec` key starts a shell, `curl`/`wget`/`nc`/`socat`,
+  an interpreter with `-c`/`-e`/`-r`, or anything in `/tmp`, `/var/tmp` or
+  `/dev/shm`. Each user and program is its own incident.
+- `warden doctor` says whether auditd is installed, whether the rule is
+  loaded (as root) or in `/etc/audit/rules.d`, and whether a source feeds
+  the parser.
+- On Ubuntu 24.04 the journal gets no audit records by default, so read
+  the file, not the journal.
+
 ### Container logs
 
 warden reads what containers log through Docker's `journald` log driver.
@@ -431,6 +473,7 @@ sudo install -m 0644 catalogue/profiles/*.yaml /usr/share/warden/catalogue/profi
 sudo install -m 0644 deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/   # includes warden-firstboot, warden-hub and the timers
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin warden-hub   # only for the hub
 sudo install -m 0644 deploy/hub.example.yaml /usr/share/doc/warden/          # the hub's example config
+sudo install -m 0644 deploy/audit/warden-exec.rules /usr/share/doc/warden/   # the audit rule for exec auditing (not loaded)
 sudo warden init --write                     # or copy and edit deploy/warden.example.yaml
 ```
 
