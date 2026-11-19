@@ -53,3 +53,9 @@ web:
 chat:
   enabled: true
   module: chat.offline
+
+# The Jev scorer in shadow mode: idle unless TYPESAFE_API_KEY is set (it is
+# in .env for `set -a; . ./.env; set +a; make dev-live`).
+scorer:
+  enabled: true
+  module: scorer.jev
