@@ -88,6 +88,9 @@ type Engine struct {
 	analyst  *analystRunner
 	// analystIdle says why an enabled analyst is not running ("no API key").
 	analystIdle string
+	// investigate, when set, receives new and escalated incidents instead
+	// of the analyst (the agent's Investigate job). It must not block.
+	investigate func(id, key string, sev model.Severity)
 	bus         *Bus
 	// extra holds detectors added at runtime (approved rule drafts). It is
 	// replaced wholesale, never mutated, so the hot path reads it lock-free.
@@ -296,6 +299,11 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 	})
 	return e, nil
 }
+
+// SetInvestigator hands new and escalated incidents to fn instead of the
+// analyst (the agent's Investigate job). Call it before Run; fn must not
+// block.
+func (e *Engine) SetInvestigator(fn func(id, key string, sev model.Severity)) { e.investigate = fn }
 
 // Ledger is the daily token ledger shared by every model consumer.
 func (e *Engine) Ledger() *ledger.Ledger { return e.ledger }
@@ -557,7 +565,13 @@ func (e *Engine) onSignal(ctx context.Context, s model.Signal) {
 		// (sightings) see it.
 		e.rep.SendFiltered(report.Incident(e.cfg.Host, &snapshot, acts))
 	}
-	if e.analyst != nil && !quiet && (res.New || res.Escalated) && inc.Severity >= e.cfg.Analyst.MinSeverity {
+	switch {
+	case quiet || !(res.New || res.Escalated):
+	case e.investigate != nil:
+		// The agent's Investigate job took over from the analyst (A1a). It
+		// queues without blocking and applies its own severity floor.
+		e.investigate(snapshot.ID, snapshot.Key, inc.Severity)
+	case e.analyst != nil && inc.Severity >= e.cfg.Analyst.MinSeverity:
 		e.analyst.enqueue(snapshot.ID, snapshot.Key)
 	}
 }
