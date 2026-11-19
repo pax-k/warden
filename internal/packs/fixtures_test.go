@@ -10,7 +10,9 @@ import (
 
 	"github.com/pax-k/warden/pkg/clock"
 
+	_ "github.com/pax-k/warden/modules/parser/json"
 	_ "github.com/pax-k/warden/modules/parser/nginx"
+	_ "github.com/pax-k/warden/modules/parser/regex"
 	_ "github.com/pax-k/warden/modules/parser/sshd"
 )
 
@@ -149,5 +151,29 @@ func TestWriteExpectations(t *testing.T) {
 		if !r.OK() {
 			t.Fatalf("generated expectations do not pass: %+v", r)
 		}
+	}
+}
+
+func TestFixtureParserConfig(t *testing.T) {
+	bad := `
+pack: {id: fxparser, version: 1}
+threshold:
+  - {id: fxparser-any, match: {kind: custom.x}, group_by: src_ip, count: 1, window: 1m, severity: low}
+tests:
+  - name: t
+    log_type: x
+    parser: {module: %s, config: %s}
+    log: "a"
+    expect: {rules: {}}
+`
+	if _, err := Parse([]byte(strings.Replace(strings.Replace(bad, "%s", "source.file", 1), "%s", "{}", 1)), "x.yaml", false); err == nil {
+		t.Error("a non-parser module was accepted")
+	}
+	p, err := Parse([]byte(strings.Replace(strings.Replace(bad, "%s", "parser.regex", 1), "%s", "{tags: [x], patterns: [{match: '(', kind: custom.x}]}", 1)), "x.yaml", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := RunFixtures(context.Background(), p, nil); len(r) != 1 || r[0].Err == nil || !strings.Contains(r[0].Err.Error(), "parser.regex") {
+		t.Errorf("a broken parser config must fail the fixture: %+v", r)
 	}
 }

@@ -3,6 +3,86 @@
 export type Severity = "info" | "low" | "medium" | "high" | "critical";
 
 //////////
+// source: kinds.go
+
+export const KindAuthFail = "auth.fail";
+export const KindAuthOK = "auth.ok";
+export const KindAuthInvalid = "auth.invalid_user";
+export const KindAuthPreauth = "auth.preauth_disconnect";
+export const KindHTTPRequest = "http.req";
+/**
+ * KindIntegrationFinding is a finding submitted by an integration:
+ * untrusted, for correlation only.
+ */
+export const KindIntegrationFinding = "integration.finding";
+/**
+ * KindServiceFault is a service crash or fault (segfault, core dump,
+ * sanitizer report). Planned for the runtime-exploits phase E2.
+ */
+export const KindServiceFault = "service.fault";
+/**
+ * KindProcExec is a process execution. Planned for E5 (auditd).
+ */
+export const KindProcExec = "proc.exec";
+/**
+ * Event kinds. Every kind a parser, the core or an integration emits is
+ * declared here once, with its owner and fields in Kinds. The dashboard gets
+ * the same list through tygo (`make gen-types`).
+ */
+export type Kind = typeof KindAuthFail | typeof KindAuthOK | typeof KindAuthInvalid | typeof KindAuthPreauth | typeof KindHTTPRequest | typeof KindIntegrationFinding | typeof KindServiceFault | typeof KindProcExec;
+export const FamilyDerived = "derived.";
+export const FamilyCustom = "custom.";
+/**
+ * Kind families: any kind with one of these prefixes is valid. Derived
+ * events (E6) are made by warden from other events; custom kinds are an
+ * operator's own, emitted by parser.regex or parser.json.
+ */
+export type Family = typeof FamilyDerived | typeof FamilyCustom;
+export const FieldService = "service"; // ssh, http, …
+export const FieldMethod = "method"; // HTTP method, or the SSH auth method
+export const FieldPort = "port";
+export const FieldPath = "path"; // normalized: no query, decoded once, lower case
+export const FieldURI = "uri"; // the raw request target
+export const FieldStatus = "status";
+export const FieldBytes = "bytes";
+export const FieldReferer = "referer";
+export const FieldUA = "ua";
+export const FieldUAClass = "ua_class";
+export const FieldProto = "proto";
+export const FieldReason = "reason";
+export const FieldInvalidUser = "invalid_user";
+export const FieldTitle = "title";
+export const FieldRef = "ref";
+/**
+ * Well-known event field names. Parsers that fill one of these use the
+ * name here, so rules and detectors work the same on every log format.
+ */
+export type Field = typeof FieldService | typeof FieldMethod | typeof FieldPort | typeof FieldPath | typeof FieldURI | typeof FieldStatus | typeof FieldBytes | typeof FieldReferer | typeof FieldUA | typeof FieldUAClass | typeof FieldProto | typeof FieldReason | typeof FieldInvalidUser | typeof FieldTitle | typeof FieldRef;
+/**
+ * KindInfo describes one event kind.
+ */
+export interface KindInfo {
+  kind: string;
+  /**
+   * Type groups kinds: auth, http, integration, runtime, derived, custom.
+   */
+  type: string;
+  /**
+   * Owner is the module or package that emits it.
+   */
+  owner: string;
+  description: string;
+  /**
+   * Fields are the well-known fields the kind usually carries.
+   */
+  fields?: string[];
+  /**
+   * Family is true for a prefix ("derived.") that covers many kinds.
+   */
+  family?: boolean;
+}
+
+//////////
 // source: model.go
 /*
 Package model defines warden's domain types. It is part of the public,
@@ -21,17 +101,9 @@ export interface RawRecord {
   Line: string; // UNTRUSTED
   Meta: { [key: string]: string}; // source-specific (journald fields, file path…)
 }
-export const KindAuthFail = "auth.fail";
-export const KindAuthOK = "auth.ok";
-export const KindAuthInvalid = "auth.invalid_user";
-export const KindAuthPreauth = "auth.preauth_disconnect";
-export const KindHTTPRequest = "http.req";
 /**
- * Event kinds produced by built-in parsers.
- */
-export type Kind = typeof KindAuthFail | typeof KindAuthOK | typeof KindAuthInvalid | typeof KindAuthPreauth | typeof KindHTTPRequest;
-/**
- * Event is a normalized observation.
+ * Event is a normalized observation. Kind is one of the kinds declared in
+ * kinds.go; well-known Fields names are the Field* constants there.
  */
 export interface Event {
   id: string;

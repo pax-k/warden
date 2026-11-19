@@ -55,6 +55,42 @@ integrations are events of kind `integration.finding` with `title`,
 `src_ip` and `user`; see [install.md](install.md#integrations-soar-edr-and-siem-with-scoped-keys). In `when`, a field with a dot or dash in its name is read as
 `fields["geo.country"]`; the others are also available by name (`status`).
 
+### Event kinds
+
+Every event kind is declared once, in `pkg/model/kinds.go`, with the module
+that emits it and its usual fields: `auth.fail`, `auth.ok`,
+`auth.invalid_user`, `auth.preauth_disconnect` (parser.sshd), `http.req`
+(parser.nginx, and parser.json or parser.regex mapped onto it),
+`integration.finding`, and `service.fault` and `proc.exec` for parsers still
+to come. `derived.*` is kept for events warden derives from others, and
+`custom.*` is yours. `parser.regex` and `parser.json` refuse any other kind.
+
+### Logs in other formats
+
+Two parsers take their format from config, so a log warden has no parser for
+needs no code:
+
+- `parser.json` reads one JSON object per line. `src_ip`, `user` and `time`
+  are paths (`request.remote_ip`), `fields` maps field names to paths, `static`
+  sets fixed fields, and `match` keeps only objects with a given value. A
+  number in a path indexes an array; an array at the end gives its first
+  element.
+- `parser.regex` matches `patterns` in order, first match wins. Captures named
+  `src_ip`, `user` and `time` fill those event fields, other captures become
+  fields, and `fields` sets fixed ones. `syslog: true` strips a syslog header
+  first.
+
+Both route records by source `tags` or journald `idents` (pair `idents` with
+`comms`: any local user can set an identifier). A line whose `src_ip` is not an
+address is dropped and counted, never attributed. For `http.req`, `path` is
+filled from `uri` the way parser.nginx does it, so path-probe patterns and
+http rules work unchanged. See `packs/examples/example-caddy-json.yaml` and
+`example-app-regex.yaml`.
+
+`detector.pathprobe` can score another kind: `kind`, `fields: {path, uri,
+status}`, `key` (default `src_ip`) and `labels` are config. It proposes a ban
+only when the key is `src_ip`.
+
 ## Types
 
 **event_count**: `count` matching events per key within the timespan.
@@ -175,6 +211,9 @@ tests:
   requires every rule to have one.
 - `fields:` on a test sets fields on every parsed event, standing in for
   enrichers (`fields: { intel.lists: spamhaus-drop }`), which tests do not run.
+- `parser: {module: parser.json, config: {…}}` on a test sends its samples
+  through that parser alone, built with that config, so a pack for a
+  config-driven format tests the parser setup it relies on.
 - Samples are capped at 50,000 lines or 4 MiB per test.
 
 `make corpus` regenerates `testdata/corpus/`, real traffic the default rules

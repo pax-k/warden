@@ -31,8 +31,8 @@ const (
 var Scopes = []string{ScopeDecisionsRead, ScopeProposalsWrite, ScopeFindingsWrite}
 
 // KindIntegrationFinding is the event kind of findings submitted by
-// integrations: untrusted, for correlation only.
-const KindIntegrationFinding = "integration.finding"
+// integrations, declared in the model's event schema.
+const KindIntegrationFinding = model.KindIntegrationFinding
 
 // integrationTag routes injected integration records in process.
 const integrationTag = "warden.integration"

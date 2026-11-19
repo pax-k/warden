@@ -53,3 +53,35 @@ func TestProbe(t *testing.T) {
 		t.Fatal("weight-2 probes must count even when answered")
 	}
 }
+
+// A configured kind, fields and key: probes in an application's own events,
+// scored per user. Nothing is proposed for a key that is not an address.
+func TestConfiguredKindAndKey(t *testing.T) {
+	d, err := New("app-probe", []Pattern{{Contains: "/admin/export", Weight: 3}}, Options{
+		Kind: "custom.api_call", Fields: Fields{Path: "route", URI: "target", Status: "code"}, Key: "user",
+		Labels: &model.Labels{Confidence: 1, Spoofable: 2},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	ev := func(kind, user, route string) *model.Event {
+		return &model.Event{Time: t0, Kind: kind, User: user, Fields: map[string]string{"route": route, "code": "403"}}
+	}
+	if s := d.Observe(ev(model.KindHTTPRequest, "bob", "/admin/export")); len(s) != 0 {
+		t.Fatal("other kind scored")
+	}
+	if s := d.Observe(ev("custom.api_call", "", "/admin/export")); len(s) != 0 {
+		t.Fatal("event without a key scored")
+	}
+	s := d.Observe(ev("custom.api_call", "bob", "/Admin/Export"))
+	if len(s) != 1 || s[0].Key != "user:bob" || len(s[0].Proposes) != 0 || s[0].Labels.Spoofable != 2 {
+		t.Fatalf("got %+v", s)
+	}
+	if _, err := New("x", []Pattern{{Contains: "/a"}}, Options{Kind: "nope"}); err == nil {
+		t.Fatal("undeclared kind accepted")
+	}
+	if _, err := New("x", []Pattern{{Contains: "/a"}}, Options{Labels: &model.Labels{Confidence: 9}}); err == nil {
+		t.Fatal("bad labels accepted")
+	}
+}

@@ -5,6 +5,20 @@
 Fixes from a security and performance audit. Two of them close ways to get
 any address banned without compromising anything.
 
+### Added
+- `parser.json` and `parser.regex`: logs in other formats (Caddy, Traefik,
+  Docker, application logs) become events from config, with no code. Both
+  drop and count a line whose address does not parse
+  (`warden_parser_dropped_total`). Example packs with tests:
+  `packs/examples/example-caddy-json.yaml`, `example-app-regex.yaml`.
+- Pack tests can carry the parser config they need (`parser:` on a test).
+- Event kinds and well-known field names are declared once, and the
+  dashboard's generated types list them.
+- `detector.pathprobe` takes `kind`, `fields`, `key` and `labels` from config.
+  Defaults are unchanged.
+- `source.journald` `fields:` copies journal fields (`UNIT`, `COREDUMP_*`)
+  into record meta for parsers.
+
 ### Upgrading
 - The store migrates itself on first start (migrations 0007 to 0009: draft
   modes, outbox refs, the decision log). Drafts approved before the upgrade keep enforcing.

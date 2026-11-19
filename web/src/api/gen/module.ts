@@ -173,6 +173,12 @@ export type Source =
 export type Parser = 
     Module;
 /**
+ * KindEmitter is optionally implemented by parsers (and other modules that
+ * make events) to declare the event kinds they emit. Every kind must be
+ * declared in model.Kinds (model.KnownKind).
+ */
+export type KindEmitter = any;
+/**
  * Enricher adds facts to events between parsing and detection (e.g.
  * geo.country). It runs on the hot path: Enrich must be fast and must not do
  * I/O. It may add or set Fields entries but must not change other fields.
