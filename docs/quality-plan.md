@@ -196,7 +196,7 @@ these IDs, and the full strategy notes are in
   marked risky (`apply.go:525-555`, `sshd.go:120`).
 
 **Build and packaging**
-- **B1** `Makefile:4` exports `CGO_ENABLED=0`, and `Makefile:64` runs
+- **B1** `Makefile:4` exports `CGO_ENABLED=0`, and `Makefile:76` runs
   `go test -race`.
   `CGO_ENABLED=0 GOOS=linux go build -race` → `go: -race requires cgo`
   (2026-11-19, cross-built from macOS).
