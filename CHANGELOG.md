@@ -30,6 +30,17 @@ any address banned without compromising anything.
   together; 0, the default, adds no cap. Assessments record their tokens.
 - Chat tools come from a registry: a tool whose backing service is missing
   is not offered and not run.
+- `detector.baseline` (in monitor by default): per-minute host baselines that
+  catch distributed password spraying, where many addresses each stay under
+  the per-address rules. It also signals 4xx bursts when their share of
+  requests rises too, sources and accounts busier than their own recent
+  minutes, and logins from a source an account has not used. A pure-Go
+  forecaster (EWMA and a robust range) sits behind a `Forecaster` interface.
+  The state survives restarts. It never proposes a ban. See docs/rules.md
+  "Baselines".
+- A configured detector whose rules are in monitor mode is treated like a
+  monitor-mode pack: its signals are recorded but page nobody, and its
+  proposals dry-run.
 - **Retention for history.** `store.retention` sets a window per table:
   incidents, actions, findings, chat, drafts and decisions. Every window is
   off by default (keep everything), and `warden init` writes suggested

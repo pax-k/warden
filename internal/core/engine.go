@@ -97,6 +97,9 @@ type Engine struct {
 	packs     atomic.Pointer[[]namedDetector]
 	ruleModes atomic.Pointer[map[string]string]
 	packInfo  atomic.Pointer[[]PackInfo]
+	// configMonitor holds the rule ids of configured detectors that run in
+	// monitor mode (RuleInfo.Mode, e.g. detector.baseline); set once in New.
+	configMonitor map[string]bool
 	// draftModes: approved draft rule id -> monitor|enforce. Approved drafts
 	// start in monitor; only the operator promotes them.
 	draftModes sync.Map
@@ -115,6 +118,9 @@ type Engine struct {
 	// (detectorsHealth; guarded by healthMu).
 	shedSeen uint64
 	shedAt   time.Time
+	// stateErrSeen/stateErrAt: the same for detectors' state save and load errors.
+	stateErrSeen uint64
+	stateErrAt   time.Time
 
 	// ledger counts model tokens per consumer per day (G4).
 	ledger *ledger.Ledger
@@ -224,6 +230,12 @@ func New(ctx context.Context, cfg *config.Config, opt Options) (*Engine, error) 
 		errs = append(errs, err)
 	} else {
 		e.pipe = pipe
+		e.configMonitor = map[string]bool{}
+		for _, r := range pipe.Rules() {
+			if r.Mode == "monitor" {
+				e.configMonitor[r.ID] = true
+			}
+		}
 		if st := pipe.edgeStats(); st != nil {
 			e.RegisterHealth("cdn", func() HealthItem { return edgeHealth(st, len(cfg.TrustedProxies) > 0) })
 		}
