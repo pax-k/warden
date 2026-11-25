@@ -17,6 +17,15 @@
 > [host coverage plan](host-coverage-plan.md) (H1…H7) were added on the same
 > day.
 >
+> **Shirudo integration added on 2026-11-25** (M1…M6, no plan doc or issues
+> yet). [Shirudo](https://github.com/shirudo-dev/shirudo) (Cisco and OpenAI,
+> BSD-2) loads signed, TPM-measured eBPF and Java "shields" per CVE. warden
+> treats it as an outside tool under
+> [ADR 0008](adr/0008-deployment-model-and-integrations.md): a one-shot job
+> reads its JSON; warden never loads, unloads or signs a shield. It needs a
+> patched bpf-next kernel, a TPM 2.0 and systemd 256, so M2 onward only
+> matters on hosts that run it.
+>
 > **v0.9 Prevention added on 2026-11-18** between v0.8 and v1.0 (no
 > renumbering): in-kernel exec blocking, memory protections and
 > self-protection ([ADR 0009](adr/0009-in-kernel-prevention.md), proposed).
@@ -597,6 +606,28 @@ E4a and E1b in parallel; then E6; then E3; then E4b.
     Suricata rules for hosts without a proxy WAF; alerts come back as
     `net.alert`.
 
+- Shirudo shields, read only (see the note at the top). Waves: M1; then
+  M2; then M3 and M4 in parallel.
+  - **M1** Lab and fixtures: a Lima profile with Shirudo's bpf-next kernel
+    and swtpm, and recorded `shirudo status --json`, `keys` and
+    `bpm tree show` output in `testdata/` (healthy, tampered, key revoked,
+    init failed). Nothing parses Shirudo output before these exist.
+  - **M2** `auditor.shirudo` and a `warden scan shirudo` job (root, no
+    network): loaded shields, signers, tamper and integrity counters,
+    boot-restore state. Findings for tampering, a host that booted
+    unprotected, a revoked or unloaded shield and an event log near its
+    8 MiB limit; each failure path gets a metric, a health item and a line in
+    [failure-modes.md](failure-modes.md).
+  - **M3** Exposure says "shielded": E1a and E1b findings joined with the
+    `fixes` CVEs of loaded shields ("exposed, contained by `app-sandbox`" or
+    "exposed, no shield"); a JVM that started before a Java shield loaded
+    counts as unshielded. A Shield column on the dashboard.
+  - **M4** Coexistence: K1's `warden scan kernel` recognises Shirudo's guard
+    programs and signed shields instead of reporting unknown BPF. On a
+    Shirudo host, `warden doctor` says warden's own sensor (K3–K7) stays
+    off, as X4 does next to an EDR, because Shirudo admits only BPF signed
+    by its operator.
+
 - AI acts under policy ([ADR 0015](adr/0015-model-autonomy-under-policy.md),
   accepted 2026-11-19): the analyst and agent may ban on their own, but
   only under a policy rule the operator writes, for a model `warden eval`
@@ -688,6 +719,11 @@ comes from a pack the operator promoted. [Prevention plan](prevention-plan.md),
   signed with an off-host operator key; `warden.disarm=1` break-glass;
   heartbeat to an external monitor. Limits stated: root with module loading,
   `/dev/mem` or another kernel still wins.
+- **M5** Shirudo shield hits and tamper counts as events: new hits on a
+  shield's detector and new tamper counts become events that rules
+  correlate with web and SSH activity (a source active just before a
+  CVE detector's hits rose). Evidence only, never a ban by themselves; the
+  rules start in monitor. Needs M2 and E6.
 
 ### v1.0 Fleet
 
@@ -711,3 +747,8 @@ comes from a pack the operator promoted. [Prevention plan](prevention-plan.md),
 - **K8** (#96) Fleet tamper evidence: the hub flags hosts whose heartbeat,
   sensor state or program hashes go silent or drift; optional TPM / IMA
   measurements; exec packs as signed rule feeds.
+- **M6** Shirudo attestation on the hub: the hub sends a nonce, the
+  agent's job runs `shirudo attest`, and the hub checks the quote with
+  `attest verify` against a pinned key and the expected config root
+  (without them verify proves nothing). K8 flags hosts whose shields drift
+  or go silent.
