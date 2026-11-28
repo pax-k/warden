@@ -3,9 +3,10 @@
 Status: scheduled. Z1 (#302) and the dpkg-lock fix (#301) are in v0.6,
 wave 2 ([brief](milestones/v0.6-coverage.md)); Z2–Z6 (#303–#307) are in
 v0.7. The operator placed them on 2026-11-28; see
-[Order and milestones](#order-and-milestones). Phases are marked Z1…Z6. They build on the RareCloud kit
-(D5, #172), R6 setup discovery, R7 container logs from journald, and in
-v0.7 on H1 (#148) and H2 (#149). Background and the business side are in
+[Order and milestones](#order-and-milestones). Phases are marked Z1…Z6.
+They build on the RareCloud kit (D5, #172), R6 setup discovery, R7
+container logs from journald, and in v0.7 on H1 (#148) and H2 (#149).
+Background and the business side are in
 [rarecloud-integration.md](rarecloud-integration.md).
 
 ## Question
@@ -41,32 +42,34 @@ vps-apps at `bf93e62` (MIT), checked the same day.
 - The order recipe writes `/etc/vps-apps/env` and a retry timer, then exits.
   The install runs later and reports in
   `/var/lib/vps-apps/public/.well-known/rarecloud-app-status`. A failed
-  attempt writes `failed:<reason>` (`download`, an install step,
-  `ready-check`, …) and the timer `vps-apps-install.timer` tries again
-  60 s later, so a `failed:*` value is not final on its own. The budget is
-  45 minutes or 30 attempts. When it runs out, or on `ready`, the bootstrap's
-  `finish` disables the timer. A final failure keeps install.sh's
-  `failed:<step>`, or writes the last reason (`recipe/recipe.sh.tmpl:64-120,
-  146-151, 226-266`).
+  attempt may leave `failed:<reason>` (`download`, an install step,
+  `ready-check`, …) or keep `installing` (a timeout, or no IPv4 yet). The
+  timer `vps-apps-install.timer` runs again 60 s later, so a `failed:*`
+  value is not final on its own. `failed:args` and `failed:os` are final at
+  once. The budget is 45 minutes or 30 attempts. When it runs out, or on
+  `ready`, the bootstrap's `finish` disables the timer. A final failure
+  keeps install.sh's `failed:<step>`, or writes the last reason
+  (`recipe/recipe.sh.tmpl:64-120, 146-166, 211-266, 289`).
 - The bootstrap's env parser accepts only six keys. Any other key fails the
   order with `failed:args` (`recipe.sh.tmpl:159-188`), so an order cannot
   carry `WARDEN_*` settings without an upstream change.
 - `base/10-packages.sh` installs fail2ban. `base/70-ssh.sh:140-153` writes an
-  sshd jail: 5 failures in 10 minutes ban for 1 hour, the same numbers as
-  warden's `ssh-bruteforce` ([rules/ssh.yaml](../rules/ssh.yaml)). They count
-  different lines: fail2ban's sshd filter also counts `Invalid user` lines,
-  which warden parses as `auth.invalid_user`, not `auth.fail`; and warden's
-  `ssh-invalid-user-spray` and `ssh-preauth-churn` also propose bans. It also
-  writes
-  `/etc/ssh/sshd_config.d/10-vps-apps.conf`, which keeps password login on
-  when root has no key (`70-ssh.sh:108-122`).
+  sshd jail: 5 failures in 10 minutes ban for 1 hour, every time. warden's
+  `ssh-bruteforce` ([rules/ssh.yaml](../rules/ssh.yaml)) uses the same 5 in
+  10 minutes, and its first ban is also 1 hour; repeat bans get longer (see
+  the escalation ladder below). The two count different lines: fail2ban's
+  sshd filter also counts `Invalid user` lines, which warden parses as
+  `auth.invalid_user`, not `auth.fail`; and warden's `ssh-invalid-user-spray`
+  and `ssh-preauth-churn` also propose bans.
+- `base/70-ssh.sh` also writes `/etc/ssh/sshd_config.d/10-vps-apps.conf`,
+  which keeps password login on when root has no key (`70-ssh.sh:108-122`).
 - The firewall is `table inet vps_apps`: input hook, priority 0, policy drop.
   It deletes and recreates only that table (`base/files/vps-apps.nft.tmpl`).
   Docker ports are filtered in the iptables `DOCKER-USER` chain.
-- The proxy is `lucaslorentz/caddy-docker-proxy:2.13.1-alpine`, resolved to a
-  digest at install (`base/60-proxy.sh:9,95`), in compose project `vps-apps-proxy`. It has no `log` directive, so there is
-  no access log. Container logs use `json-file`, 10 MB × 3
-  (`base/files/daemon.json`).
+- The proxy is `lucaslorentz/caddy-docker-proxy:2.13.1-alpine`, resolved to
+  a digest at install (`base/60-proxy.sh:9,95`), in compose project
+  `vps-apps-proxy`. It has no `log` directive, so there is no access log.
+  Container logs use `json-file`, 10 MB × 3 (`base/files/daemon.json`).
 - `rc update` moves the app and proxy images only. It reuses the stored
   `/opt/vps-apps-data/proxy/compose.yml` (`bin/rc.d/update.sh:46-47`), and
   base steps never run again (`README.md:217`).
@@ -87,10 +90,14 @@ vps-apps at `bf93e62` (MIT), checked the same day.
   `warden-firstboot.service` does the same on clones. So init never runs
   again after an upgrade.
 - [warden.service:47](../deploy/systemd/warden.service) masks
-  `/var/lib/docker` and `/run/docker.sock` with `InaccessiblePaths=-…`. The
-  `-` skips paths that are missing when the service starts. If warden
-  starts before vps-apps installs Docker, the mask stays off until warden
-  restarts. File permissions still keep the daemon out.
+  `/var/lib/docker`, `/run/docker.sock`, `/run/containerd` and
+  `/var/lib/containerd` with `InaccessiblePaths=-…`. The `-` skips paths
+  that are missing when the service starts. If warden starts before vps-apps
+  installs Docker, the mask stays off until warden restarts. containerd
+  makes `/run/containerd` again at each boot, and `warden.service` is not
+  ordered after containerd or Docker, so a boot where warden starts first
+  leaves that path unmasked too. File permissions still keep the daemon
+  out.
 - `TestDaemonNeverReadsDocker` keeps Docker paths out of the daemon and its
   setup code: it fails if a non-test `.go` file under `cmd`, `internal`,
   `modules` or `pkg` names `/var/lib/docker`, `docker.sock` or
@@ -107,9 +114,11 @@ vps-apps at `bf93e62` (MIT), checked the same day.
   never-touch, but it doesn't add it
   ([doctor.go:357-373](../internal/setup/doctor.go)). Only `warden init`
   seeds sessions, and only when it writes the config.
-- With the default policy, a rule ban lasts 1 h the first time, then 24 h,
-  then 7 days ([policy.go:97-98](../internal/policy/policy.go)).
-  Rule bans up to 24 h are automatic in enforce.
+- A rule ban lasts 1 h the first time, then 24 h, then 7 days
+  ([policy.go:97-98](../internal/policy/policy.go)). In the config
+  `warden init` writes, rule bans up to 24 h are automatic in enforce,
+  except rules labelled confidence below 2, which ask
+  ([render.go:170-173](../internal/setup/render.go)).
 - warden's `table inet warden` drops in prerouting at raw priority, before
   DNAT ([nftables.go](../modules/actuator/nftables/nftables.go)). A drop is
   final. It works alongside `vps_apps` and covers Docker-published ports.
@@ -155,18 +164,30 @@ after the app install finishes, with doctor naming what vps-apps set up.
   - Before it defers, the bootstrap writes `WARDEN_WEBHOOK_URL` and
     `ANTHROPIC_API_KEY` to `/etc/warden/warden.env` (root, 0600), where init
     would have put them. `init.env` keeps holding no secrets.
-  - It runs `systemctl enable --now warden-vpsapps.path`, then starts
-    `warden-vpsapps.service` once, so a status that became final before the
-    watch started is still handled. The path unit watches the status file
-    and `/etc/systemd/system/timers.target.wants/`, because vps-apps disables
-    its timer after the last status write.
+  - It runs `systemctl enable --now warden-vpsapps.path warden-vpsapps.timer`,
+    then starts `warden-vpsapps.service` once, so a status that became final
+    before the watch started is still handled. The path unit watches the
+    status file and `/etc/systemd/system/timers.target.wants/`, because
+    vps-apps disables its timer after the last status write.
+  - A path unit ignores changes while its service runs, and doesn't fire at
+    boot for a state that already holds. vps-apps writes the final status
+    and disables its timer milliseconds apart. So `warden-vpsapps.timer`
+    (`OnBootSec=1min`, `OnUnitInactiveSec=1min`) also starts the service, as
+    a backstop.
   - The service reads `init.env` and `warden.env`, and exits at once unless
     vps-apps is done. Then it runs `warden init --write` (only when there is
     no config, as `warden-firstboot.service` does), enables and starts
-    `warden-enforcer` and `warden`, and disables the path unit. A failed app
-    still needs SSH watched, so a final `failed:*` starts warden too.
-  - Starting after Docker exists keeps the `InaccessiblePaths` mask in place.
-    A server set up over SSH after `ready` needs none of this.
+    `warden-enforcer` and `warden`, and disables the path unit and the
+    timer. A failed app still needs SSH watched, so a final `failed:*` starts
+    warden too.
+  - These are install helpers like `warden-firstboot.service`, not ADR 0006
+    jobs: init reads the host's interfaces, so the service keeps the network
+    namespace.
+  - Starting after Docker exists keeps the `InaccessiblePaths` mask in place
+    on the first start. For later boots, `warden.service` gets
+    `After=docker.service containerd.service` (ordering only, no `Wants=`),
+    which does nothing on hosts without them.
+  - A server set up over SSH after `ready` needs none of the deferral.
 - **doctor**, Info unless noted. The nftables and mountinfo checks need root;
   run as another user, doctor says "run as root to check" instead, as the
   nftables probe does.
@@ -176,11 +197,14 @@ after the app install finishes, with doctor naming what vps-apps set up.
     the two ban lists overlap but differ.
   - other nftables tables with a chain on the input or prerouting hook, by
     name (`inet vps_apps`), read with the nftables client already used for
-    the probe (chains, not only tables). warden's drop runs first.
+    the probe (chains, not only tables). A drop in warden's table is final
+    whichever chain runs first.
   - **Warn:** an sshd drop-in read before `10-warden.conf` sets a key that
     harden manages (`10-vps-apps.conf`: `PasswordAuthentication yes`), so
-    `warden harden apply` skips that key. This reuses harden's Include-order
-    code.
+    `warden harden apply` skips that key. harden imports `internal/setup`,
+    so setup can't import harden: the Include-order walk (`sshdOrder` in
+    `internal/harden/harden.go`) moves to `internal/setup/sshd.go`, and
+    harden calls it from there.
   - **Warn:** Docker is running (`systemctl is-active docker`), but a path in
     `warden.service`'s `InaccessiblePaths` that exists now is not masked in
     the daemon's `/proc/<MainPID>/mountinfo`: "restart warden". The check
@@ -216,17 +240,24 @@ Proof: the `kit` VM scenario with a stand-in for vps-apps.
   `warden.yaml` has the webhook notifier, and `warden.env` (0600) holds the
   URL and the key. `warden doctor`, run as root, names fail2ban, `vps_apps`
   and the drop-in.
-- A second run, with the status already `ready`, installs and starts warden
-  at once.
+- On a fresh VM where the stand-in sets the status to `ready` and disables
+  the timer before the kit runs, the bootstrap installs without deferring and
+  warden starts at once.
+- On another fresh VM, writing `failed:download` and disabling the timer in
+  one command, with no gap, still starts warden within two minutes.
 
 Files: `deploy/rarecloud/warden-bootstrap.sh`, `deploy/pkg/postinstall.sh`,
-`deploy/systemd/warden-vpsapps.{path,service}`, `internal/setup/doctor.go`
+`deploy/systemd/warden-vpsapps.{path,service,timer}`,
+`deploy/systemd/warden.service` (the `After=` line),
+`internal/setup/doctor.go`, `internal/setup/sshd.go` and
+`internal/harden/harden.go` (the moved Include walk)
 (+ `_linux.go` for nft and mountinfo), `deploy/vm/guest-kit.sh`, and the
 five install lists for the new units (`.goreleaser.yaml` archives and
 nfpms, `scripts/install.sh`, `scripts/release.sh`, docs/install.md),
 docs/rarecloud-pilot.md, docs/failure-modes.md, CHANGELOG.md.
 
-Needs: nothing. Gates: none.
+Needs: nothing. Gates: none. Merges after #301 (both touch the install
+path), and before Q14 and H2 (`internal/setup/doctor.go`).
 
 ## Z2: container services in the catalogue (v0.7)
 
@@ -272,8 +303,12 @@ entry; a fixture tree for Ubuntu 24.04 with vps-apps (H1's trees are
 Debian only).
 
 Proof: in Z2's own PR, recorded `journalctl -o json` entries for
-`CONTAINER_NAME=vps-apps-proxy-caddy-1` (Caddy's bare `log` format) run
-through the rendered config: `warden init` on the fixture tree lists the
+`CONTAINER_NAME=vps-apps-proxy-caddy-1` (Caddy's bare `log` format, with the
+`_COMM=dockerd` and `_UID=0` that dockerd's entries carry) run through the
+rendered config. `warden replay` can't do this, because it replaces the
+sources: the test points the rendered journald source's `journalctl:` at a
+stub that prints the entries, as `TestContainers` does. `warden init` on the
+fixture tree lists the
 service with its reason; the entries become `http.req` events with real IPv4
 client addresses; an entry from the Docker gateway address is counted as
 `proxied_src` and never reaches policy; a "Suppressed N messages" entry
@@ -336,8 +371,10 @@ ubuntu-24.04.
   `app_ready_check` curls HTTPS without `-k`. Use Caddy `tls internal` or
   pebble in the lab, never on a real order. The DNS wait takes 300 s.
 - Apps: `docker` and `wordpress`.
-- The lab sets a low `RateLimitBurst` in a `journald.conf.d` drop-in, so
-  the flood is sure to cause suppression.
+- The lab lowers only Docker's journald budget, with a `docker.service`
+  drop-in that sets `LogRateLimitIntervalSec=` and `LogRateLimitBurst=`, so
+  the flood is sure to cause suppression while sshd and warden keep the
+  default.
 - Assertions: `vps_apps` and `warden` tables are both loaded. An attacker
   in a network namespace on an RFC 5737 address is banned and can't reach
   443. Caddy lines arrive with real IPv4 addresses. An IPv6 client is
@@ -470,7 +507,8 @@ Needs: Z2, H2. Gates: none.
   0002's split: the root enforcer and the log parser would share a
   container, and reading container logs would need the Docker socket. The
   v0.6 brief rules out a single root container with both processes, and
-  giving the Docker socket to the daemon. It is also blocked on D3, which waits on #168.
+  giving the Docker socket to the daemon. It is also blocked on D3, which
+  waits on #168.
 - **Everything in v0.6.** The same phases as this plan, with Z2–Z4 pulled
   into v0.6. It lost because Z2 needs H1 and H2, which are wave 2 and 3 of the
   v0.6 milestone. Z3 depends on a maintainer outside our control. D11

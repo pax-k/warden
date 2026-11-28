@@ -76,8 +76,9 @@ It fits as an add-on that every app can have.
    Caddy. A real app shape, for the premium tier below.
 
 Every option needs the Caddy access log, which is useful to vps-apps on its
-own. A PR to vps-apps is an outside contribution, so it starts with an
-issue. The plan chose option 2 first, SSH only, with option 1 still
+own. vps-apps asks for an issue first only for a new app, but the log
+holds visitor addresses, so Z3 opens an issue about retention and privacy
+before the PR. The plan chose option 2 first, SSH only, with option 1 still
 possible later ([rarecloud-plan.md](rarecloud-plan.md#alternatives-considered)).
 
 ## What RareCloud gets
