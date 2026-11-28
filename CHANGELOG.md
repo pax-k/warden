@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Fixed
+- `warden-runtime.service` sets `IPAddressDeny=any` next to
+  `PrivateNetwork=yes`, like the other job units (ADR 0006 point 2).
 - The dashboard's Inbox no longer shows an empty error box reading "null".
 - A daemon restart no longer resets the agent's, the analyst's and the
   scorer's token counts for the day, so `agent.daily_token_budget` and

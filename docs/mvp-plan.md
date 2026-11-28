@@ -114,7 +114,7 @@ off, idle or in shadow; v0.5.0 is the release that verifies them together.
 | Agent | A2 | #106 | Tools computed in code, follow-ups, watches with TTL, `raise`, Compromise follow-up | `ip_info` and per-IP lookups (with G3, v0.6) |
 | Agent | A4 | #110 | Intel retro-hunt, posture × traffic (audit and YARA findings), health triage | osquery findings (with I9, v0.6) |
 | Agent | A3a | #109 | False-positive review: a narrower rule draft on reject or unban | **A3b** (#179): the weekly detection-engineering job (v0.8) |
-| Harden | harden plan | #60 | `warden harden plan` for the sshd and sysctl auditors; apply with backup and rollback. Needs `/shape` | CIS profiles and the other auditors, #176 (v0.6) |
+| Harden | harden plan | #60 | `warden harden plan` for the sshd and sysctl auditors; apply with backup and rollback. Needs `/shape` | CIS profiles and the other auditors, F3 (#176, v0.7) |
 | Fleet | hub | #61 | A thin hub: hosts stream incidents and decisions, a fleet view, shared bans arrive as `ask` proposals through each host's policy. SQLite, no consensus. Needs `/shape` and an ADR | The rest of #61 (v1.0) |
 
 ### v0.5 waves
@@ -243,6 +243,10 @@ Before the v0.5 phases that need them:
 - [ ] `/shape` for harden plan and the hub; a hub ADR.
 
 ## After the MVP
+
+This table is an earlier plan, kept as history. The v0.6 scope
+is the [v0.6 brief](milestones/v0.6-coverage.md); the [roadmap](roadmap.md)
+has the current milestone of each phase.
 
 | Milestone | Phases |
 |---|---|

@@ -178,9 +178,16 @@ those paths, and the lab smoke checks it on a host with Docker.
   Docker socket mounted, host network / PID namespace, ports published on
   `0.0.0.0`, writable root filesystem, `:latest` images.
 - Reading this needs the Docker API, which is root-equivalent. The daemon must
-  not get it (ADR 0002). Run it as a **separate one-shot job**: root, no
-  network, read-only API calls only, findings handed to the daemon over the
-  ctl socket, started by a systemd timer. Needs [ADR 0006](adr/0006-one-shot-jobs.md) to amend ADR 0002.
+  not get it (ADR 0002). Run it as a **separate one-shot job**,
+  `warden audit containers`: no network, read-only API calls only, findings
+  handed to the daemon over the ctl socket, started by a systemd timer.
+  [ADR 0006](adr/0006-one-shot-jobs.md) (accepted 2026-11-19) adds these
+  jobs to ADR 0002.
+- The Docker socket has no read-only mode, so the job is root-equivalent
+  whether it runs as root or in the docker group. The
+  [ADR 0006 point 3 amendment](adr/0006-one-shot-jobs.md#amendment-2026-11-28-root-equivalent-container-jobs)
+  (proposed) covers this. R8 builds the first root job; H7
+  (`warden audit host`) reuses its unit and socket client.
 - Podman: the same auditor against the rootless socket where available.
 
 ## R9: proxy deny-map actuator (behind a CDN)
@@ -214,7 +221,7 @@ R10 needs R3.
 | v0.2 More signal (released) | R0, R1, R2, R3, R4, R5 | #13–#18 |
 | v0.4 Production on RareCloud | R6 | #19 |
 | v0.5 MVP | R7 | #20 |
-| v0.6 Coverage and posture | R8 (needs ADR 0006's job runner, which v0.5 builds for I7) | #21 |
+| v0.6 Coverage and posture | R8 (uses the ADR 0006 job pattern v0.5 shipped for I7: a subcommand and unit per job, like `warden scan` and `warden audit runtime`, not a generic runner) | #21 |
 | v0.9 Kernel and prevention | R9 (with the other new actuators) | #22 |
 | v1.0 Fleet | R10 | #23 |
 

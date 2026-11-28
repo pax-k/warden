@@ -4,7 +4,7 @@ Audited 2026-11-18 on `main` at `03286b0` (v0.3.0 plus the v0.4 brief). It
 covers every store, file and in-memory table warden keeps: which ones it
 starts with, which grow while it runs, and which cost more disk, RAM or CPU
 as they grow. The fixes are phases T1–T3 (#144–#146): T1 and T3 shipped in v0.4.0
-(PRs #189, #192; [v0.4 Production on RareCloud](roadmap.md#v04-production-on-rarecloud)), T2 in
+(PRs #189, #192; [v0.4 Production on RareCloud](roadmap.md#v04-production-on-rarecloud--released-as-v040)), T2 in
 [v0.6 Coverage and posture](roadmap.md#v06-coverage-and-posture). Replanned
 2026-11-19: see [MVP plan](mvp-plan.md).
 
@@ -256,17 +256,23 @@ window, pathprobe and reporter drops.
 
 ### T2: event log layout
 
-Issue #145, v0.6 (after G5, G1 and T1).
+Issue #145, v0.6 (after G5, G1 and T1). Order in v0.6: Q14 (#274) rewrites
+the migration runner first, then T2 adds its migration, then Q16 (#276)
+moves action and incident writes off the engine lock on top of T2's layout.
 
-- `events.db` behind `store.Events`. An upgrade from v0.3 keeps existing
-  events.
+- `events.db` behind `store.Events`. An upgrade from v0.5.0 keeps existing
+  events, incidents and bans.
 - `pipeline.raw_retention`, defaulting to `pipeline.retention`, so nothing
   changes until the operator sets it.
 - G1's well-known fields as columns, and the address as a 16-byte blob.
 - An `incident_signals` table.
 - Per-minute rollups.
-- The target is to report bytes per event before and after on the same corpus
-  (723 B today).
+- The target is to report bytes per event before and after on the same corpus.
+  The baseline is 723 B: the 11,489,280-byte database file in
+  [Bytes per event](#bytes-per-event) divided by 15,884 events, measured on
+  2026-11-18 at `03286b0` (v0.3.0). Issue #145 rounds it to 720 B. T2
+  measures the "before" again on v0.5.0, since nothing has re-measured it
+  since v0.3.0.
 
 ### T3: retention and disk
 

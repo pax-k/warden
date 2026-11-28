@@ -96,7 +96,7 @@ image, Helm chart, RareCloud pilot) is planned in
 [distribution-plan.md](distribution-plan.md) as D0…D10. D6–D10 make the
 platform a detected fact instead of a code path
 ([Platforms](distribution-plan.md#platforms-detect-then-configure)): D6 is
-in v0.4, D7, D8 and D3 in v0.6. The RareCloud kit (D5, #172) is in v0.4,
+in v0.4, D7 and D8 in v0.6, D3 in v0.7. The RareCloud kit (D5, #172) is in v0.4,
 built from RareCloud's public docs. The pilot soak (**D11**, #173) is
 unscheduled until there is RareCloud access (deferred 2026-11-19). D0 is G10's distro matrix (#133, Debian and Ubuntu;
 the RHEL family is G10b, #175). Still unscheduled: **D9** (#161) edge log
@@ -420,7 +420,7 @@ RareCloud hosts.
   back and a rollback window that undoes sshd changes unless confirmed from a
   new SSH session; `rollback` and `status`. Never automatic
   ([ADR 0012](adr/0012-operator-applied-hardening.md)). Closes #60. Other
-  auditors and CIS profiles are #176 (v0.6). [Harden plan](harden-plan.md).
+  auditors and CIS profiles are F3 (#176, v0.7). [Harden plan](harden-plan.md).
 - ✅ **W1** (#208, PR #228) `warden hub serve` for one customer's hosts: per-host keys,
   incidents and actions pushed by the existing `exporter.http`, a fleet API.
   [Hub plan](hub-plan.md), [ADR 0013](adr/0013-thin-hub.md).
@@ -433,8 +433,9 @@ RareCloud hosts.
 ### v0.6 Coverage and posture
 
 Goal: see every service and the host state, and fix what the audit finds.
+Scope, order and gates: [v0.6 brief](milestones/v0.6-coverage.md).
 
-- Quality, proposed ([plan](quality-plan.md)): fixes from the 2026-11-19 code
+- Quality ([plan](quality-plan.md)): fixes from the 2026-11-19 code
   audit, in four waves.
   - **Wave 1**
     - **Q1** (#261) `make test` passes on Linux with `-race`, and removing the
@@ -479,17 +480,17 @@ Goal: see every service and the host state, and fix what the audit finds.
     - **Q17** (#277) the analyst gets host facts and scores up front. Local
       model servers that return content in parts work. Plus the remaining
       data fixes.
-- Host coverage, proposed ([plan](host-coverage-plan.md)): **H1** (#148) a
+- Host coverage ([plan](host-coverage-plan.md)): **H1** (#148) a
   service catalogue as data and an unprivileged inventory (units, packages,
   journal streams, `/var/log`, listeners); **H3** (#150) unparsed lines
   counted per stream, with a few redacted samples; **H2** (#149)
   `warden services`, which says per service whether warden covers it, could
   cover it with config, or cannot see it, and why; **H4** (#151) a generic
   auth-failure pattern set in monitor for services without a parser.
-- Host coverage, proposed ([plan](host-coverage-plan.md)): **H5** (#152)
+- Host coverage ([plan](host-coverage-plan.md)): **H5** (#152)
   template mining over unparsed lines; **H6** (#153) parser drafts from those
   templates, approved by the operator and installed in monitor; **H7** (#154)
-  `warden scan host`, a root one-shot job that names the process behind each
+  `warden audit host`, a root one-shot job that names the process behind each
   port, the group that would make a log readable, containers, and runs Lynis.
 - Host coverage: **H8** (#281) the System page shows warden's own timers,
   intel and GeoIP age, host id, platform and hub link, with a new `geoip`
@@ -505,7 +506,7 @@ Goal: see every service and the host state, and fix what the audit finds.
   - **M4** (#283) a read-only Settings page: each value, the file it came
     from, reload or restart, "restart pending", and a snippet to copy; the
     runtime switches in one place. After Q10.
-- More parsers (#51): postfix (SASL auth as `service: smtp`) and generic JSON
+- **H9** (#51) More parsers: postfix (SASL auth as `service: smtp`) and generic JSON
   application logs with a field mapping, both on G1.
 - **G2** (#129) Intel source registry: feed formats as a registry with generic
   `json` / `csv`, one catalogue file for built-in sources, every enricher block
@@ -517,16 +518,17 @@ Goal: see every service and the host state, and fix what the audit finds.
   lines with their own retention, G1's well-known fields as columns, an
   `incident_signals` table, per-minute rollups.
 - **R8** (#21) Container posture audit (privileged, caps,
-  root, Docker socket mounts, `0.0.0.0` ports) as a separate root one-shot job
+  root, Docker socket mounts, `0.0.0.0` ports) as `warden audit containers`, a
+  separate root one-shot job
   without network; [ADR 0006](adr/0006-one-shot-jobs.md) amends ADR 0002.
 - **I9** (#54) `parser.osquery` for osquery's differential results log, plus a
   shipped osquery pack (`authorized_keys`, crontab, systemd units, kernel
   modules, listeners, SUID, users) and a matching warden rule pack.
   Optional; warden never depends on osquery or uses its audit/BPF tables.
-- `source.falco` (#55): Falco's JSON alerts as events (process, file and
+- **I16** (#55) `source.falco`: Falco's JSON alerts as events (process, file and
   container activity after a request lands), correlated with web and SSH
   incidents; evidence, never a block on its own.
-- **I14** (#67) `warden scan exposure`: an optional, pinned `nuclei` binary run as a
+- **I14** (#67) `warden audit exposure`: an optional, pinned `nuclei` binary run as a
   one-shot job against the host's own listeners and vhosts, with a tag
   allowlist (exposure, misconfig, panels, config, backup). No intrusive,
   credential, code, headless or OAST templates. Findings go over the ctl socket.
@@ -538,8 +540,7 @@ Goal: see every service and the host state, and fix what the audit finds.
   **D7** (#158) `host_root:` for every auditor, and globs,
   `format: docker-json|cri` and fields from the path in `source.file`;
   **D8** (#159) `source.syslog`, `actuator.edge` and a Kubernetes ingress
-  mode with no privileged pod, where a bouncer at the ingress enforces;
-  **D3** (#160) the Docker image and compose file, on D6 and D7.
+  mode with no privileged pod, where a bouncer at the ingress enforces.
 - Follow-ups from v0.3:
   - **I6b** (#98) sightings straight to OpenCTI's API, and mark-benign
     sightings once P0d (#4) lands.
@@ -552,8 +553,6 @@ Goal: see every service and the host state, and fix what the audit finds.
   Velociraptor-style `precondition` and parameters. Go auditors stay for
   checks that need code. The sysctl and sshd baselines, Go tables today, become
   the first shipped check packs.
-- **Harden, the rest** (#176): fix diffs from the other auditors and I10's
-  check packs; CIS profiles select which fixes apply.
 - **G7b** (#174) The `pkgmgr` interface: apt, dnf, zypper and apk, with the
   reboot-required check per distro.
 - **G10b** (#175) The RHEL family in the test matrix: Rocky, AlmaLinux,
@@ -572,6 +571,9 @@ Goal: see every service and the host state, and fix what the audit finds.
   - **N4** (#289) `network` pack in monitor: port scans, closed-port
     sweeps, per-port floods, high-severity IDS alerts. Unproven (spoofable)
     flows are capped at `ask` by policy.
+- Fixes: #232 (journald `TestFollow` flake, before Q1) and #294 (the Claude
+  `fallbacks` key will default to off for `analyst.anthropic` and
+  `chat.anthropic`).
 
 ### v0.7 Runtime exploits
 
@@ -666,6 +668,15 @@ E4a and E1b in parallel; then E6; then E3; then E4b.
   - **A5** (#113) The agent's `act` level; "Applied by AI" with Undo in the
     dashboard, the briefing and `warden ctl ai status|resume`.
     [Agent plan](agent-plan.md#a5-the-agents-act-level).
+
+- Moved from v0.6 on 2026-11-28 ([v0.6 brief](milestones/v0.6-coverage.md#decisions)):
+  **D3** can't be signed or published while GitHub Actions is off (#168);
+  **F3** needs a plan section and ADR 0012 amendments first.
+  - **D3** (#160) the Docker image and compose file, on D6 and D7.
+    [Platforms](distribution-plan.md#platforms-detect-then-configure).
+  - **F3** (#176) Harden, the rest: fix diffs from the other auditors and
+    I10's check packs; CIS profiles select which fixes apply.
+    [Harden plan](harden-plan.md).
 
 ### v0.8 Autonomous agent and decision models
 

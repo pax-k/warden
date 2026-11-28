@@ -41,6 +41,10 @@ check "enforcer bounded to NET_ADMIN+CHOWN"  test "$(status_field "$EPID" CapBnd
 check "daemon seccomp filter on"             test "$(status_field "$DPID" Seccomp)" = 2
 check "enforcer seccomp filter on"           test "$(status_field "$EPID" Seccomp)" = 2
 check "enforcer IPAddressDeny=any"           sh -c "systemctl show -p IPAddressDeny --value warden-enforcer | grep -q '0.0.0.0/0'"
+# ADR 0006 point 2: every one-shot job unit has no network, twice over.
+for job in warden-runtime warden-scan warden-scan-queue; do
+  check "$job PrivateNetwork and IPAddressDeny" sh -c "systemctl show -p PrivateNetwork --value $job | grep -qx yes && systemctl show -p IPAddressDeny --value $job | grep -q '0.0.0.0/0'"
+done
 
 echo "== hardening: filesystem (seen from inside each service)"
 probe=/tmp/warden-lab-probe.$$
