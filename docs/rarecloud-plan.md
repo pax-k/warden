@@ -174,7 +174,8 @@ after the app install finishes, in dry-run, with doctor naming what
 vps-apps set up.
 
 - **The tail.** RareCloud's release endpoint already renders the vps-apps
-  recipe (`bin/render-recipe:2`). For an order with warden, it appends
+  recipe (`bin/render-recipe:2`). For a product sold with warden (every vps-apps product, unless the open
+  question below says otherwise), it appends
   `warden-vpsapps-tail.sh` after the recipe's last line. vps-apps needs no
   change.
   - The tail writes the kit bootstrap to
@@ -325,8 +326,8 @@ and mountinfo), `deploy/vm/guest-kit.sh`, CLAUDE.md (generated files),
 docs/install.md (first-boot section), docs/rarecloud-pilot.md,
 docs/failure-modes.md, CHANGELOG.md.
 
-Needs: nothing in warden. RareCloud's endpoint must append the tail; see
-[Open questions](#open-questions). Gates: none. Merges after #301 (both
+Needs: nothing in warden. RareCloud's endpoint appends the tail; RareCloud
+agreed on 2026-11-29 (see [Open questions](#open-questions)). Gates: none. Merges after #301 (both
 touch the install path), and before Q14 and H2 (`internal/setup/doctor.go`).
 
 ## How warden gets into a vps-apps order
@@ -344,11 +345,11 @@ Three shapes, in this order. The first needs no change in vps-apps.
    `rc` and the motd. Each warden release then needs a pin-bump PR in
    vps-apps. vps-apps has no add-on mechanism today
    (`install.sh:163-210`), so this is upstream's call. Raise it in the
-   first vps-apps issue, after RareCloud agrees, with the tail as the
-   working example. A smaller ask in the same issue: a
+   first vps-apps issue, which RareCloud agreed to on 2026-11-29, with the
+   tail as the working example. A smaller ask in the same issue: a
    `/etc/vps-apps/post-finish.d` hook, run from the bootstrap's `finish()`
    (`recipe/recipe.sh.tmpl:96`). `finish` runs on `ready` and on a final
-   failure (`finish_failed`, `:116-119`), which suits warden: it installs in
+   failure (`finish_failed`, `:116-120`), which suits warden: it installs in
    both cases. The tail would drop a script there that runs
    `systemctl start --no-block warden-kit.service`, and the timer stays as
    the backstop.
@@ -442,16 +443,23 @@ vps-apps gets an access log for its own use, and warden can read it.
 - The `caddy` service in `base/proxy/compose.yml` gets
   `logging: driver: journald`.
 - Each app's `compose.expose.yml` gets a self-contained `caddy.log` label
-  that gives a bare `log`: 9 files. No snippet `import`: on an old server
+  that gives a bare `log`: 11 files at `bfaf6d8`. Grafana's two containers
+  share one site, merged from their labels, so its label goes on one of
+  them only. No snippet `import`: on an old server
   moved to new code the labels are new but the Caddyfile is old, and an
-  import would break it. Check first that caddy-docker-proxy turns an empty
-  `caddy.log` label into a bare `log`.
-- `rc update` refreshes the stored proxy compose file, so servers ordered
+  import would break it. caddy-docker-proxy turns a label with an empty
+  value into a directive with no arguments (its README), so `caddy.log: ""`
+  gives a bare `log`.
+- `rc update` gains a step that refreshes the stored proxy compose file. It
+  only re-pins images today (`bin/rc.d/update.sh:34-47`), and
+  `base/60-proxy.sh` writes the file once at install. Then servers ordered
   before the change get it.
 - Once any site has `log`, Caddy skips sites without one. Customer
-  containers on `--app docker` need the label too; the README says so.
-  Never use `servers { log_credentials }` to log every site: it writes
-  Cookie and Authorization headers.
+  containers on `--app docker` need the label too; the README and the
+  Docker landing page (`apps/docker/www/index.html`) show it.
+  Keep the global `log_credentials` option off: by default Caddy's access
+  log redacts the Cookie, Set-Cookie, Authorization and Proxy-Authorization
+  headers, and that option turns the redaction off.
 
 Failure modes: none in warden (Z2 owns them).
 
@@ -647,28 +655,37 @@ Needs: Z2, H2. Gates: none.
 | **Z4** | #305 | `make vm-lab-vpsapps` | M-L | Z1, Z2, Z3 | v0.7 |
 | **Z5** | #306 | login rules in monitor (Forgejo, n8n, Grafana; Nextcloud by header or log) | M | Z2, Q7 | v0.7 |
 | **Z6** | #307 | upgrade runbook, `warden services` suggests missing sources | S | Z2, H2 | v0.7 |
-| D11 | #173 | add vps-apps hosts | — | RareCloud access | not scheduled |
+| D11 | #173 | add vps-apps hosts | — | RareCloud access (agreed 2026-11-29) | not scheduled |
 | Z7 | — | `--app warden` console server | L (both repos) | Q6, hub unix listener, upstream app accepted | not scheduled |
 
 ## Open questions
 
-- Does Virtualizor run a plan-level recipe and an order-level recipe on the
-  same server? Its create-VPS API takes one recipe ID. This plan assumes
-  RareCloud keeps one combined recipe per app, mode and vps-apps commit, and
-  asks during D11.
-- Will RareCloud's release endpoint append the tail? Z1 needs it to, for
-  every vps-apps product sold with warden. Ask during D11, before Z1's
-  proof is called done.
+- Is warden on every vps-apps product, or a product variant the customer
+  picks? The create-VPS API takes one recipe ID, so an opt-in needs a second
+  recipe per app, with and without the tail. This plan assumes warden on
+  every product. Ask RareCloud during D11.
 - Does Virtualizor limit a recipe's size or format? The tail adds the
-  bootstrap, about 4 KB, to a recipe of 326 lines. Ask with the question
-  above.
+  bootstrap, about 4 KB, to a recipe of 326 lines. RareCloud doesn't know
+  (2026-11-29). The first pilot order through the tail shows it.
 - Would vps-apps take a `/etc/vps-apps/post-finish.d` hook, or rather own a
-  `--with warden` step? The first vps-apps issue asks, after RareCloud
-  agrees. Z1 works without either.
-- Does caddy-docker-proxy turn an empty `caddy.log` label into a bare
-  `log`? Z3 checks first. If not, the label carries `output stderr`, which
-  logs as `log0`, and Z2 adds the prefix match.
+  `--with warden` step? The first vps-apps issue asks. Z1 works without
+  either.
+- Which management, monitoring and support ranges must warden never ban?
+  Ask RareCloud privately for D11, not in a public issue.
 - Do IPv4 clients keep their source address through Docker's DNAT with
   `firewall-backend: iptables`? Docker's docs don't say. Z4 tests it.
 - Will vps-apps accept access logs on customer servers, and with what
   retention? The Z3 issue asks.
+
+Answered on 2026-11-29:
+
+- RareCloud's release endpoint will append the tail to the recipes it
+  renders. Z1 depends on this.
+- An earlier question, whether Virtualizor runs a plan-level and an
+  order-level recipe on one server, no longer matters: with the tail, each
+  server gets one combined recipe.
+- RareCloud agrees to the first vps-apps issue, and gives access for the
+  D11 pilot.
+- caddy-docker-proxy turns an empty `caddy.log` label into a bare `log`,
+  which logs as `http.log.access`. Its README says a label with an empty
+  value gives a directive with no arguments. Z3's proof confirms it.
