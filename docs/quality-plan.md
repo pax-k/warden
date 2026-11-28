@@ -220,7 +220,7 @@ these IDs, and the full strategy notes are in
   have no error state (`web/src/pages/Live.tsx:108-110`).
 
 **Docs and observability**
-- **O1** `docs/failure-modes.md:90-91` says the outbox keeps every record.
+- **O1** `docs/failure-modes.md:92-94` says the outbox keeps every record.
   `outboxMaxAge` is 7 days (`internal/core/export.go:34,196`).
 - **O2** Seven metrics have no failure-modes row:
   - `warden_analyst_dropped_total`
