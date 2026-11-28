@@ -83,7 +83,7 @@ A change that breaks one of these needs an ADR first. The full list is
 | Changed replay output on purpose | `go test ./internal/replay -update`, and explain the golden diff in the PR |
 | Rule or pack content | `make build`, then `./bin/warden rules test --pack FILE --fixtures` and `./bin/warden rules coverage` |
 | nftables, enforcer or two-process code | `make itest`, `make smoke` (Docker or OrbStack, privileged) |
-| systemd units, packaging or jobs | `make vm-lab` (Lima), on fresh or reset VMs: a pass on a VM that still holds an older store or install is not evidence (#239, #254). A file installed on hosts goes in five places: `.goreleaser.yaml` `archives` files and `nfpms` contents, `scripts/install.sh`, `scripts/release.sh`, and the manual install in docs/install.md. Release files are named one by one, never as a directory glob (#141, #228, #257). |
+| systemd units, packaging or jobs | `make vm-lab` (Lima), on fresh or reset VMs: a pass on a VM that still holds an older store or install is not evidence (#239, #254). A file installed on hosts goes in five places: `.goreleaser.yaml` `archives` files and `nfpms` contents, `scripts/install.sh`, `scripts/release.sh`, and the manual install in docs/install.md. Release files are named one by one, never as a directory glob (#141, #228, #257). A new one-shot job unit sets `PrivateNetwork=yes` and `IPAddressDeny=any` (ADR 0006 point 2) and goes into the job loop in `deploy/vm/guest-smoke.sh`, which names units one by one. |
 | See the dashboard | `make dev` (replayed data on http://127.0.0.1:9478, token printed) or `make dev-live` |
 
 Judge a `make` run by its exit status, not by grepping its output: a compile

@@ -1,7 +1,8 @@
 # Plan: network evidence (Suricata and Zeek as the sensor, virtual patches for the proxy WAF)
 
-Status: proposed. Suggested milestones are in
-[Order and milestones](#order-and-milestones); the operator schedules them.
+Status: scheduled. N1–N4 are in v0.6 Coverage and posture, approved with the
+[v0.6 brief](milestones/v0.6-coverage.md) on 2026-11-28; N5–N7 are in v0.7
+Runtime exploits. See [Order and milestones](#order-and-milestones).
 Issues #286–#292. Phases are marked N1…N7. They build on G1 generic parsers
 (#128, done), G6 the pack-section registry (done), the CRS corpus (#47,
 done), H1 the service catalogue (#148) and I14's `selfscan` tag (#67).
@@ -372,7 +373,7 @@ Files: `internal/waf` (export), `docs/rules.md`, `docs/install.md`.
 
 ## Order and milestones
 
-| Phase | Issue | What | Needs | Suggested milestone |
+| Phase | Issue | What | Needs | Milestone |
 |---|---|---|---|---|
 | **N1** | #286 | net kinds, fields, Community ID | — | v0.6 Coverage and posture |
 | **N2** | #287 | Suricata EVE ingest | N1; H1 (#148) for the catalogue entry | v0.6 Coverage and posture |

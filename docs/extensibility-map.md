@@ -62,7 +62,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | Rule packs | Pluggable (G6a) | Sections register from their own packages (`internal/packs/section`: threshold, pathprobe, ua_classes, yara); a data section's `Install` gets each active pack's id with its content; `internal/packs` loads, compiles, tests, backtests and lists coverage through the registry and imports no concrete detector; unknown keys are unknown sections | A new engine (attribution, shape, exec) is one `section.Register`; YARA registered in I7a (`internal/scan`); its engines, yargo (in the binary) and the YARA-X `yr` binary (`engine: yr`, run only by the scan job), sit behind `internal/scan`'s `engine` (I7c); N5 plans a data-only `waf:` section exported as SecLang and Suricata rules ([network plan](network-plan.md)) |
 | Drafts (chat and UI) | Pluggable (G6b) | A pack section opts in with `section.Draft` ([section.go:61-85](../internal/packs/section/section.go)); `internal/drafts` looks the section up ([sim.go:70](../internal/drafts/sim.go)). Threshold (`block_ip` only) and yara can be drafted today | A new section sets `Draft` |
 | Pack fixtures | Mixed | Parsers are provisioned with `EmptyConfig`, so a config-driven parser can't be fixture-tested ([fixtures.go:90-113](../internal/packs/fixtures.go)) | Fixtures carry parser config (S) |
-| rulestest coverage | Hardcoded | Switches on `"detector.threshold"` ([rulestest/fixtures.go:111](../internal/rulestest/fixtures.go)) | Use `RuleLister` (S) |
+| rulestest coverage | Configurable | Reads `rules` and `rule_files` from any configured detector, with no switch on the module name ([rulestest/fixtures.go:121-139](../internal/rulestest/fixtures.go)); per-rule coverage comes from `module.RuleLister` ([rulestest.go:185](../internal/rulestest/rulestest.go)) | — |
 | Sigma generator (offline) | Mixed | Log sources fixed to webserver and linux sshd/auth/syslog ([sigma.go:499-509](../internal/packs/gen/sigma/sigma.go)) | Put logsource mapping in the `--mapping` file (S) |
 | Nuclei generator (offline) | Hardcoded | Emits pathprobe only | Fine (offline tool) |
 | Correlation | Hardcoded | Exact-key grouping; "2+ rules → +1 severity" ([correlate.go:351-363](../internal/correlate/correlate.go)) | `Correlator` interface (S/M) |
@@ -81,7 +81,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | Hosting ASNs (`geo.hosting`) | Hardcoded | Go table ([geo/hosting.go:8-38](../internal/geo/hosting.go)) | Data file, or cdncheck's `cloud` section (S) |
 | MISP warninglists | Hardcoded data | Pinned commit, `go:embed`, no runtime refresh ([warninglist/gen.go:16-26](../modules/enricher/warninglist/gen.go)) | Refreshable `intel.Source` like cdncheck (M) |
 | cdncheck | Configurable | URL and refresh configurable, schema fixed ([cdncheck.go:53-63](../modules/enricher/cdncheck/cdncheck.go)) | OK |
-| CISA KEV, FIRST EPSS | Mixed | `switch s.name` picks the parser; 80% shrink guard fixed ([cve.go:281-304](../modules/enricher/cve/cve.go)) | `CVESource` returning partial facts that get merged, which opens OSV and NVD (M) |
+| CISA KEV, FIRST EPSS | Pluggable (G7a) | Each dataset is a `CVESource` ([sources.go](../modules/enricher/cve/sources.go)); KEV and EPSS give partial facts that `DB.Lookup` merges; the shrink guard defaults to 0.8 (`DefaultMinRatio`) and can be set per source with `min_ratio` ([cve.go](../modules/enricher/cve/cve.go)) | OSV and NVD are each one more `CVESource` (M) |
 | debsecan, Ubuntu OVAL | Pluggable (G7a) | `CVESource` in [sources.go](../modules/enricher/cve/sources.go): KEV and EPSS give partial facts that `DB.Lookup` merges; Debian ([debsecan](../internal/intel/debsecan/debsecan.go)) and Ubuntu ([usnoval](../internal/intel/usnoval/usnoval.go)) give fixes; one shrink guard per source (`min_ratio`) | Another distribution is one more `CVESource` |
 | Feed/health plumbing | **First match only** | `feedSource()` and `intelLists()` return the first enricher that implements them ([feeds.go:71-81](../internal/core/feeds.go), [pipeline.go:237-248](../internal/core/pipeline.go)); health covers iplist only. Since G0, config refuses a second `enricher.iplist` / `enricher.cdncheck` block instead of half-using it | Aggregate all implementers; give each source a status method (G2) |
 
@@ -115,35 +115,35 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | Item | Status | Where the hardcoding is | Seam (effort) |
 |---|---|---|---|
 | Analyst providers (anthropic, openaicompat) | Pluggable | — | Build tags to leave out the SDK (S) |
-| `analyst.openaicompat` params | Mixed | No max_tokens or temperature; finish_reason and refusals not checked ([openaicompat.go:25-30,76-79,99-103](../modules/analyst/openaicompat/openaicompat.go)) | Add the fields and handling (S) |
-| Chat providers (anthropic, offline) | **Asymmetric** | No `chat.openaicompat` yet; the [agent plan](agent-plan.md) lists it for G4 (#131) | `modules/chat/openaicompat` on the existing neutral `module.Chat` (M) |
+| `analyst.openaicompat` params | Configurable | `max_tokens` and `temperature` are config keys; finish_reason `length` gives `ErrTruncated`, and a refusal or `content_filter` gives `ErrRefused` (G4, #198) ([openaicompat.go:33-34,99,138](../modules/analyst/openaicompat/openaicompat.go), shared with chat in [modules/internal/oaiwire](../modules/internal/oaiwire)) | — |
+| Chat providers (anthropic, offline, openaicompat) | Pluggable | `chat.openaicompat` shipped in G4 (#198) on the neutral `module.Chat` | — |
 | Chat tool set | Seam (G4) | A registry: each tool has an `available` predicate, and `Service.AddTool` takes tools from other packages ([chat/tools.go](../internal/chat/tools.go)). Unavailable tools are neither offered nor run | the agent's and scorer's tools register here (A1, J1) |
 | Analyst tools / turn cap | Mixed | `RunTool` switch ([triage.go](../modules/analyst/internal/triage/triage.go)); the turn cap is `max_turns` in each analyst's config (default 8, at most 32; G4) | Handler map (S) |
 | Claude client setup | Shared (G4) | `modules/internal/claude`: config, effort, credentials and idle state, tool conversion, fallback and usage, for the analyst and chat. The OpenAI-compatible wire format is shared the same way in `modules/internal/oaiwire` | — |
 | Budgets | Seam (G4) | One token ledger per UTC day ([internal/ledger](../internal/ledger/ledger.go)): `Assessment` carries its tokens, analyst and chat are charged, and `llm.daily_tokens` caps them together. The analyst's call budget and chat's token budget stay | the agent and scorer charge it (A1, J1); per-job reserves (A1) |
 | Analyst readiness | Seam (R6) | `module.Idler` ([pkg/module/sends.go](../pkg/module/sends.go)): a module enabled without what it needs (analyst.anthropic without a key) is skipped and shown as information. Part of the plugin API, so third-party analysts can say the same | other analysts implement it when they gain a "no key" state |
-| Default model in rendered config | Hardcoded | `claude-opus-5-5` ([setup/render.go:179](../internal/setup/render.go)); `init --analyst=anthropic\|off` (R6) picks on or off | the provider prompt arrives with A1 (#105) |
+| Default model in rendered config | Hardcoded | `claude-opus-5-5` ([setup/render.go:199](../internal/setup/render.go)); `init --analyst=anthropic\|off` (R6) picks on or off | the provider prompt arrives with A1 (#105) |
 
 ### Host audits and platform
 
 | Item | Status | Where the hardcoding is | Seam (effort) |
 |---|---|---|---|
 | Package managers | **Hardcoded** | apt-get, then dnf; no zypper, apk or pacman; reboot-required check is Debian-only ([updates.go:60-86](../modules/auditor/updates/updates.go)). [internal/pkgdb](../internal/pkgdb/pkgdb.go) (E1a) already has dpkg and rpm backends that find which package owns a file (pkgdb.go:81, 166), which G7b can build on | `pkgmgr` interface {Detect, Pending, CVEs} (M) |
-| sysctl baseline | Mixed | Go table, only `skip` is configurable ([sysctl.go:26-46](../modules/auditor/sysctl/sysctl.go)) | `checks:` overrides (S) |
+| sysctl baseline | Mixed | Go table, only `skip` is configurable ([sysctl.go:36-52](../modules/auditor/sysctl/sysctl.go)) | `checks:` overrides (S) |
 | sshd baseline | Hardcoded | if-chain; parses the file rather than `sshd -T` ([auditor/sshd/sshd.go:110-128](../modules/auditor/sshd/sshd.go)) | Table-driven checks (S); `sshd -T` mode (M) |
 | Listeners | Configurable | TCP only | Add UDP (S) |
 | Setup log discovery | Data (R6) | [catalogue/services.yaml](../catalogue/services.yaml): sshd, nginx, Apache, Caddy, Traefik, each picking a profile in `catalogue/profiles/` | H1's service catalogue extends the same file ([host coverage plan](host-coverage-plan.md)) |
-| Service manager | **systemd only** | [doctor.go:169-191,276](../internal/setup/doctor.go); groups `adm systemd-journal` ([system.go:158](../internal/setup/system.go)) | `ServiceManager` on `setup.System` (M); OpenRC units (M); D10 (#163) |
-| Host root | Mixed | `proc_root` in listeners and sysctl only ([listeners.go:25](../modules/auditor/listeners/listeners.go), [sysctl.go:45](../modules/auditor/sysctl/sysctl.go)); the other auditors read `/` | `host_root:` as `module.Deps.HostRoot` (S); D7 (#158) |
-| Platform detection | **Missing** | doctor assumes it runs where traffic arrives; its nftables check only lists tables ([nft_linux.go:9-17](../internal/setup/nft_linux.go)) | Platform facts, capability probes and target profiles as data (M); D6 (#157) |
+| Service manager | **systemd only** | [doctor.go:378-398,541](../internal/setup/doctor.go); groups `adm systemd-journal` ([system.go:162](../internal/setup/system.go)) | `ServiceManager` on `setup.System` (M); OpenRC units (M); D10 (#163) |
+| Host root | Mixed | `proc_root` in listeners and sysctl only ([listeners.go:28](../modules/auditor/listeners/listeners.go), [sysctl.go:62](../modules/auditor/sysctl/sysctl.go)); the other auditors read `/` | `host_root:` as `module.Deps.HostRoot` (S); D7 (#158) |
+| Platform detection | Detected (D6, #187) | [inventory/platform.go](../internal/inventory/platform.go) names the platform (metal, vm, lxc, openvz, container, k8s-pod, gvisor, wsl) with its evidence. The capability probes are NetNS, NFTables, Datapath and the enforce Verdict in [setup/platform.go:64-195](../internal/setup/platform.go). The nftables probe checks the warden table's timeout sets, or creates and deletes a scratch `warden_probe` table ([nft_linux.go:19-23](../internal/setup/nft_linux.go)). doctor reports all of this in checkPlatform ([doctor.go:462](../internal/setup/doctor.go)). The `--target` values are a fixed list in [setup.go:144](../cmd/warden/setup.go) | Target profiles as data (M); D7–D10 (#158–#163) |
 | Web UI | Configurable at build time | `ui` build tag embeds it | `web.assets_dir` to serve an external UI (S) |
 
 ### Build and release
 
 | Item | Status | Where the hardcoding is | Seam (effort) |
 |---|---|---|---|
-| Arch list (amd64, arm64) | Repeated 3× | .goreleaser.yaml, Makefile:64-65, scripts/install.sh:87-90 | One source (S) |
-| GitHub owner `pax-k/warden` | Literals | install.sh:26-27 (including the cosign identity), rarecloud cloud-init, bootstrap script, systemd `Documentation=` | `WARDEN_REPO` env var next to the existing `WARDEN_BASE_URL` (S) |
+| Arch list (amd64, arm64) | One source | release-facts.env `WARDEN_ARCHES`. The Makefile reads it (`cross`, Makefile:16, :92-95). .goreleaser.yaml `builds[].goarch` and scripts/install.sh `ARCHES` (:35) repeat it, and TestReleaseFacts (cmd/warden/release_facts_test.go) checks that they match | Done (G10, #133) |
+| GitHub owner `pax-k/warden` | One source, plus a few literals | release-facts.env `WARDEN_REPO`, repeated and checked by TestReleaseFacts in install.sh `DEFAULT_REPO` (:34), .goreleaser.yaml nfpms homepage and deploy/rarecloud (cloud-init.yaml, warden-bootstrap.sh). install.sh takes a `WARDEN_REPO` override (:26-28, :96), and the cosign identity is built from it (:104). Still literal and unchecked: the systemd units' `Documentation=` lines | `WARDEN_REPO` done (G10, #133); systemd `Documentation=` stays literal |
 | Default intel dir `/var/lib/warden/intel` | Repeated 5× | iplist.go:42, cve.go:206, cdncheck.go:245, auditor/runtime/runtime.go:63, updates.go:38; `cmd/warden/intel.go:43` and `internal/setup/datafiles.go:27` derive it again from `data_dir` | One constant (S) |
 | CI actions | Pinned by tag | release.yml, ci.yml | Pin by SHA (S) |
 | Test distros | Debian and Ubuntu | vm-lab runs debian-12, ubuntu-22.04 and ubuntu-24.04 (`WARDEN_LAB_DISTROS` in release-facts.env); the itest image is bookworm | The RHEL family in G10b (#175) |
@@ -200,10 +200,11 @@ These limits are the safety model; making them configurable would weaken it.
 
 - `AlwaysNeverTouch`, `HardMaxTTL` (30d), feed caps and the feed name regex,
   re-checked inside the enforcer ([policy.go:25,74](../internal/policy/policy.go), [enforcer.go:52,111](../internal/enforcer/enforcer.go)).
-- Chat proposals forced to `ask`, and analyst and agent proposals `ask`
-  unless a policy rule names them ([policy.go:312-327](../internal/policy/policy.go),
-  ADR 0005, [ADR 0015](adr/0015-model-autonomy-under-policy.md)). From v0.7
-  (A6), the ceilings on model-origin automatic actions: `block_ip` on the
+- Chat, analyst, agent and hub proposals are always `ask` today, whatever
+  the rules say ([policy.go:312-327](../internal/policy/policy.go), ADR 0005,
+  ADR 0013, [ADR 0015](adr/0015-model-autonomy-under-policy.md)). From v0.7
+  (J5, A6), analyst and agent proposals may be auto when an operator rule
+  names them, under these ceilings: `block_ip` on the
   incident key only, TTL ≤ 24h after escalation, no spoofable, benign or
   edge target, the model rate limit's 30/h maximum, the breaker (3
   reversals in 24h), and the measured-model gate.

@@ -65,19 +65,20 @@ These stay the same everywhere:
   There is no image.
 - The tarball's units use `/usr/local/bin/warden`; `scripts/pkg-units.sh`
   rewrites them to `/usr/bin` for the packages.
-- `warden init` has no `--target` flag yet: D2 shipped `--print`,
-  `--force`, `--never-touch`, `--web` and the webhook flags
-  ([setup.go:98-103](../cmd/warden/setup.go)). D6 adds it.
-- `warden doctor` checks nftables by listing tables
-  ([nft_linux.go:9-17](../internal/setup/nft_linux.go)). That proves the
-  kernel has nf_tables and the caller has `CAP_NET_ADMIN`. It does not prove
-  that sets with timeouts work, or that this network namespace is the one
-  traffic arrives in.
+- `warden init --target` picks a profile: `auto`, `host`, `docker`,
+  `kubernetes-ingress`, `kubernetes-node` or `detect-only` (D6;
+  [setup.go:144](../cmd/warden/setup.go)).
+- `warden doctor` checks that timeout sets work. If warden's inet table
+  exists, it checks its chain and timeout sets, read-only. Otherwise it
+  creates a scratch `warden_probe` table with a timeout set and deletes it
+  ([nft_linux.go:19-23](../internal/setup/nft_linux.go)).
+- Doctor reports the platform through `checkPlatform`
+  ([doctor.go:84](../internal/setup/doctor.go),
+  [:462](../internal/setup/doctor.go)).
 - Without systemd, doctor skips the service checks
-  ([doctor.go:171-174](../internal/setup/doctor.go)). Nothing else in it
-  knows what platform it runs on.
+  ([doctor.go:378-380](../internal/setup/doctor.go)).
 - `source.file` takes one fixed `path` (`path`, `start_at`, `poll`;
-  [file.go:31-33](../modules/source/file/file.go)), so there are no globs,
+  [file.go:34-36](../modules/source/file/file.go)), so there are no globs,
   and it can't decode Docker or CRI log lines.
 - The decisions stream (X1) has shipped
   ([internal/integrations/decisions.go](../internal/integrations/decisions.go)),
@@ -435,7 +436,7 @@ host's network namespace. Everywhere else warden can still detect.
 | Platform | Today | Phase |
 |---|---|---|
 | Bare metal; VMs on KVM/QEMU, Xen, VMware, Hyper-V, VirtualBox; cloud VMs | Works. Tested on Debian 12 under Lima | D0 adds Ubuntu and Rocky (G10, #133) |
-| Docker host, warden on the host | Bans work, including on Docker-published ports, because the chain hooks `prerouting` at raw priority ([nftables.go:141-148](../modules/actuator/nftables/nftables.go)). Container logs are read only as plain files or through the journald driver, without the container name | R7, D7 |
+| Docker host, warden on the host | Bans work, including on Docker-published ports, because the chain hooks `prerouting` at raw priority ([nftables.go:144-150](../modules/actuator/nftables/nftables.go)). Container logs are read only as plain files or through the journald driver, without the container name | R7, D7 |
 | Privileged container | `make itest` and `make smoke` run this way, in the container's own namespace. That is a test rig, not a deployment | D3 packages it with host networking |
 | LXC, Incus, Proxmox containers | Bans work in the container's own namespace if the host has nf_tables loaded (the container can't load modules). Runs on OrbStack's LXC machines, where systemd hardening is overridden | D6 detects it; lab run |
 | microVMs (Firecracker, Cloud Hypervisor, Kata) | Works if the guest kernel has nf_tables with set support. Minimal guest kernels often don't. Not tested | D6 probes the kernel; D10 covers guests without systemd |
@@ -523,7 +524,7 @@ Adding a platform means a detector, a profile and at most a decoder.
   init prints which one and why. On a `detect-only` platform init writes a
   dry-run config without `actuator.nftables` and says why.
 - **Never-touch seeding as a list of providers.** `neverTouch`
-  ([detect.go:132](../internal/setup/detect.go)) becomes a list: session,
+  ([detect.go:255](../internal/setup/detect.go)) becomes a list: session,
   gateway, metadata and private ranges, as today. D4 adds a Kubernetes
   provider.
 - **Tests:**
@@ -541,8 +542,8 @@ Adding a platform means a detector, a profile and at most a decoder.
   gets it as `module.Deps.HostRoot`. That is an added field, so `pkg/module`
   stays compatible. The auditors that read host files use it: sshd, suid,
   sysctl, updates, listeners and lynis. `proc_root` in listeners and sysctl
-  ([listeners.go:25](../modules/auditor/listeners/listeners.go),
-  [sysctl.go:45](../modules/auditor/sysctl/sysctl.go)) stays as an override
+  ([listeners.go:28](../modules/auditor/listeners/listeners.go),
+  [sysctl.go:62](../modules/auditor/sysctl/sysctl.go)) stays as an override
   and defaults to `{host_root}/proc`.
 - **`source.file`:**
   - **Globs.** `path` accepts a glob, rescanned every `rescan` (default 10 s).
@@ -570,7 +571,7 @@ Adding a platform means a detector, a profile and at most a decoder.
   The first two are new: `warden_source_files{source}` and
   `warden_source_files_skipped_total{source}`. A rebuilt line over the cap
   uses the existing `warden_source_lines_skipped_total{source,reason="truncated"}`
-  ([file.go:171](../modules/source/file/file.go)). Each shows as
+  ([file.go:174](../modules/source/file/file.go)). Each shows as
   `sources: warn` in health, and failure-modes.md gets the new lines.
 - **Tests:**
   - decoder tables with split lines and bad JSON;
@@ -663,9 +664,9 @@ act on it: Fargate, Cloud Run, Railway-style PaaS.
 - **`ServiceManager` on `setup.System`:** `systemd`, `openrc` and `none`
   (containers and microVMs supervised from outside). Doctor asks it instead
   of calling `systemctl` directly: the service checks
-  ([doctor.go:171](../internal/setup/doctor.go)) and the firewalld check
-  ([doctor.go:277](../internal/setup/doctor.go)). `DaemonGroups`
-  ([system.go:158](../internal/setup/system.go)) is chosen per distro family.
+  ([doctor.go:378](../internal/setup/doctor.go)) and the firewalld check
+  ([doctor.go:541-542](../internal/setup/doctor.go)). `DaemonGroups`
+  ([system.go:162](../internal/setup/system.go)) is chosen per distro family.
 - **OpenRC scripts** in `deploy/openrc/`: `warden-enforcer` as root, then
   `warden` as the `warden` user, started after it. An `.apk` package for
   Alpine through nfpm.

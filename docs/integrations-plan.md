@@ -1,6 +1,6 @@
 # Plan: learning from YARA, OpenCTI, osquery and friends
 
-Status: I1–I3 shipped in v0.2.0 (2026-11-18, #38–#40); I4, I5, I6 and Sigma import shipped in v0.3.0 (#75, #97, #99, #88), with follow-up I6b (#98) now in v0.6; I7 (I7a PR #229, I7b PR #250, I7c PR #255) and I8 (I8a PR #240, I8b PR #243, I8c PR #246) shipped in v0.5.0 (2026-11-19); I9 and I10 planned. Replanned 2026-11-19: see [MVP plan](mvp-plan.md). Phases are marked I1…I10. They extend the
+Status: I1–I3 shipped in v0.2.0 (2026-11-18, #38–#40); I4, I5, I6 and Sigma import shipped in v0.3.0 (#75, #97, #99, #88), with follow-up I6b (#98) now in v0.6; I7 (I7a PR #229, I7b PR #250, I7c PR #255) and I8 (I8a PR #240, I8b PR #243, I8c PR #246) shipped in v0.5.0 (2026-11-19); I9, I10 and I16 (#55, `source.falco`, a milestone-table row only) planned for v0.6. Replanned 2026-11-19: see [MVP plan](mvp-plan.md). Phases are marked I1…I10 and I16 (I11…I15 are in the ProjectDiscovery plan). They extend the
 [rule packs plan](rule-packs-plan.md) (R…) and the
 [decision-models plan](decision-models-plan.md) (P…), and do not replace them.
 ProjectDiscovery tools (cdncheck, Nuclei, vulnx) have their own plan,

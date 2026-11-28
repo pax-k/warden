@@ -1,8 +1,10 @@
 # Plan: a proactive agent that works an inbox
 
 Status: A1a, A1b, A2a, A2b, A3a and A4 shipped in v0.5.0 (2026-11-19; PRs
-#205, #206, #218, #222, #227, #235); A3b and A5 planned. Proposed 2026-11-18. Phases are marked A1…A5 (issues #105, #106, #109,
-#110, #113 in the milestones named in [Phases](#phases)).
+#205, #206, #218, #222, #227, #235); A6 (#296) and A5 (#113) planned for
+v0.7, A3b (#179) for v0.8. Proposed 2026-11-18. Phases are marked A1…A6
+(issues #105, #202, #106, #214, #109, #179, #110, #296, #113 in the
+milestones named in [Phases](#phases)).
 Replanned 2026-11-19: see [MVP plan](mvp-plan.md).
 The decision is [ADR 0010](adr/0010-proactive-agent.md) (accepted
 2026-11-19). It builds on [ADR 0004](adr/0004-llm-advisory-only.md),

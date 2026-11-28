@@ -1,7 +1,8 @@
 # Plan: console (settings, usage and cost, and warden's own state in the dashboard)
 
-Status: proposed. Suggested milestones are in
-[Order and milestones](#order-and-milestones); the operator schedules them.
+Status: scheduled. M1–M4 are in v0.6 Coverage and posture, approved with the
+[v0.6 brief](milestones/v0.6-coverage.md) on 2026-11-28; M5 (#284) is not
+scheduled. See [Order and milestones](#order-and-milestones).
 Issues #279–#284. Phases are marked M1…M5. H8 (warden's own state on
 the System page) is planned in the [host coverage plan](host-coverage-plan.md#h8-wardens-own-state-on-the-system-page).
 They build on T2 (#145, rollups), Q5 (#265, LLM accounting) and Q10 (#270,
@@ -50,7 +51,7 @@ Checked on origin/main 5e463e4, 2026-11-19.
 **Config**
 - `GET /v1/config` is a hand-built map of chosen values. It skips every
   module's `config:` body, so webhook URLs and keys never reach the
-  dashboard ([internal/ctl/routes.go:452](../internal/ctl/routes.go)).
+  dashboard ([internal/ctl/routes.go:362,465](../internal/ctl/routes.go)).
 - The daemon cannot write `/etc/warden`: `warden.service` has
   `ProtectSystem=strict` and `ReadWritePaths=/var/lib/warden /run/wardend`
   ([deploy/systemd/warden.service:29,44](../deploy/systemd/warden.service)).
@@ -357,7 +358,7 @@ Needs M4. Gates: decide whether a second config writer beside `warden init
 
 ## Order and milestones
 
-| Phase | Issue | What | Needs | Suggested milestone |
+| Phase | Issue | What | Needs | Milestone |
 |---|---|---|---|---|
 | **M1** | #279 | daemon process stats, Stats page | — | v0.6 Coverage and posture |
 | **M2** | #280 | LLM tokens and cost per day and model | — (Q5 #265 for exact cost) | v0.6 Coverage and posture |
