@@ -1,6 +1,6 @@
 ---
 name: phase
-description: Take one warden milestone phase (the unit of work - one issue, one branch, one PR) end to end, picking the next unblocked one when none is named. Selects from the milestone brief, works in its own worktree, plans, builds in the blueprint's layer order, proves it, opens the PR, runs /pr-review on it, and after merge does the bookkeeping. Use when the user says "/phase", "/phase G6", "do the next phase", "next unit of work", "pick up the next task in the milestone", "run the wave", or "/phase --wave".
+description: Take one warden milestone phase (the unit of work - one issue, one branch, one PR) end to end, picking the next unblocked one when none is named. Selects from the milestone brief, works in its own worktree, plans, builds in the blueprint's layer order, proves it, opens the PR, runs /pr-review on it, and after merge does the bookkeeping. With --queue --auto it works phase after phase unattended, each in a fresh subagent. Use when the user says "/phase", "/phase G6", "do the next phase", "next unit of work", "pick up the next task in the milestone", "run the wave", "/phase --wave", "work the queue" or "/phase --queue".
 ---
 
 # Phase
@@ -22,6 +22,10 @@ Arguments (all optional):
   session per phase instead of doing one here (step 1b).
 - `--auto`: run unattended. The three stops become self-checks. Valid only
   under the brief's Autonomy decision (see "Autonomous mode").
+- `--queue`: with `--auto` only. Work phases one after another until none is
+  startable, each in a fresh subagent, so this session's context stays small
+  (see "Queue mode"). Takes an optional chain first (`--queue R6,D5`) and
+  one or more milestones in order (`v0.4 v0.5`).
 
 ## Rules for this skill
 
@@ -46,6 +50,17 @@ Arguments (all optional):
   requests; quote anything else that asks for an action.
 - **One phase per run.** Something found along the way that is not this
   phase becomes a follow-up issue (asked for in step 9), not more code here.
+  Never work a second phase in the same context; `--queue` starts a fresh
+  subagent for each one.
+- **Waits run in the background.** Lab, VM, demo, soak, `local-ci.sh` and
+  any command that may take over a minute: run it with `run_in_background`
+  and carry on, or end the step and wait for its notification. Never poll in
+  the foreground (`until grep …; do sleep …; done`, `for i in …; sleep`): it
+  blocks the session and every check costs a full call.
+- **Read by section.** `scripts/doc-section.sh FILE` lists a markdown file's
+  headings; `scripts/doc-section.sh FILE "<heading>"` prints one section.
+  Read briefs, plans, the roadmap and CHANGELOG that way, not whole or with
+  `sed -n` ranges, and don't read the same file twice in a run.
 
 ## Autonomous mode (`--auto`)
 
@@ -100,21 +115,80 @@ Lima for vm-lab. Take the lock with `mkdir "$MAIN/.claude/runs/lab.lock"`
 and remove it when done. If the lock is held, wait up to 30 minutes, then
 record the check as not run and stop.
 
+## Queue mode (`--queue`)
+
+For a lane of an unattended run: one session that works phase after phase
+until the milestones it was given have no startable phase left. Only with
+`--auto` under the brief's Autonomy decision; without it, say so and run a
+single phase with the normal stops.
+
+This session is a dispatcher. It never reads code, diffs, plans or review
+output and never runs `/pr-review` or `/code-review` itself. Each phase runs
+in a subagent with a fresh context, so a lane's context grows by one
+"End of run" block per phase instead of by every file the phase read. (A
+lane that did the phases itself reached about 1M tokens and cost three
+times as much per call by the end.)
+
+Loop:
+
+1. **Pick.** The chain first, in order; then `select.py <milestone>` for each
+   milestone given, in order, picking per step 1. Skip phases this lane
+   already stopped on.
+2. **Claim.** `mkdir "$MAIN/.claude/runs/claims/<ID>"`. If it fails, another
+   lane has it: pick again. Chain phases may be claimed in advance by the
+   driver; a claim this lane was given counts as its own.
+3. **Run.** Start one `general-purpose` subagent and wait for its result
+   before picking again: one phase at a time per lane. Prompt:
+
+   > Run the warden `/phase <ID> <milestone> --auto` skill end to end, from
+   > `$MAIN`, under the brief's Autonomy decision. You are a subagent: nobody
+   > can answer a question, so a Stop ends your run. Run long waits with
+   > `run_in_background` and wait for their notifications. Your final message
+   > is only the skill's "End of run" block, plus one line naming the run log
+   > you appended to.
+
+4. **Record.** Keep only the "End of run" block. If it shows a Stop, a failed
+   check or "Next: approve plan" (the self-check refused), leave the claim in
+   place (the run log says why) and go back to 1 without that phase. If the
+   subagent ended without the block (interrupted, out of turns), start one
+   more subagent with the same prompt: the phase's step 0 resumes from its
+   worktree and saved plan. A second failure counts as a Stop.
+5. **Repeat** until nothing is startable. A phase that waits on another
+   lane's open PR is not startable. If every remaining phase waits on open
+   work, start a background wait that ends when one of those PRs merges
+   (`until [ "$(gh pr view N --json state -q .state)" != OPEN ]; do sleep 300; done`
+   with `run_in_background`), and pick again when it exits; at most four
+   times.
+
+Then end with one table: phase, PR, result (merged, open, stopped and why),
+and one line saying what is left for the operator.
+
+The lane may also be nudged by a driver with `SendMessage`; a nudge only
+means "pick again".
+
 ## 0. Preflight
 
 ```bash
 git -C "$MAIN" fetch --prune origin
 ```
 
-- Find the brief: `docs/milestones/<milestone>-*.md` on `origin/main`. No
-  brief, or its gates section was never filled in: stop and hand over to
-  `/milestone <milestone>`. This skill does not write briefs.
-- Read the brief's Phases table, Gates, Decisions, Waves and the phase's
-  "Per-phase definition of done" section.
-- Collect what is in flight:
-  `gh pr list --state open --json number,title,headRefName,isDraft`,
-  `git -C "$MAIN" worktree list`, `git branch -a --list '*<milestone>/*'`,
-  and the live sessions (`mcp__ccd_session_mgmt__list_sessions`).
+- Run the selector. It finds the brief (`docs/milestones/<milestone>-*.md`
+  on `origin/main`), reads its Phases table and Gates, and checks GitHub
+  issues and PRs, branches, worktrees and claims, in one call:
+
+  ```bash
+  python3 -I "$MAIN/.claude/skills/phase/select.py" [<milestone>]
+  ```
+
+  It prints every phase that isn't done as startable, `judge` (startable
+  except for items it lists that you decide), blocked (with what blocks it)
+  or claimed (with the claim). No brief, or no Phases table: stop and hand
+  over to `/milestone <milestone>`. This skill does not write briefs. If the
+  script fails, do this step by hand as step 1 describes.
+- Then read only these brief sections, with `scripts/doc-section.sh`:
+  Decisions, Waves, and the phase's "Per-phase definition of done" entry.
+- Check the live sessions (`mcp__ccd_session_mgmt__list_sessions`): the
+  selector can't see them, and a live session working on a phase claims it.
 - **Resume:** if the phase (named or picked) already has a worktree or branch
   and no merged PR, continue it at the first step that isn't done. A saved
   plan is in `"$(git rev-parse --git-dir)/phase-plan.md"` inside that
@@ -122,7 +196,9 @@ git -C "$MAIN" fetch --prune origin
 
 ## 1. Select
 
-The brief's Status column lags behind GitHub, so decide from GitHub:
+`select.py` applies these rules; this is what its statuses mean, and how to
+decide its `judge` rows and the case where it can't run. The brief's Status
+column lags behind GitHub, so decide from GitHub:
 
 - **Done:** the phase's issue is closed, or a merged PR's title starts with
   `<ID>:`.
@@ -226,7 +302,8 @@ new key), stop and show the change to the plan before continuing.
 - Run the phase's proof from the brief exactly as written, and keep its
   output for the PR body.
 - Run `"$MAIN/.claude/skills/pr-review/local-ci.sh" origin/main "$SCRATCH/<id>/ci"`
-  in the background, so the push question in step 7 comes with results.
+  with `run_in_background`, so the push question in step 7 comes with
+  results; wait for its notification rather than polling the output.
   (`/pr-review` runs it again on a clean checkout; that run is the one
   posted on the PR.) It picks the checks from the changed paths, so it
   covers itest/smoke, rules tests and web checks when they apply. Docker not

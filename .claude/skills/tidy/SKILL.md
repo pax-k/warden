@@ -88,7 +88,9 @@ run ends in `startup_failure`, say so; nothing on main has been checked by CI.
 
 ## 3. Audit
 
-Do these as parallel read-only `Explore` subagents when the scope is `all`. Give
+Do these as parallel `warden-explore` subagents (read-only, Sonnet) when the
+scope is `all`. A finding that needs only a yes/no check against main goes to
+a `warden-verify` agent (Haiku), one claim each. Give
 each one the `--since` range and ask for findings as
 `file:line | what is wrong | what main shows | proposed fix`.
 

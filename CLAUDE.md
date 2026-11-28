@@ -68,7 +68,7 @@ A change that breaks one of these needs an ADR first. The full list is
 | `web/` | React dashboard, embedded with `-tags ui`. |
 | `testdata/` | Sample logs, dev configs, replay goldens, traffic corpora. |
 | `deploy/` | systemd units, Docker test images, VM lab, packaging, demos, `warden.example.yaml`. |
-| `docs/` | Architecture, ADRs, plans, roadmap, milestone briefs. |
+| `docs/` | Architecture, ADRs, plans, roadmap (released milestones in `roadmap-released.md`), milestone briefs. |
 
 ## Commands
 
@@ -150,6 +150,15 @@ has `//go:build linux` and a `!linux` stub, so `make test` passes on macOS.
 - **Stacked PRs:** before merging a PR that others are based on, retarget
   each one with `gh pr edit N --base main`. Deleting the base branch closes
   them.
+- **Agent sessions.** Context size drives cost, so keep it small. Read
+  markdown by section (`scripts/doc-section.sh FILE` lists headings,
+  `scripts/doc-section.sh FILE "<heading>"` prints one) and don't re-read a
+  file in the same session. Run waits over a minute (lab, VM, demo,
+  `local-ci.sh`) with `run_in_background`, never as a foreground
+  `until … sleep` loop. Fact-finding subagents are `warden-explore` (Sonnet),
+  one-claim checks `warden-verify` (Haiku); `general-purpose` only where
+  judgement is the point. One phase per context: unattended lanes run
+  `/phase --queue --auto`. `/session-audit` shows where a run's tokens went.
 - **Left to the user:** accepting ADRs, merging (unless they've said
   otherwise for this work), tagging releases, pushing, and promoting packs
   or feeds out of monitor. A brief's dated Autonomy decision can hand some
