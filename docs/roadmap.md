@@ -3,21 +3,22 @@
 > Milestones v0.2–v1.0 include the phases of the
 > [decision-models plan](decision-models-plan.md) (marked P0a…P5), the
 > [rule packs plan](rule-packs-plan.md) (marked R0…R10) and the
-> [integrations plan](integrations-plan.md) (marked I1…I10) and the
+> [integrations plan](integrations-plan.md) (marked I1…I10 and I16) and the
 > [ProjectDiscovery plan](projectdiscovery-plan.md) (marked I11…I15), the
 > [SpiderFoot plan](spiderfoot-plan.md) (marked S1…S7) and the
 > [prevention plan](prevention-plan.md) (marked K1…K8). X1…X4 come from
 > [ADR 0008](adr/0008-deployment-model-and-integrations.md) (deployment model,
 > SIEM / SOAR / EDR). The [Jev plan](jev-plan.md) (J1…J6) and the
-> [agent plan](agent-plan.md) (A1…A5) were added on 2026-11-18, and the
+> [agent plan](agent-plan.md) (A1…A6) were added on 2026-11-18, and the
 > [runtime-exploits plan](runtime-exploits-plan.md) (E1…E6) on the same day.
 > The [extensibility map](extensibility-map.md) (G0…G10, added 2026-11-18)
 > lists what is hardcoded and schedules each seam with the phase that first
 > needs it. The [storage audit](storage-audit.md) (T1…T3) and the
-> [host coverage plan](host-coverage-plan.md) (H1…H7) were added on the same
-> day. The [harden plan](harden-plan.md) (F1…F2), the [hub plan](hub-plan.md)
-> (W1…W3) and the [quality plan](quality-plan.md) (Q1…Q17) followed on
-> 2026-11-19.
+> [host coverage plan](host-coverage-plan.md) (H1…H9) were added on the same
+> day. The [harden plan](harden-plan.md) (F1…F3), the [hub plan](hub-plan.md)
+> (W1…W3), the [quality plan](quality-plan.md) (Q1…Q17), the
+> [console plan](console-plan.md) (M1…M5) and the
+> [network plan](network-plan.md) (N1…N7) followed on 2026-11-19.
 >
 > **Shirudo integration added on 2026-11-25** (Y1…Y6, no plan doc or issues
 > yet; Y because M is the console plan).
@@ -35,7 +36,9 @@
 >
 > Every item planned in a milestone below has a GitHub issue (#N) in the milestone of the same name.
 > The unscheduled distribution phases under [Later](#later) (D4, D9, D10, D11)
-> have issues but no milestone, and so does #168 (CI).
+> have issues but no milestone, and so do M5 (#284, under Later) and #168 (CI).
+> The Shirudo phases (Y1…Y4 in v0.7, Y5 in v0.9, Y6 in v1.0) have no plan doc
+> or issues yet; run /shape before scheduling them.
 >
 > **Replanned on 2026-11-19** ([MVP plan](mvp-plan.md)): breadth first. v0.4
 > is now Production on RareCloud and v0.5 the MVP; the rest of the old v0.4
@@ -495,7 +498,7 @@ Scope, order and gates: [v0.6 brief](milestones/v0.6-coverage.md).
 - Host coverage: **H8** (#281) the System page shows warden's own timers,
   intel and GeoIP age, host id, platform and hub link, with a new `geoip`
   health item. [Host coverage](host-coverage-plan.md#h8-wardens-own-state-on-the-system-page).
-- Console, proposed ([plan](console-plan.md)): read-only pages, no config
+- Console ([plan](console-plan.md)): read-only pages, no config
   writes from the browser.
   - **M1** (#279) the daemon's memory, CPU, goroutines and file
     descriptors on a new Stats page and in `/metrics`.

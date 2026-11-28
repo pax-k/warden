@@ -1,6 +1,6 @@
 # Plan: rule packs, profiles and container coverage
 
-Status: R0–R5 shipped in v0.2.0 (2026-11-18); R6–R10 planned. Phases are marked R0…R10 in the
+Status: R0–R5 shipped in v0.2.0 (2026-11-18), R6 in v0.4.0 (PR #191), R7 in v0.5.0 (PR #241); R8 (v0.6), R9 (v0.9) and R10 (v1.0) planned. Phases are marked R0…R10 in the
 [roadmap](roadmap.md). Replanned 2026-11-19: see [MVP plan](mvp-plan.md). Ideas come from reviewing GoodBoy Guard, an
 in-container runtime firewall: what fits a host daemon that reads logs, and
 what does not.

@@ -4,7 +4,7 @@ Status: scheduled in v0.6 Coverage and posture, approved with the
 [v0.6 brief](milestones/v0.6-coverage.md) on 2026-11-28; see
 [Order and milestones](#order-and-milestones). Replanned 2026-11-19: see
 [MVP plan](mvp-plan.md).
-Issues #148–#154 and #281. Phases are marked H1…H9; H8 came from the
+Issues #148–#154, #281 (H8) and #51 (H9). Phases are marked H1…H9; H8 came from the
 [console plan](console-plan.md) (2026-11-19). They build on R6 `warden init` profiles (#19),
 G1 generic parsers (#128), G5 store roles (#132, merged in #143), G6 the
 pack-section registry (#134), A1 the agent core (#105) and ADR 0006's one-shot
