@@ -111,8 +111,8 @@ For **small**:
 
 ## 2. Research
 
-For tiers "extend" and "new", run three read-only `Explore` agents in
-parallel (small tier: see stage 1). Give each the one-sentence
+For tiers "extend" and "new", run three `warden-explore` agents (read-only,
+Sonnet; `.claude/agents/warden-explore.md`) in parallel (small tier: see stage 1). Give each the one-sentence
 requirement and ask for findings as `fact | source | date or file:line`:
 
 - **Code:** what warden has today that this touches, the way the briefs'
@@ -161,7 +161,8 @@ risk (licence, terms, upstream churn).
 
 ## 5. Critique and recommend
 
-Start one `general-purpose` agent with the framing, the research and all
+Start one `general-purpose` agent (it stays on the session's model: judging
+strategies is the one step here that needs it) with the framing, the research and all
 three cards, **without your preference**. Ask it to rank them and to attack
 the top one: an invariant it bends, a failure path with no metric, a
 dependency it understates, a cheaper strategy that was missed. Use its
@@ -197,7 +198,7 @@ Work from that directory from here on.
 pick a letter no plan uses. Check every ID is free:
 
 ```bash
-grep -ohE '\b[A-Z][0-9]+[a-z]?\b' docs/roadmap.md docs/*-plan.md docs/*-audit.md docs/milestones/*.md | sort -u
+grep -ohE '\b[A-Z][0-9]+[a-z]?\b' docs/roadmap*.md docs/*-plan.md docs/*-audit.md docs/milestones/*.md | sort -u
 ```
 
 ```bash

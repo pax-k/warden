@@ -4,7 +4,7 @@ Audited 2026-11-18 on `main` at `03286b0` (v0.3.0 plus the v0.4 brief). It
 covers every store, file and in-memory table warden keeps: which ones it
 starts with, which grow while it runs, and which cost more disk, RAM or CPU
 as they grow. The fixes are phases T1–T3 (#144–#146): T1 and T3 shipped in v0.4.0
-(PRs #189, #192; [v0.4 Production on RareCloud](roadmap.md#v04-production-on-rarecloud--released-as-v040)), T2 in
+(PRs #189, #192; [v0.4 Production on RareCloud](roadmap-released.md#v04-production-on-rarecloud--released-as-v040)), T2 in
 [v0.6 Coverage and posture](roadmap.md#v06-coverage-and-posture). Replanned
 2026-11-19: see [MVP plan](mvp-plan.md).
 

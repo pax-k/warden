@@ -19,7 +19,7 @@ milestone up from it without reading old threads.
 
 | What | Where | Role |
 |---|---|---|
-| Milestones and their goals | [roadmap.md](roadmap.md) | the list; one `### vX.Y Name` section each |
+| Milestones and their goals | [roadmap.md](roadmap.md), [roadmap-released.md](roadmap-released.md) | open milestones, one `### vX.Y Name` section each; released ones move to the second file |
 | Phase design (the "why" and "how") | `docs/*-plan.md`: [decision-models](decision-models-plan.md) (P), [rule-packs](rule-packs-plan.md) (R), [integrations](integrations-plan.md) (I1–I10), [projectdiscovery](projectdiscovery-plan.md) (I11–I15), [SpiderFoot](spiderfoot-plan.md) (S), [prevention](prevention-plan.md) (K), [runtime exploits](runtime-exploits-plan.md) (E), [Jev](jev-plan.md) (J), [agent](agent-plan.md) (A), [distribution](distribution-plan.md) (D), [host coverage](host-coverage-plan.md) (H), [harden](harden-plan.md) (F), [hub](hub-plan.md) (W), [storage audit](storage-audit.md) (T), [quality](quality-plan.md) (Q), [network](network-plan.md) (N), [console](console-plan.md) (M), [RareCloud](rarecloud-plan.md) (Z) | source of truth for scope |
 | What is hardcoded, and when each seam lands | [extensibility-map.md](extensibility-map.md) (G) | check before a phase adds a format, provider, action kind or pack section |
 | Hard decisions | [docs/adr/](adr/) | must be **accepted** before code that depends on them merges |
@@ -194,7 +194,7 @@ On a `release/vX.Y.0` branch:
 
 - [ ] CHANGELOG: `## Unreleased` → `## vX.Y.0 — <date>`, with a one-paragraph summary on top.
 - [ ] `var version` in `cmd/warden/main.go`, README status line.
-- [ ] Roadmap: section header `— released as vX.Y.0`, items ✅ with PR numbers, leftovers moved (with issue numbers) to later milestones.
+- [ ] Roadmap: section header `— released as vX.Y.0`, items ✅ with PR numbers, leftovers moved (with issue numbers) to later milestones. Then move the section to the end of `docs/roadmap-released.md` (as `## vX.Y …`), add its row to the Released table in `docs/roadmap.md`, and repoint links to its anchor (`grep -rn 'roadmap.md#vX' docs`).
 - [ ] PR body lists what was verified (copy the brief's verification log).
 - [ ] Merge, tag `vX.Y.0` on `main`, let the release workflow build, sign and publish; check the release assets and checksums.
 - [ ] **While GitHub Actions is down (#168): build locally**, as for v0.3.0. Run `git tag -a vX.Y.0 -m "vX.Y.0"` on the merge commit, then `git push origin vX.Y.0`, then `GITHUB_TOKEN=$(gh auth token) goreleaser release --clean --skip=sign,sbom`. The release notes start with the "Built locally, not signed" paragraph from v0.3.0, which tells hosts with cosign how to install the `.deb` directly. Check that the assets match v0.3.0's list (archives, `.deb`, `.rpm`, `checksums.txt`, `install.sh`, the RareCloud scripts).
@@ -215,7 +215,7 @@ On a `release/vX.Y.0` branch:
 - **New work:** `/shape "<requirement>"` researches it, compares three strategies, and after you pick one writes the plan section, roadmap rows, issues and any ADR draft. Its phases carry `Proof:` and `Files:` lines, so the brief and `/phase` can use them as they are.
 - **Kick-off:** `/milestone vX.Y` runs Steps 0–2 and stops for your approval of the brief and gates.
 - **One session per phase.** After the brief is approved, each wave's phases can run in parallel sessions, each in its own worktree on its own `vX.Y/<id>` branch, with the brief and its plan section as the whole prompt. Phases that touch the same files run one after another.
-- **A phase end to end:** `/phase <ID>` runs Step 3 for one phase, and `/phase` with no ID picks the next unblocked one from the brief. It stops for you three times: the plan, the push, and the merge. `/phase --wave` starts a session per unblocked phase of the current wave. `/phase --auto` runs unattended. It works only under a dated Autonomy decision in the brief, and it keeps every Stop condition and the never-list. CI and review go through `/pr-review`, which runs the checks locally and posts a `local-ci` status on the PR.
+- **A phase end to end:** `/phase <ID>` runs Step 3 for one phase, and `/phase` with no ID picks the next unblocked one from the brief. It stops for you three times: the plan, the push, and the merge. `/phase --wave` starts a session per unblocked phase of the current wave. `/phase --auto` runs unattended. It works only under a dated Autonomy decision in the brief, and it keeps every Stop condition and the never-list. For an unattended run with several phases, start lane sessions on the operator's turn (the app refuses to start sessions on wake-up turns), each running `/phase --queue --auto <milestones>`: the lane only picks and claims, and each phase runs in a fresh subagent, so no context carries more than one phase. A lane that works phases in its own context reaches about 1M tokens (2026-11-19 run, [session audit](../.claude/skills/session-audit/SKILL.md)). CI and review go through `/pr-review`, which runs the checks locally and posts a `local-ci` status on the PR.
 - **Resume:** a new session reads the brief first, then `gh issue view N`, then the plan section. Old threads are not needed.
 - **Approvals stay with you:** accepting ADRs, merging, tagging, promoting packs or feeds out of monitor, and anything that pushes.
 
