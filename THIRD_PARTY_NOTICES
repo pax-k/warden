@@ -7280,7 +7280,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-@tanstack/query-core 5.108.0
+@tanstack/query-core 5.108.4
 Licence: MIT
 
 == LICENSE ==
@@ -7307,7 +7307,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-@tanstack/react-query 5.108.0
+@tanstack/react-query 5.108.4
 Licence: MIT
 
 == LICENSE ==
@@ -7415,7 +7415,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-@tanstack/react-virtual 3.14.26
+@tanstack/react-virtual 3.14.28
 Licence: MIT
 
 == LICENSE ==
@@ -7523,7 +7523,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-@tanstack/virtual-core 3.19.11
+@tanstack/virtual-core 3.19.13
 Licence: MIT
 
 == LICENSE ==
@@ -7712,7 +7712,7 @@ Licence: MIT
     SOFTWARE
 
 --------------------------------------------------------------------------------
-@types/react 19.3.0
+@types/react 19.3.3
 Licence: MIT
 
 == LICENSE ==
@@ -8970,7 +8970,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-lucide-react 1.75.0
+lucide-react 1.80.0
 Licence: ISC
 
 == LICENSE ==
@@ -10305,7 +10305,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-tailwind-merge 3.7.0
+tailwind-merge 3.7.1
 Licence: MIT
 
 == LICENSE.md ==
