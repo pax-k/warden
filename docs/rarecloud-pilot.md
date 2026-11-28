@@ -5,6 +5,10 @@ and how to back out. The kit is in `deploy/rarecloud/`. It is built from
 RareCloud's public documentation and tested on the local VM lab
 (`make vm-lab-kit`); nothing in it has run on RareCloud yet.
 
+For warden on [vps-apps](https://github.com/RareCloudio/vps-apps) servers
+and the open-source and premium tiers, see
+[rarecloud-integration.md](rarecloud-integration.md) (notes, not yet a plan).
+
 warden is installed in **dry-run** everywhere. It records what it would
 block and blocks nothing until an operator switches `policy.mode` to
 `enforce` on a host.
