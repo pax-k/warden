@@ -59,9 +59,12 @@ install warden over SSH once the app is up:
 2. Install from your own SSH session, so init adds your address to
    never-touch along with the ranges you pass:
    `curl -fsSL .../install.sh | sudo WARDEN_NEVER_TOUCH=... sh`.
-3. Leave fail2ban on. vps-apps sets an sshd jail with the same threshold as
-   warden's `ssh-bruteforce` (5 failures in 10 minutes), so in dry-run
-   warden's "would block" list should match fail2ban's bans.
+3. Leave fail2ban on. vps-apps sets an sshd jail at 5 failures in 10
+   minutes, the same numbers as warden's `ssh-bruteforce`. The two count
+   different lines: fail2ban also counts `Invalid user` lines, and warden
+   has separate rules for invalid-user sprays and pre-auth churn. So in
+   dry-run, warden's "would block" list and fail2ban's bans overlap but are
+   not the same. Compare them address by address.
 4. If Docker was installed after warden started, run
    `systemctl restart warden`. Otherwise the daemon's block on Docker's
    files is not applied until the next restart.
@@ -73,12 +76,15 @@ What to know:
 - warden's ban table works alongside the `vps_apps` firewall table and also
   covers ports that Docker publishes.
 - vps-apps keeps password login on when root has no SSH key. Before you move
-  SSH rules to enforce, run `warden doctor` from the customer's own session,
-  so a mistyped password doesn't ban them.
+  SSH rules to enforce, run `warden doctor` while the customer is logged in
+  from their usual address. doctor doesn't add the address: if it warns that
+  the address is not in never_touch, add it to `policy.never_touch` and run
+  `systemctl reload warden warden-enforcer`, so a mistyped password doesn't
+  ban them.
 - `/etc/ssh/sshd_config.d/10-vps-apps.conf` is read before warden's
   `10-warden.conf`, and sshd keeps the first value it reads. So
-  `warden harden apply` doesn't change settings that vps-apps' file already
-  sets.
+  `warden harden apply` skips settings that vps-apps' file already sets;
+  `warden harden plan` lists them as `overridden`.
 
 ### The Anthropic key
 

@@ -691,8 +691,8 @@ E4a and E1b in parallel; then E6; then E3; then E4b.
     first, then one PR.
   - **Z4** (#305) `make vm-lab-vpsapps`: vps-apps at a pinned commit next to
     warden, with real bans on 443 and an upgrade.
-  - **Z5** (#306) Login-guessing rules in monitor for Nextcloud, Forgejo, n8n,
-    Uptime Kuma and Grafana.
+  - **Z5** (#306) Login-guessing rules in monitor for Forgejo, n8n and
+    Grafana, and Nextcloud from its redirect header or its own log.
   - **Z6** (#307) Upgrading a vps-apps host: a runbook, and `warden services`
     suggests sources added since the first install.
 - Moved from v0.6 on 2026-11-28 ([v0.6 brief](milestones/v0.6-coverage.md#decisions)):

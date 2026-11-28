@@ -54,7 +54,7 @@ It fits as an add-on that every app can have.
 | Area | What happens | Effect |
 |---|---|---|
 | nftables | warden uses its own `table inet warden` and touches no other table. Its chain hooks prerouting at raw priority, before conntrack and DNAT ([nftables.go:21-22](../modules/actuator/nftables/nftables.go)). | Bans also cover Docker-published ports. No conflict with `vps_apps`. |
-| fail2ban | Both watch SSH, with the same threshold (5 failures in 10 minutes). | Keep both. warden doesn't edit fail2ban's config; `warden doctor` reports the jail (Z1). |
+| fail2ban | Both watch SSH. The jail uses the same numbers as `ssh-bruteforce` (5 failures in 10 minutes), but the two count different lines. | Keep both. warden doesn't edit fail2ban's config; `warden doctor` reports the jail (Z1). |
 | Web logs | Caddy writes no access log, and container logs are `json-file`, which the unprivileged daemon can't read. | vps-apps adds a bare `log` and the journald log driver for Caddy (Z3). warden reads it from journald, as R7 does (Z2). |
 | Never-touch | RareCloud's management ranges are not known yet (D11). | The order supplies them, or the host stays in dry-run. |
 | LLM key | An order cannot carry a token. | The analyst stays idle until a key is added over SSH ([ADR 0011](adr/0011-outbound-data.md)). |
@@ -110,7 +110,7 @@ Planned:
   `warden audit exposure` (I14); IPv6 prefix bans (Q11); Suricata and Zeek
   (N2, N3).
 - **v0.7:** Caddy access logs from vps-apps (Z2, Z3), login attacks on
-  Nextcloud, Forgejo, n8n, Uptime Kuma and Grafana (Z5); exploit signs for
+  Forgejo, n8n, Grafana and Nextcloud (Z5); exploit signs for
   the apps RareCloud sells (E-phases); model bans under operator policy and
   hard ceilings (J5, A6).
 - **v0.8, v0.9:** a more autonomous agent; kernel prevention on KVM plans
