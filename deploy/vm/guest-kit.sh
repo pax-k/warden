@@ -22,6 +22,24 @@ serve() {
   fail "mirror did not start"
 }
 
+# hold_dpkg_lock SECONDS: hold both dpkg locks in the background, the way a
+# first-boot unattended-upgrades run does. apt locks with fcntl, so this uses
+# python's lockf; flock(1) takes a different lock that apt never sees.
+HELD=/tmp/dpkg-lock-held
+hold_dpkg_lock() {
+  rm -f "$HELD"
+  python3 - "$1" "$HELD" <<'PY' &
+import fcntl, sys, time
+locks = [open(p, "a") for p in ("/var/lib/dpkg/lock-frontend", "/var/lib/dpkg/lock")]
+for f in locks:
+    fcntl.lockf(f, fcntl.LOCK_EX)
+open(sys.argv[2], "w").close()
+time.sleep(int(sys.argv[1]))
+PY
+  for _ in $(seq 1 20); do [ -e "$HELD" ] && return 0; sleep 0.5; done
+  fail "could not take the dpkg lock"
+}
+
 # wait_green START: doctor exits 0 within LIMIT seconds of START.
 wait_green() {
   local start=$1 out
@@ -52,9 +70,20 @@ recipe)
       -e "s#^WARDEN_NEVER_TOUCH=\"\"#WARDEN_NEVER_TOUCH=\"192.0.2.0/24\"#" \
       -e "s#^WARDEN_ANTHROPIC_API_KEY=\"\"#WARDEN_ANTHROPIC_API_KEY=\"$KEY\"#" \
       "$SRC/deploy/rarecloud/warden-bootstrap.sh" > /root/recipe.sh
+  # #301: the recipe runs while the dpkg lock is busy for HOLD seconds. The
+  # install waits for it instead of failing, and the lock wait does it (no
+  # retry). The doctor limit counts from the lock's release.
+  HOLD=60
   start=$(date +%s)
+  hold_dpkg_lock "$HOLD"
+  ok "dpkg lock held for ${HOLD}s"
   sh /root/recipe.sh || { tail -30 /var/log/warden-install.log; fail "recipe exited $?"; }
-  wait_green "$start"
+  took=$(( $(date +%s) - start ))
+  [ "$took" -ge "$HOLD" ] && ok "recipe waited for the lock and installed (${took}s)" ||
+    fail "recipe finished in ${took}s, before the ${HOLD}s lock was released"
+  grep -q 'trying once more' /var/log/warden-install.log && { tail -30 /var/log/warden-install.log; fail "the install needed its retry; the lock wait did not hold"; }
+  grep -q 'Waiting for cache lock' /var/log/warden-install.log && echo "  info  apt printed 'Waiting for cache lock'"
+  wait_green "$(( start + HOLD ))"
   common_checks
   ;;
 remove)
