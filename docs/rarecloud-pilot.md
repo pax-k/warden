@@ -6,8 +6,9 @@ RareCloud's public documentation and tested on the local VM lab
 (`make vm-lab-kit`); nothing in it has run on RareCloud yet.
 
 For warden on [vps-apps](https://github.com/RareCloudio/vps-apps) servers
-and the open-source and premium tiers, see
-[rarecloud-integration.md](rarecloud-integration.md) (notes, not yet a plan).
+see [vps-apps servers](#vps-apps-servers) below and the
+[plan](rarecloud-plan.md). The open-source and premium tiers are in
+[rarecloud-integration.md](rarecloud-integration.md) (notes).
 
 warden is installed in **dry-run** everywhere. It records what it would
 block and blocks nothing until an operator switches `policy.mode` to
@@ -46,6 +47,44 @@ Not known yet: they are asked for when there is RareCloud access (D11).
 Until then the kit leaves `WARDEN_NEVER_TOUCH` empty, and you must fill it
 in. warden also never bans private ranges, the metadata address, the
 server's own addresses and its gateways, which init seeds on every host.
+
+### vps-apps servers
+
+A [vps-apps](https://github.com/RareCloudio/vps-apps) order runs its own
+recipe. Until the kit knows how to wait for it ([Z1](rarecloud-plan.md#z1-vps-apps-hosts-ssh-side)),
+install warden over SSH once the app is up:
+
+1. Wait until `rc status` says `ready`, or
+   `http://<ip>/.well-known/rarecloud-app-status` does.
+2. Install from your own SSH session, so init adds your address to
+   never-touch along with the ranges you pass:
+   `curl -fsSL .../install.sh | sudo WARDEN_NEVER_TOUCH=... sh`.
+3. Leave fail2ban on. vps-apps sets an sshd jail at 5 failures in 10
+   minutes, the same numbers as warden's `ssh-bruteforce`. The two count
+   different lines: fail2ban also counts `Invalid user` lines, and warden
+   has separate rules for invalid-user sprays and pre-auth churn. So in
+   dry-run, warden's "would block" list and fail2ban's bans overlap but are
+   not the same. Compare them address by address.
+4. If Docker was installed after warden started, run
+   `systemctl restart warden`. Otherwise the daemon's block on Docker's
+   files is not applied until the next restart.
+
+What to know:
+
+- warden reads SSH on these servers, not web traffic. vps-apps' Caddy writes
+  no access log yet (see the [plan](rarecloud-plan.md)).
+- warden's ban table works alongside the `vps_apps` firewall table and also
+  covers ports that Docker publishes.
+- vps-apps keeps password login on when root has no SSH key. Before you move
+  SSH rules to enforce, run `warden doctor` while the customer is logged in
+  from their usual address. doctor doesn't add the address: if it warns that
+  the address is not in never_touch, add it to `policy.never_touch` and run
+  `systemctl reload warden warden-enforcer`, so a mistyped password doesn't
+  ban them.
+- `/etc/ssh/sshd_config.d/10-vps-apps.conf` is read before warden's
+  `10-warden.conf`, and sshd keeps the first value it reads. So
+  `warden harden apply` skips settings that vps-apps' file already sets;
+  `warden harden plan` lists them as `overridden`.
 
 ### The Anthropic key
 

@@ -30,6 +30,10 @@
 > patched bpf-next kernel, a TPM 2.0 and systemd 256, so Y2 onward only
 > matters on hosts that run it.
 >
+> **RareCloud vps-apps added on 2026-11-28** (Z1…Z6,
+> [plan](rarecloud-plan.md)): SSH on vps-apps servers in v0.6, their Caddy
+> access log and app logins in v0.7.
+>
 > **v0.9 Prevention added on 2026-11-18** between v0.8 and v1.0 (no
 > renumbering; since merged into v0.9 Kernel and prevention): in-kernel exec blocking, memory protections and
 > self-protection ([ADR 0009](adr/0009-in-kernel-prevention.md), proposed).
@@ -101,7 +105,8 @@ platform a detected fact instead of a code path
 ([Platforms](distribution-plan.md#platforms-detect-then-configure)): D6 is
 in v0.4, D7 and D8 in v0.6, D3 in v0.7. The RareCloud kit (D5, #172) is in v0.4,
 built from RareCloud's public docs. The pilot soak (**D11**, #173) is
-unscheduled until there is RareCloud access (deferred 2026-11-19). D0 is G10's distro matrix (#133, Debian and Ubuntu;
+unscheduled until there is RareCloud access (deferred 2026-11-19). It adds
+vps-apps hosts and stays SSH only ([RareCloud plan](rarecloud-plan.md)). D0 is G10's distro matrix (#133, Debian and Ubuntu;
 the RHEL family is G10b, #175). Still unscheduled: **D9** (#161) edge log
 intake for platforms without a host; **D4** (#162) the Helm chart, ingress
 and node modes, including RareCloud Managed Kubernetes; **D10** (#163)
@@ -577,6 +582,12 @@ Scope, order and gates: [v0.6 brief](milestones/v0.6-coverage.md).
 - Fixes: #232 (journald `TestFollow` flake, before Q1) and #294 (the Claude
   `fallbacks` key will default to off for `analyst.anthropic` and
   `chat.anthropic`).
+- RareCloud vps-apps servers, SSH side ([plan](rarecloud-plan.md)):
+  - **Z1** (#302) The kit waits for the vps-apps install to end before it
+    starts warden. `warden doctor` names fail2ban, other nftables tables,
+    sshd drop-ins read before warden's, and a missing Docker mask.
+  - #301 The installer waits for the dpkg lock instead of failing on a
+    busy first boot.
 
 ### v0.7 Runtime exploits
 
@@ -672,6 +683,18 @@ E4a and E1b in parallel; then E6; then E3; then E4b.
     dashboard, the briefing and `warden ctl ai status|resume`.
     [Agent plan](agent-plan.md#a5-the-agents-act-level).
 
+- RareCloud vps-apps servers, web side ([plan](rarecloud-plan.md)):
+  - **Z2** (#303) Container services in the catalogue: Caddy in Docker read
+    from journald by exact container name; IPv6 visitors seen as the Docker
+    gateway are dropped and counted; journald's suppressed lines are counted.
+  - **Z3** (#304) An access log for vps-apps' Caddy, upstream: an issue
+    first, then one PR.
+  - **Z4** (#305) `make vm-lab-vpsapps`: vps-apps at a pinned commit next to
+    warden, with real bans on 443 and an upgrade.
+  - **Z5** (#306) Login-guessing rules in monitor for Forgejo, n8n and
+    Grafana, and Nextcloud from its redirect header or its own log.
+  - **Z6** (#307) Upgrading a vps-apps host: a runbook, and `warden services`
+    suggests sources added since the first install.
 - Moved from v0.6 on 2026-11-28 ([v0.6 brief](milestones/v0.6-coverage.md#decisions)):
   **D3** can't be signed or published while GitHub Actions is off (#168);
   **F3** needs a plan section and ADR 0012 amendments first.
