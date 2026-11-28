@@ -2,7 +2,7 @@ version: 2
 before:
   hooks:
     - make web   # the dashboard is embedded with the ui tag
-    - make check-notices   # THIRD_PARTY_NOTICES must match what ships
+    - make notices   # THIRD_PARTY_NOTICES from what this build links; ci.yml checks drift at PR time
     - sh scripts/pkg-units.sh   # units with /usr/bin paths for the packages
 builds:
   - main: ./cmd/warden

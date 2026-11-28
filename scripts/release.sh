@@ -10,7 +10,7 @@ version=${1:?usage: release.sh VERSION (e.g. 0.2.0)}
 cd "$(dirname "$0")/.."
 . ./release-facts.env
 make web >/dev/null
-make check-notices   # THIRD_PARTY_NOTICES must match what ships
+make notices >/dev/null   # THIRD_PARTY_NOTICES from what this build links
 rm -rf dist && mkdir -p dist
 for arch in $WARDEN_ARCHES; do
 	name="warden_${version}_linux_${arch}"

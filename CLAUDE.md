@@ -110,7 +110,7 @@ has `//go:build linux` and a `!linux` stub, so `make test` passes on macOS.
 - `web/src/components/ui/`: shadcn components. Add them with the shadcn CLI and leave them unedited.
 - `modules/enricher/warninglist/lists.json` and `modules/enricher/cdncheck/snapshot.json.gz`: `go generate` in that package, after bumping its pinned ref.
 - `testdata/hub/*.body`: run `go test ./internal/hub -update`.
-- `THIRD_PARTY_NOTICES`: run `make notices` after changing go.mod, web/package.json, web/pnpm-lock.yaml or bundled data. `make check-notices` fails on drift (it needs the Go module cache and `web/node_modules`, so `make test` doesn't run it).
+- `THIRD_PARTY_NOTICES`: run `make notices` after changing go.mod, web/package.json, web/pnpm-lock.yaml or bundled data. `make check-notices` fails on drift; ci.yml and `/pr-review` run it, and releases regenerate the file from what they build.
 - The sends table in docs/install.md (between the `sends-table` markers): run `warden modules --sends`; `TestSendsTableInInstallDoc` checks it.
 - Shipped store migrations: never edit one. Add the next number, chosen after your final rebase (`ls internal/store/migrations`). Plans and issues say "the next migration", never a number.
 
