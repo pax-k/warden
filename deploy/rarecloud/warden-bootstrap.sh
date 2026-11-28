@@ -62,7 +62,7 @@ done
 
 if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
   if command -v apt-get >/dev/null 2>&1; then
-    DEBIAN_FRONTEND=noninteractive apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q curl
+    DEBIAN_FRONTEND=noninteractive apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y -q curl
   elif command -v dnf >/dev/null 2>&1; then dnf install -y -q curl
   elif command -v yum >/dev/null 2>&1; then yum install -y -q curl
   fi
@@ -93,4 +93,10 @@ fi
 sh "$installer"
 status=$?
 echo "=== install.sh exited $status"
+if [ "$status" -ne 0 ]; then
+  # Also to the journal (journalctl -t warden-bootstrap), not only this log.
+  msg="warden was NOT installed: install.sh exited $status; see $LOG"
+  echo "=== $msg"
+  command -v logger >/dev/null 2>&1 && logger -t warden-bootstrap -p user.err "$msg"
+fi
 exit "$status"
