@@ -3,7 +3,9 @@
 Status: scheduled. Z1 (#302) and the dpkg-lock fix (#301) are in v0.6,
 wave 2 ([brief](milestones/v0.6-coverage.md)); Z2–Z6 (#303–#307) are in
 v0.7. The operator placed them on 2026-11-28; see
-[Order and milestones](#order-and-milestones). Phases are marked Z1…Z6.
+[Order and milestones](#order-and-milestones). Z1 was amended on
+2026-11-29 to the recipe tail (see [Z1](#z1-vps-apps-hosts-ssh-side) and
+[How warden gets into a vps-apps order](#how-warden-gets-into-a-vps-apps-order)). Phases are marked Z1…Z6.
 They build on the RareCloud kit (D5, #172), R6 setup discovery, R7
 container logs from journald, and in v0.7 on H1 (#148) and H2 (#149).
 Background and the business side are in
@@ -18,8 +20,9 @@ how does the D11 pilot (#173) run on those servers?
 ## Short answer
 
 Pilot first, integrate after. vps-apps needs no change for SSH, so that
-comes first. The kit learns to wait until the vps-apps install finishes
-before it starts warden (Z1). `warden doctor` names what vps-apps sets up
+comes first. RareCloud's recipe for a vps-apps product ends with warden's
+tail: it leaves a timer that installs warden once the vps-apps install is
+done (Z1). `warden doctor` names what vps-apps sets up
 next to warden: fail2ban, the `vps_apps` nftables table, and an sshd
 drop-in that sorts before warden's. A `fix:` makes the installer wait for
 the dpkg lock. The D11 pilot adds vps-apps hosts and runs on that. Web
@@ -32,12 +35,14 @@ the analyst idle.
 ## What warden has today
 
 Checked on origin/main `bfe913c`, 2026-11-28. Upstream facts are for
-vps-apps at `bf93e62` (MIT), checked the same day.
+vps-apps at `bf93e62` (MIT), checked the same day, and rechecked at
+`bfaf6d8` on 2026-11-29 for Z1's amendment.
 
 **vps-apps**
 - One app per server: `docker`, `n8n`, `nextcloud`, `forgejo`,
-  `wordpress`, `uptimekuma`, `grafana`, `ghrunner` or `glrunner`, on Ubuntu
-  24.04. The install steps are a fixed list. There is no add-on mechanism
+  `wordpress`, `uptimekuma`, `grafana`, `openwebui`, `qdrant`, `ghrunner`
+  or `glrunner`, on Ubuntu 24.04 (`install.sh:73-75` at `bfaf6d8`). The
+  install steps are a fixed list. There is no add-on mechanism
   (`install.sh:163-210`).
 - The order recipe writes `/etc/vps-apps/env` and a retry timer, then exits.
   The install runs later and reports in
@@ -50,6 +55,19 @@ vps-apps at `bf93e62` (MIT), checked the same day.
   `ready`, the bootstrap's `finish` disables the timer. A final failure
   keeps install.sh's `failed:<step>`, or writes the last reason
   (`recipe/recipe.sh.tmpl:64-120, 146-166, 211-266, 289`).
+- The recipe is POSIX sh run by dash under `set -eu` and `umask 077`
+  (`recipe/recipe.sh.tmpl:9-10`). It only writes files and enables
+  `vps-apps-install.timer`, which is its last command
+  (`recipe/recipe.sh.tmpl:325-326`). `bin/render-recipe` fills in the app, mode and
+  version, and RareCloud's release endpoint uses it
+  (`bin/render-recipe:2`). Panel values sit only in quoted heredocs.
+- `/etc/needrestart/conf.d/vps-apps.conf` stops needrestart from restarting
+  `vps-apps-install.service`, because a restart of a oneshot that runs apt
+  waits on the dpkg lock its own apt run holds
+  (`base/files/needrestart-vps-apps.conf`).
+- vps-apps installs no cosign (`base/10-packages.sh:6`), so warden's
+  `install.sh` checks only the sha256 there and never refuses an unsigned
+  release.
 - The bootstrap's env parser accepts only six keys. Any other key fails the
   order with `failed:args` (`recipe.sh.tmpl:159-188`), so an order cannot
   carry `WARDEN_*` settings without an upstream change.
@@ -147,47 +165,87 @@ vps-apps at `bf93e62` (MIT), checked the same day.
 
 ## Z1: vps-apps hosts, SSH side
 
-Issue #302.
+Issue #302. Amended on 2026-11-29: the kit now waits from a tail on the
+vps-apps recipe, instead of packaged units and a deferred init. The old
+shape is under [Alternatives considered](#alternatives-considered).
 
-An operator who orders a vps-apps server with the kit gets warden started
-after the app install finishes, with doctor naming what vps-apps set up.
+An operator who orders a vps-apps server with the kit gets warden installed
+after the app install finishes, in dry-run, with doctor naming what
+vps-apps set up.
 
+- **The tail.** RareCloud's release endpoint already renders the vps-apps
+  recipe (`bin/render-recipe:2`). For an order with warden, it appends
+  `warden-vpsapps-tail.sh` after the recipe's last line. vps-apps needs no
+  change.
+  - The tail writes the kit bootstrap to
+    `/usr/local/lib/warden-kit/bootstrap.sh` (directory and file 0700)
+    through one quoted heredoc, then runs it with `sh`. RareCloud fills in
+    the settings block inside the heredoc, as operators do for the plain
+    bootstrap today. The quoted heredoc stops the recipe's shell from
+    expanding a value, but the bootstrap's own `sh` still reads the
+    settings as double-quoted assignments. So the endpoint single-quotes
+    each value and rejects one holding `'` or a newline. The render script
+    documents that rule, and its test checks a value with `$(…)` stays
+    text.
+  - The recipe runs under `set -eu` and `umask 077`. The tail is one
+    `{ … } || true` group with its commands joined by `&&`, so nothing in
+    it can fail the vps-apps order. It uses no unset variable.
+  - The tail is rendered from `warden-bootstrap.sh` by
+    `scripts/render-vpsapps-tail.sh` (`make vpsapps-tail`) and committed. A
+    test fails when the committed file differs from the render. It goes into
+    CLAUDE.md's generated-files list.
+  - It ships as a release extra file next to `warden-bootstrap.sh`, named
+    one by one in `.goreleaser.yaml` (`checksum.extra_files` and
+    `release.extra_files`), and joins the `WARDEN_REPO` loop in
+    `cmd/warden/release_facts_test.go`. Nothing installs it on a host, so
+    the five install lists don't change.
 - **Wait for vps-apps.** vps-apps is done when the status reads `ready`, or
   reads `failed:*` and `vps-apps-install.timer` is no longer enabled. A
   `failed:*` with the timer still enabled is retried, so it doesn't count.
-  - When `/etc/vps-apps/env` exists and vps-apps is not done yet,
-    `warden-bootstrap.sh` installs with `WARDEN_DEFER_INIT=1`. postinstall
-    then writes no config and neither enables nor starts the services. Today
-    `WARDEN_NO_START=1` still runs init at install time and enables the
-    units, so it isn't enough. On any other host, or once vps-apps is done,
-    the bootstrap installs as today.
-  - Before it defers, the bootstrap writes `WARDEN_WEBHOOK_URL` and
-    `ANTHROPIC_API_KEY` to `/etc/warden/warden.env` (root, 0600), where init
-    would have put them. `init.env` keeps holding no secrets.
-  - It runs `systemctl enable --now warden-vpsapps.path warden-vpsapps.timer`,
-    then starts `warden-vpsapps.service` once, so a status that became final
-    before the watch started is still handled. The path unit watches the
-    status file and `/etc/systemd/system/timers.target.wants/`, because
-    vps-apps disables its timer after the last status write.
-  - A path unit ignores changes while its service runs, and doesn't fire at
-    boot for a state that already holds. vps-apps writes the final status
-    and disables its timer milliseconds apart. So `warden-vpsapps.timer`
-    (`OnBootSec=1min`, `OnUnitInactiveSec=1min`) also starts the service, as
-    a backstop.
-  - The service reads `init.env` and `warden.env`, and exits at once unless
-    vps-apps is done. Then it runs `warden init --write` (only when there is
-    no config, as `warden-firstboot.service` does), enables and starts
-    `warden-enforcer` and `warden`, and disables the path unit and the
-    timer. A failed app still needs SSH watched, so a final `failed:*` starts
-    warden too.
-  - These are install helpers like `warden-firstboot.service`, not ADR 0006
-    jobs: init reads the host's interfaces, so the service keeps the network
-    namespace.
-  - Starting after Docker exists keeps the `InaccessiblePaths` mask in place
-    on the first start. For later boots, `warden.service` gets
+  - The bootstrap starts with `umask 022`, whichever umask called it. Right
+    after its "already installed" check, and before the DNS wait, it checks
+    for `/etc/vps-apps/env`. On any other host, or once vps-apps is done, it
+    installs as today.
+  - When vps-apps is not done, the bootstrap writes `warden-kit.service`
+    (oneshot, runs `/usr/local/lib/warden-kit/bootstrap.sh`) and
+    `warden-kit.timer` (`OnBootSec=1min`, `OnUnitInactiveSec=1min`,
+    `AccuracySec=1s`, as vps-apps' own timer sets) to
+    `/etc/systemd/system`. It runs `systemctl daemon-reload` and
+    `systemctl enable --now warden-kit.timer`, logs one line to
+    `/var/log/warden-install.log`, and exits 0. From the tail this needs no
+    network.
+  - It also writes `/etc/needrestart/conf.d/warden-kit.conf`, which tells
+    needrestart never to restart `warden-kit.service`. The install runs apt
+    from inside that oneshot, and a restart would wait on the dpkg lock its
+    own apt run holds, the case vps-apps guards against for its installer.
+  - Each timer run reruns the bootstrap. When vps-apps is done, it waits for
+    DNS, downloads and checks `install.sh`, and runs it, as today. The
+    install writes the config with `warden init --write` and starts warden,
+    in dry-run. A failed app still needs SSH watched, so a final `failed:*`
+    installs warden too.
+  - After `install.sh` exits 0, the bootstrap disables the timer, then
+    removes the kit units, the needrestart file and
+    `/usr/local/lib/warden-kit`, which holds the settings. The "already
+    installed" check does the same cleanup, in case a run stopped halfway.
+  - Two budgets end the wait. If vps-apps is still not done 3 hours after
+    the first run (a stamp in `/var/lib/warden-kit/`), the bootstrap logs it
+    and installs anyway, so SSH is watched. vps-apps' own budget is 45
+    minutes, so this is only for a host where its timer was stopped by hand.
+    After 30 failed `install.sh` runs, the bootstrap logs "giving up" and
+    disables the timer. It keeps `/usr/local/lib/warden-kit` (root, 0700,
+    holding the settings), so an operator can fix the cause and run it
+    again; the log line says so.
+  - Installing after Docker exists keeps the `InaccessiblePaths` mask in
+    place on the first start. For later boots, `warden.service` gets
     `After=docker.service containerd.service` (ordering only, no `Wants=`),
     which does nothing on hosts without them.
-  - A server set up over SSH after `ready` needs none of the deferral.
+  - The secrets (`WARDEN_WEBHOOK_URL`, `WARDEN_ANTHROPIC_API_KEY`) stay in
+    the 0700 bootstrap until init writes them to `/etc/warden/warden.env`
+    (0600), then the bootstrap goes. `init.env` keeps holding no secrets.
+    The recipe itself holds them too, as the plain bootstrap recipe does
+    today.
+  - A server set up over SSH after `ready` needs no tail: the plain
+    bootstrap or `install.sh` installs at once.
 - **doctor**, Info unless noted. The nftables and mountinfo checks need root;
   run as another user, doctor says "run as root to check" instead, as the
   nftables probe does.
@@ -211,53 +269,102 @@ after the app install finishes, with doctor naming what vps-apps set up.
     takes the paths from `systemctl show -p InaccessiblePaths warden` and
     names no Docker path itself, so `TestDaemonNeverReadsDocker` passes
     unchanged.
-- No new config keys. `WARDEN_DEFER_INIT` is an installer setting, unset
-  by default. warden still installs in dry-run.
+- No new config keys and no new installer settings. warden still installs
+  in dry-run.
 
-Failure modes: vps-apps never becomes done, so warden is installed but not
-started. There is no daemon to report it, so the signal is the unit and the
-kit log: `warden-vpsapps.service` keeps waiting, and the bootstrap writes a
-line to `/var/log/warden-install.log` when it defers. vps-apps' own budget
-(45 minutes or 30 attempts) always ends in a final `failed:*` with the timer
-disabled, which starts warden. Add a failure-modes.md row with that signal.
-The doctor lines above are new Info and Warn results, not failure paths.
+Failure modes: warden is not installed while the kit waits, so there is no
+daemon to report on the wait. The signals are `warden-kit.timer` being
+active and the kit log, which gets a line on each change: waiting, vps-apps
+done, the 3-hour budget used, an `install.sh` failure, giving up. Add a
+failure-modes.md row with those signals. The doctor lines above are new
+Info and Warn results, not failure paths.
 
-Tests: doctor unit tests with a fake `System`: a fail2ban jail; a
-`10-vps-apps.conf`; a chain list with and without a `vps_apps` input chain;
-`InaccessiblePaths` and mountinfo with and without the mask; and the
-not-root case. A shell test of the service's "done" check: `installing`;
-`ready`; `failed:download` with the timer enabled (doesn't start);
-`failed:docker` with the timer disabled (starts).
+Tests:
+- doctor unit tests with a fake `System`: a fail2ban jail; a
+  `10-vps-apps.conf`; a chain list with and without a `vps_apps` input
+  chain; `InaccessiblePaths` and mountinfo with and without the mask; and
+  the not-root case.
+- A shell test of the bootstrap's "done" check, with the status file, the
+  timer state and the stamp read from paths a test can override:
+  `installing`; `ready`; `failed:download` with the timer enabled (waits);
+  `failed:docker` with the timer disabled (installs); `installing` with a
+  stamp older than 3 hours (installs).
+- The tail: the committed file matches the render; `dash -n` passes; the
+  heredoc's end marker never appears in `warden-bootstrap.sh`; a setting
+  rendered with `$(touch x)` in it stays text when the bootstrap runs, and
+  one with `'` is refused.
 
 Proof: the `kit` VM scenario with a stand-in for vps-apps.
-- The stand-in writes `/etc/vps-apps/env`, installs fail2ban, adds a
-  `vps_apps` table and `10-vps-apps.conf`, enables a dummy
-  `vps-apps-install.timer`, and sets the status to `installing`. The kit sets
-  a webhook URL and an API key.
-- warden is installed but not running. `failed:download` with the timer
-  enabled doesn't start it.
-- Setting the status to `ready` and disabling the timer starts it.
-  `warden.yaml` has the webhook notifier, and `warden.env` (0600) holds the
-  URL and the key. `warden doctor`, run as root, names fail2ban, `vps_apps`
-  and the drop-in.
-- On a fresh VM where the stand-in sets the status to `ready` and disables
-  the timer before the kit runs, the bootstrap installs without deferring and
-  warden starts at once.
+- The stand-in recipe runs under `set -eu` and `umask 077`. It writes
+  `/etc/vps-apps/env`, installs fail2ban, adds a `vps_apps` table and
+  `10-vps-apps.conf`, enables a dummy `vps-apps-install.timer`, and sets
+  the status to `installing`. Then it runs the tail, with a webhook URL and
+  an API key in the settings.
+- warden is not installed and `warden-kit.timer` is active. The bootstrap
+  is 0700 and the needrestart file is there. `failed:download` with the
+  timer enabled still doesn't install it.
+- Setting the status to `ready` and disabling the timer installs and starts
+  warden within two minutes. `warden.yaml` is in dry-run with the webhook
+  notifier, and `warden.env` (0600) holds the URL and the key. The kit
+  timer, units, needrestart file and `/usr/local/lib/warden-kit` are gone.
+  `warden doctor`, run as root, names fail2ban, `vps_apps` and the drop-in.
 - On another fresh VM, writing `failed:download` and disabling the timer in
-  one command, with no gap, still starts warden within two minutes.
+  one command, with no gap, still installs warden within two minutes.
+- On another fresh VM, the stand-in recipe with an unreachable warden
+  mirror still exits 0, and the kit log names the failed download.
+- The existing `recipe` and `cloudinit` scenarios, with no
+  `/etc/vps-apps/env`, install at once as today.
 
-Files: `deploy/rarecloud/warden-bootstrap.sh`, `deploy/pkg/postinstall.sh`,
-`deploy/systemd/warden-vpsapps.{path,service,timer}`,
-`deploy/systemd/warden.service` (the `After=` line),
-`internal/setup/doctor.go`, `internal/setup/sshd.go` and
-`internal/harden/harden.go` (the moved Include walk)
-(+ `_linux.go` for nft and mountinfo), `deploy/vm/guest-kit.sh`, and the
-five install lists for the new units (`.goreleaser.yaml` archives and
-nfpms, `scripts/install.sh`, `scripts/release.sh`, docs/install.md),
-docs/rarecloud-pilot.md, docs/failure-modes.md, CHANGELOG.md.
+Files: `deploy/rarecloud/warden-bootstrap.sh`,
+`deploy/rarecloud/warden-vpsapps-tail.sh` (generated),
+`scripts/render-vpsapps-tail.sh`, `Makefile`, `.goreleaser.yaml`,
+`cmd/warden/release_facts_test.go`, `deploy/systemd/warden.service` (the
+`After=` line), `internal/setup/doctor.go`, `internal/setup/sshd.go` and
+`internal/harden/harden.go` (the moved Include walk) (+ `_linux.go` for nft
+and mountinfo), `deploy/vm/guest-kit.sh`, CLAUDE.md (generated files),
+docs/install.md (first-boot section), docs/rarecloud-pilot.md,
+docs/failure-modes.md, CHANGELOG.md.
 
-Needs: nothing. Gates: none. Merges after #301 (both touch the install
-path), and before Q14 and H2 (`internal/setup/doctor.go`).
+Needs: nothing in warden. RareCloud's endpoint must append the tail; see
+[Open questions](#open-questions). Gates: none. Merges after #301 (both
+touch the install path), and before Q14 and H2 (`internal/setup/doctor.go`).
+
+## How warden gets into a vps-apps order
+
+Three shapes, in this order. The first needs no change in vps-apps.
+
+1. **Recipe tail (Z1, v0.6).** RareCloud appends warden's tail to the
+   recipe it renders. vps-apps is untouched, and warden waits for it from
+   outside. The cost is that RareCloud owns the append, and the wait is a
+   poll of vps-apps' status file and timer.
+2. **A `--with warden` add-on upstream (the end state).** vps-apps would
+   own an opt-in warden step on any app: a `WITH` key in the recipe's env
+   parser, a step that installs a warden `.deb` pinned by sha256, and
+   warden in `rc status`. There is no wait to poll, and warden shows up in
+   `rc` and the motd. Each warden release then needs a pin-bump PR in
+   vps-apps. vps-apps has no add-on mechanism today
+   (`install.sh:163-210`), so this is upstream's call. Raise it in the
+   first vps-apps issue, after RareCloud agrees, with the tail as the
+   working example. A smaller ask in the same issue: a
+   `/etc/vps-apps/post-finish.d` hook, run from the bootstrap's `finish()`
+   (`recipe/recipe.sh.tmpl:96`). `finish` runs on `ready` and on a final
+   failure (`finish_failed`, `:116-119`), which suits warden: it installs in
+   both cases. The tail would drop a script there that runs
+   `systemctl start --no-block warden-kit.service`, and the timer stays as
+   the backstop.
+3. **`--app warden` as its own app (later, Z7).** A server whose one app
+   is the customer's warden console: the hub's fleet view on the server's
+   name, taking pushes from the customer's other warden hosts, with its own
+   daemon guarding the console host. It installs a pinned host binary, as
+   vps-apps' `ghrunner` app installs actions/runner natively, checked by
+  sha256 (`apps/ghrunner/app.sh:21-27`), rather than as a container. It is a console, not
+   protection for other apps: vps-apps runs one app per server, so each
+   workload server still needs Z1. It is a premium tier with no value until
+   a customer runs several warden hosts. Z7 is free and not scheduled; it
+   comes after Q6 (#266) and a hub unix listener.
+
+Whichever shape installs it, warden is the same: the normal `install.sh`,
+dry-run, rules in monitor, the analyst idle.
 
 ## Z2: container services in the catalogue (v0.7)
 
@@ -494,14 +601,29 @@ Needs: Z2, H2. Gates: none.
 
 ## Alternatives considered
 
-- **Upstream add-on step.** vps-apps would own an opt-in warden step: an
-  order key, an install flag, a step in `VA_STEPS`, and `rc status`. It gives
-  the best end state, one order with warden visible in `rc`. It lost
-  because the upstream change is large. It touches the strict env parser,
-  `render-recipe`, the install flags, `already_ready` and the needrestart
-  test driver, in a repo with no outside contributions yet. Base steps never
-  run again, so the warden version pinned at order time would never move.
-  It can still come later on top of Z1.
+- **Upstream add-on step now.** vps-apps would own an opt-in warden step
+  (`--with warden`). It gives the best end state, one order with warden
+  visible in `rc`. It lost for v0.6 because the upstream change is large:
+  the strict env parser, `render-recipe`, the install flags and the tests,
+  in a repo with no outside contributions yet, and a pin bump in vps-apps
+  for every warden release. It is now stage 2 of
+  [How warden gets into a vps-apps order](#how-warden-gets-into-a-vps-apps-order),
+  proposed upstream once the tail has run in the pilot.
+- **Packaged units and a deferred init (Z1 as first written).** The
+  bootstrap would install the package at once with `WARDEN_DEFER_INIT=1`,
+  so postinstall wrote no config and started nothing. Packaged
+  `warden-vpsapps.{path,service,timer}` units would then run init and start
+  warden once vps-apps was done. It was replaced on 2026-11-29 by the
+  recipe tail. The tail adds no installer setting, no postinstall branch
+  and no new files to the five install lists. Its one timer replaces a
+  path unit that could miss a status written milliseconds before the timer
+  was disabled, plus the backstop timer it needed. And warden's own apt run
+  waits until vps-apps is done, so it never competes with vps-apps for the
+  dpkg lock.
+- **`--app warden` now.** A console server is the only shape that is
+  literally a vps-apps app. It lost for now because it protects nothing
+  but itself, and sells an empty view until customers have fleets. It is
+  stage 3, Z7.
 - **warden as a container in the vps-apps stack.** warden would ship as a
   compose service that `rc update` moves. It lost because it breaks ADR
   0002's split: the root enforcer and the log parser would share a
@@ -519,13 +641,14 @@ Needs: Z2, H2. Gates: none.
 | Phase | Issue | What | Size | Needs | Milestone |
 |---|---|---|---|---|---|
 | fix: dpkg lock | #301 | installer waits for the dpkg lock | S | — | v0.6, wave 2 |
-| **Z1** | #302 | start after vps-apps; doctor names fail2ban, `vps_apps`, the drop-in, the Docker mask | M | — | v0.6, wave 2 |
+| **Z1** | #302 | recipe tail installs warden after vps-apps; doctor names fail2ban, `vps_apps`, the drop-in, the Docker mask | M | — | v0.6, wave 2 |
 | **Z2** | #303 | container services in the catalogue, `proxied_src`, journald drops | M | H1, H2, Z1 | v0.7 |
 | **Z3** | #304 | upstream Caddy access log (issue, then PR) | M (their repo) | upstream issue answered | v0.7 (the issue can open now) |
 | **Z4** | #305 | `make vm-lab-vpsapps` | M-L | Z1, Z2, Z3 | v0.7 |
 | **Z5** | #306 | login rules in monitor (Forgejo, n8n, Grafana; Nextcloud by header or log) | M | Z2, Q7 | v0.7 |
 | **Z6** | #307 | upgrade runbook, `warden services` suggests missing sources | S | Z2, H2 | v0.7 |
 | D11 | #173 | add vps-apps hosts | — | RareCloud access | not scheduled |
+| Z7 | — | `--app warden` console server | L (both repos) | Q6, hub unix listener, upstream app accepted | not scheduled |
 
 ## Open questions
 
@@ -533,6 +656,15 @@ Needs: Z2, H2. Gates: none.
   same server? Its create-VPS API takes one recipe ID. This plan assumes
   RareCloud keeps one combined recipe per app, mode and vps-apps commit, and
   asks during D11.
+- Will RareCloud's release endpoint append the tail? Z1 needs it to, for
+  every vps-apps product sold with warden. Ask during D11, before Z1's
+  proof is called done.
+- Does Virtualizor limit a recipe's size or format? The tail adds the
+  bootstrap, about 4 KB, to a recipe of 326 lines. Ask with the question
+  above.
+- Would vps-apps take a `/etc/vps-apps/post-finish.d` hook, or rather own a
+  `--with warden` step? The first vps-apps issue asks, after RareCloud
+  agrees. Z1 works without either.
 - Does caddy-docker-proxy turn an empty `caddy.log` label into a bare
   `log`? Z3 checks first. If not, the label carries `output stderr`, which
   logs as `log0`, and Z2 adds the prefix match.

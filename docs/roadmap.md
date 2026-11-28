@@ -583,8 +583,8 @@ Scope, order and gates: [v0.6 brief](milestones/v0.6-coverage.md).
   `fallbacks` key will default to off for `analyst.anthropic` and
   `chat.anthropic`).
 - RareCloud vps-apps servers, SSH side ([plan](rarecloud-plan.md)):
-  - **Z1** (#302) The kit waits for the vps-apps install to end before it
-    starts warden. `warden doctor` names fail2ban, other nftables tables,
+  - **Z1** (#302) A tail on RareCloud's vps-apps recipe installs warden
+    once the vps-apps install ends. `warden doctor` names fail2ban, other nftables tables,
     sshd drop-ins read before warden's, and a missing Docker mask.
   - #301 The installer waits for the dpkg lock instead of failing on a
     busy first boot.
