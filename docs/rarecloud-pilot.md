@@ -1,5 +1,7 @@
 # RareCloud pilot runbook
 
+warden is an independent project, not affiliated with RareCloud.
+
 How to install warden on RareCloud servers for the pilot, what to measure,
 and how to back out. The kit is in `deploy/rarecloud/`. It is built from
 RareCloud's public documentation and tested on the local VM lab

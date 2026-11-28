@@ -171,6 +171,9 @@ case "$format" in
     install -m 0644 "$tmp"/catalogue/profiles/*.yaml /usr/local/share/warden/catalogue/profiles/
     install -m 0644 "$tmp"/deploy/pkg/*.sh /usr/local/share/warden/pkg/
     install -m 0644 "$tmp/deploy/warden.example.yaml" /usr/local/share/doc/warden/
+    for f in LICENSE NOTICE THIRD_PARTY_NOTICES; do  # older releases have no NOTICE files
+      [ ! -f "$tmp/$f" ] || install -m 0644 "$tmp/$f" /usr/local/share/doc/warden/
+    done
     install -m 0644 "$tmp"/deploy/systemd/* /etc/systemd/system/
     WARDEN_BIN=/usr/local/bin/warden sh /usr/local/share/warden/pkg/postinstall.sh configure "$action"
     ;;

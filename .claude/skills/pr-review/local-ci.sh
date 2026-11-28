@@ -56,6 +56,11 @@ if has '^web/|^internal/web/'; then
   run "go vet -tags ui" go vet -tags ui ./internal/web/
 fi
 
+# THIRD_PARTY_NOTICES lists what go.mod and the web lockfile pull in.
+if has '^go\.(mod|sum)$|^web/package\.json$|^web/pnpm-lock\.yaml$|^scripts/third-party-notices\.sh$|^THIRD_PARTY_NOTICES$'; then
+  run "make check-notices" bash -c '(cd web && pnpm install --frozen-lockfile >/dev/null) && make check-notices'
+fi
+
 if has '^web/'; then
   run "make web-check" make web-check
   if [[ $full == --full ]]; then

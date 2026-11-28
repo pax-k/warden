@@ -75,7 +75,7 @@ A change that breaks one of these needs an ADR first. The full list is
 | When | Run |
 |---|---|
 | Any Go change | `make vet test` (`vet` also runs with `GOOS=linux`, so it catches Linux-only code on macOS) |
-| Before a PR | `make vet test cross check-types`, plus `make lint` if `golangci-lint` is installed |
+| Before a PR | `make vet test cross check-types`, plus `make lint` if `golangci-lint` is installed, and `make check-notices` when go.mod or web dependencies changed |
 | A PR is open | `/pr-review <N>`. GitHub Actions is off; this runs the CI checks locally, reviews the diff, and posts a `local-ci` status and one comment. `--fix` also pushes fixes to the PR branch, only when the user types it, or under `/phase --auto` when the brief's Autonomy decision allows it |
 | Right before merging | Rebase onto current `origin/main` and run `make vet test cross check-types` again. A sibling PR may have changed a signature or a generated type (#83, #166). |
 | Changed a struct the dashboard reads | `make gen-types`, then commit `web/src/api/gen` (`make check-types` fails otherwise) |
@@ -110,6 +110,7 @@ has `//go:build linux` and a `!linux` stub, so `make test` passes on macOS.
 - `web/src/components/ui/`: shadcn components. Add them with the shadcn CLI and leave them unedited.
 - `modules/enricher/warninglist/lists.json` and `modules/enricher/cdncheck/snapshot.json.gz`: `go generate` in that package, after bumping its pinned ref.
 - `testdata/hub/*.body`: run `go test ./internal/hub -update`.
+- `THIRD_PARTY_NOTICES`: run `make notices` after changing go.mod, web/package.json, web/pnpm-lock.yaml or bundled data. `make check-notices` fails on drift; ci.yml and `/pr-review` run it, and releases regenerate the file from what they build.
 - The sends table in docs/install.md (between the `sends-table` markers): run `warden modules --sends`; `TestSendsTableInInstallDoc` checks it.
 - Shipped store migrations: never edit one. Add the next number, chosen after your final rebase (`ls internal/store/migrations`). Plans and issues say "the next migration", never a number.
 

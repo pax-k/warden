@@ -2,6 +2,7 @@ version: 2
 before:
   hooks:
     - make web   # the dashboard is embedded with the ui tag
+    - make notices   # THIRD_PARTY_NOTICES from what this build links; ci.yml checks drift at PR time
     - sh scripts/pkg-units.sh   # units with /usr/bin paths for the packages
 builds:
   - main: ./cmd/warden
@@ -18,6 +19,8 @@ archives:
       - README.md
       - CHANGELOG.md
       - LICENSE
+      - NOTICE
+      - THIRD_PARTY_NOTICES
       - docs/*
       - deploy/warden.example.yaml   # deploy/**/* skips files directly in deploy/
       - deploy/hub.example.yaml
@@ -95,6 +98,12 @@ nfpms:
         dst: /usr/share/doc/warden/warden.example.yaml
       - src: docs/install.md
         dst: /usr/share/doc/warden/install.md
+      - src: LICENSE
+        dst: /usr/share/doc/warden/LICENSE
+      - src: NOTICE
+        dst: /usr/share/doc/warden/NOTICE
+      - src: THIRD_PARTY_NOTICES
+        dst: /usr/share/doc/warden/THIRD_PARTY_NOTICES
       - dst: /etc/warden/rules.d
         type: dir
         file_info: { mode: 0755 }

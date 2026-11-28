@@ -84,6 +84,7 @@ sudo dnf install ./warden_0.3.0_linux_amd64.rpm
 | `/usr/share/doc/warden/hub.example.yaml` | the hub's config, to copy to `/etc/warden/hub.yaml` |
 | `/usr/lib/systemd/system/warden-firstboot.service` | enabled by `warden reset --for-image`: writes a config with `init --write` on a clone's first boot, then disables itself |
 | `/usr/share/doc/warden/warden.example.yaml` | every option, commented |
+| `/usr/share/doc/warden/{LICENSE,NOTICE,THIRD_PARTY_NOTICES}` | warden's licence (Apache-2.0) and the licences of the Go modules, dashboard packages and data it bundles |
 
 Upgrade by installing the newer package the same way. The config, the store
 in `/var/lib/warden` and active bans are kept, and new store migrations run
@@ -484,6 +485,8 @@ sudo install -m 0644 catalogue/*.yaml /usr/share/warden/catalogue/   # targets a
 sudo install -m 0644 catalogue/profiles/*.yaml /usr/share/warden/catalogue/profiles/   # config profiles
 sudo install -m 0644 deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/   # includes warden-firstboot, warden-hub and the timers
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin warden-hub   # only for the hub
+sudo install -d -m 0755 /usr/share/doc/warden
+sudo install -m 0644 LICENSE NOTICE THIRD_PARTY_NOTICES /usr/share/doc/warden/   # licences: warden's and what it bundles
 sudo install -m 0644 deploy/hub.example.yaml /usr/share/doc/warden/          # the hub's example config
 sudo install -m 0644 deploy/audit/warden-exec.rules /usr/share/doc/warden/   # the audit rule for exec auditing (not loaded)
 sudo warden init --write                     # or copy and edit deploy/warden.example.yaml

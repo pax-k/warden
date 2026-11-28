@@ -15,7 +15,7 @@ YARA_SETS := \
 # Release architectures, from release-facts.env (the one list).
 ARCHES   := $(shell . ./release-facts.env && echo $$WARDEN_ARCHES)
 
-.PHONY: demo-v0.3 demo-mvp cve-pack yara-packs build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke vm-lab vm-lab-matrix vm-lab-upgrade vm-lab-kit vm-lab-destroy replay clean corpus
+.PHONY: demo-v0.3 demo-mvp cve-pack yara-packs build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke vm-lab vm-lab-matrix vm-lab-upgrade vm-lab-kit vm-lab-destroy replay clean corpus notices check-notices
 
 build:
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/warden
@@ -36,6 +36,18 @@ gen-types:
 # Fails when web/src/api/gen is out of date with the Go structs.
 check-types: gen-types
 	git diff --exit-code -- web/src/api/gen
+
+# THIRD_PARTY_NOTICES: the licences of the Go modules in the release binary,
+# the dashboard's npm packages and the bundled data. Needs the Go module
+# cache and web/node_modules, so vet and test don't run it.
+notices:
+	sh scripts/third-party-notices.sh THIRD_PARTY_NOTICES
+
+# Fails when THIRD_PARTY_NOTICES is out of date.
+check-notices:
+	@mkdir -p tmp
+	sh scripts/third-party-notices.sh tmp/THIRD_PARTY_NOTICES
+	diff -u THIRD_PARTY_NOTICES tmp/THIRD_PARTY_NOTICES
 
 web-check:
 	cd web && pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck && pnpm test
