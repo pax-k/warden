@@ -23,7 +23,7 @@ is backtested and starts in monitor mode (R3).
 | **cdncheck** | **Integrate its data** | `enricher.cdncheck` reads cdncheck's `sources_data.json` (CDN, WAF and cloud CIDRs); a CDN/WAF edge is never banned; the daemon warns when it is behind a CDN | I11 |
 | **nuclei-templates** | **Integrate as content** | an offline generator turns CVE templates into a path-probe pack with CVE labels; "probe for CVE-X answered 200" becomes its own critical rule | I12 |
 | **vulnx** (formerly cvemap) | **Optional source** | per-CVE details (PoCs, templates) for the analyst, with the operator's key; KEV and EPSS come straight from CISA and FIRST, with no key | I13 |
-| **nuclei** (scanner) | **Integrate, out of the daemon** | `warden scan exposure`: a one-shot job scans the host's own services with a safe tag allowlist; results become findings | I14 |
+| **nuclei** (scanner) | **Integrate, out of the daemon** | `warden audit exposure`: a one-shot job scans the host's own services with a safe tag allowlist; results become findings | I14 |
 | **naabu + httpx** | **Later, from outside** | warden-hub checks each agent's public ports from outside and compares them with `auditor.listeners` | I15 |
 | Go libraries in the daemon (cdncheck, nuclei `lib`, `projectdiscovery/utils`) | **No** | heavy dependency trees; warden takes their *data* or runs their *binaries* in a job | — |
 | asnmap, notify, interactsh, mapcidr, tlsx, wappalyzergo | **No** | already covered, or not a defender's tool (see [Out of scope](#out-of-scope)) | — |
@@ -40,7 +40,7 @@ cdncheck sources_data.json ─► warden intel update ─► enricher.cdncheck �
 nuclei-templates (pinned) ─► warden packs gen nuclei ─► pathprobe pack (cve labels) ──────────┼─► detectors ─► signals ─► correlator
 CISA KEV + FIRST EPSS ─► warden intel update ─► store: cve_intel ─► evidence (KEV, EPSS) ──────┘                        │
 vulnx (operator key, optional) ─► analyst / chat tool cve_info                                                           ▼
-warden scan exposure (nuclei job) ─► findings over ctl socket ──────────────────────────────────────────►  policy.Decide ─► enforcer
+warden audit exposure (nuclei job) ─► findings over ctl socket ─────────────────────────────────────────►  policy.Decide ─► enforcer
 ```
 
 ## What each tool does well (and what it does not)
@@ -221,7 +221,7 @@ warden scan exposure (nuclei job) ─► findings over ctl socket ────�
   template, HackerOne activity). Without a key, `cve_info` answers from
   `cve_intel` alone.
 
-### I14: `warden scan exposure`, a self-scan with Nuclei (v0.6 Coverage and posture)
+### I14: `warden audit exposure`, a self-scan with Nuclei (v0.6 Coverage and posture)
 
 - **A one-shot job (ADR 0006)**, off by default, on a weekly timer. It runs an
   optional, checksum-pinned `nuclei` binary, the same treatment as `yr` in I7.
@@ -236,7 +236,7 @@ warden scan exposure (nuclei job) ─► findings over ctl socket ────�
     `dos`, `fuzz`, `bruteforce`, `default-login`, and the `code`, `headless`,
     `javascript`, `file` and `network` protocols. Interactsh is off (`-ni`),
     the rate limit is low, and there are CPU and time caps.
-- **Network: needs an amendment to ADR 0006 point 2.** This job cannot use
+- **Network: needs an amendment to ADR 0006 point 2** (not written yet). This job cannot use
   `PrivateNetwork=yes`, because it has to reach the host's real listeners. It gets
   `IPAddressDeny=any` plus `IPAddressAllow=` for loopback and the host's own
   addresses only, set by the unit generator. It still fetches nothing.

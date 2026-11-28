@@ -1,14 +1,15 @@
 # Plan: host coverage (what runs here, and what warden sees of it)
 
-Status: proposed. Scheduled in v0.6 Coverage and posture, see
+Status: scheduled in v0.6 Coverage and posture, approved with the
+[v0.6 brief](milestones/v0.6-coverage.md) on 2026-11-28; see
 [Order and milestones](#order-and-milestones). Replanned 2026-11-19: see
 [MVP plan](mvp-plan.md).
-Issues #148–#154 and #281. Phases are marked H1…H8; H8 came from the
+Issues #148–#154 and #281. Phases are marked H1…H9; H8 came from the
 [console plan](console-plan.md) (2026-11-19). They build on R6 `warden init` profiles (#19),
 G1 generic parsers (#128), G5 store roles (#132, merged in #143), G6 the
 pack-section registry (#134), A1 the agent core (#105) and ADR 0006's one-shot
 job runner (v0.5). ADR 0006 and ADR 0010 (A1) were accepted on 2026-11-19. They share
-an inventory with runtime-exploits E1a (#118).
+the dpkg and rpm reader with runtime-exploits E1a (#118).
 
 ## Question
 
@@ -40,7 +41,7 @@ And what should it do with logs it cannot parse?
    which group would make a log readable, containers, and a Lynis run.
 
 Native parsers are still written in Go where a service matters enough
-(sshd, nginx, Postfix in #51). The catalogue makes the rest visible, and
+(sshd, nginx, Postfix in H9, #51). The catalogue makes the rest visible, and
 G1's `parser.regex` turns most of it into config.
 
 ## What warden has today
@@ -66,9 +67,12 @@ G1's `parser.regex` turns most of it into config.
   must write the report; a report older than `max_age` (8 days) is a finding
   ([lynis.go:95](../modules/auditor/lynis/lynis.go)). The module is commented
   out in `deploy/warden.example.yaml` and `init` never enables it.
-- `internal/drafts` validates, simulates and queues **detection rule**
-  drafts. It does not handle parser drafts yet; G6b (#195, v0.5) makes drafts work
-  for any pack section.
+- `parser.fault` (E2, #117) reads nginx and PHP-FPM worker crashes, OOM
+  kills and core dumps as `service.fault` events
+  ([modules/parser/fault/fault.go](../modules/parser/fault/fault.go)).
+- `internal/drafts` validates, simulates and queues drafts for any pack
+  section that declares a `section.Draft` (G6b, #195, closed). No parser
+  section exists yet, so it cannot draft a parser.
 
 ## Debian services and what warden has for them
 
@@ -78,11 +82,11 @@ checked on the VM lab before it ships.
 | Service | Where it logs by default | Today | Path to coverage |
 |---|---|---|---|
 | OpenSSH | journal `sshd` / `sshd-session`; `/var/log/auth.log` only with rsyslog, which Debian 12 no longer installs by default | covered | — |
-| nginx | `/var/log/nginx/access.log`, `error.log` | access log covered | error log in E2 (#117) |
+| nginx | `/var/log/nginx/access.log`, `error.log` | access log covered; worker crashes in `error.log` read by `parser.fault` (E2) | other `error.log` lines |
 | Apache | `/var/log/apache2/access.log` (`combined`), `other_vhosts_access.log` (`vhost_combined`) | `access.log` covered | `vhost_combined` puts `vhost:port` before the client address, which the combined parser ([modules/parser/nginx/nginx.go:49](../modules/parser/nginx/nginx.go)) does not expect: a G1 pattern |
 | WordPress | the web server's access log | probes covered | a password guess on `wp-login.php` or `xmlrpc.php` returns 200, which the 4xx rules do not count: a rule gap to confirm in H2 |
-| PHP-FPM | `/var/log/php8.x-fpm.log` | not parsed | E2 (#117) |
-| Postfix | journal `postfix/*` | not parsed | #51 (SASL failures as `service: smtp`) |
+| PHP-FPM | `/var/log/php8.x-fpm.log` | worker crashes read by `parser.fault` (E2, #117) | other lines: G1 pattern set |
+| Postfix | journal `postfix/*` | not parsed | H9 (#51, SASL failures as `service: smtp`) |
 | Dovecot | journal `dovecot` | not parsed | G1 pattern set |
 | Exim | `/var/log/exim4/mainlog` | not parsed | G1 pattern set |
 | sudo, su, other PAM services | journal `sudo`, `su`, `pam_unix` lines | not parsed | H4 (`rhost=` lines) |
@@ -101,8 +105,14 @@ checked on the VM lab before it ships.
 
 ## H1: service catalogue and host inventory
 
-A data file, `catalogue/services.yaml`, installed to
-`/usr/share/warden/catalogue/`. Packs may add entries through G6.
+H1 extends `catalogue/services.yaml`, which R6 (#19, PR #191) shipped and installs to
+`/usr/share/warden/catalogue/`. Today it has 5 entries (sshd, nginx, apache,
+caddy, traefik) with the fields in `catalogue.Service`
+([catalogue/profiles.go:63-73](../catalogue/profiles.go)): `name`, `profile`,
+`tag`, `logs`, `units`, `packages`, `ports`, `json` and `hint`. H1 adds the
+fields below to that schema and keeps the 5 entries loading unchanged; the
+exact field names follow the existing ones. Packs may add entries through G6.
+A target entry could look like this:
 
 ```yaml
 services:
@@ -118,7 +128,7 @@ services:
     parse:
       parser: parser.postfix         # a module, or a pattern set name
       status: planned                # native | pattern | planned | none
-      issue: 51
+      issue: 51                      # H9
     kinds: [auth.fail]               # events the parser produces
     audits: [auditor.listeners]
     profile: postfix                 # R6 profile that turns it on
@@ -130,7 +140,8 @@ The inventory runs as the `warden` user, with the groups the unit grants
 [internal/setup/system.go:162](../internal/setup/system.go)):
 
 - running units: `systemctl list-units --type=service --state=running`;
-- installed packages: `/var/lib/dpkg/status` (G7's `pkgmgr` interface later);
+- installed packages: through `internal/pkgdb` (dpkg and rpm; G7's
+  `pkgmgr` interface later);
 - journal streams seen in the last 24 hours: `journalctl -F SYSLOG_IDENTIFIER`
   and `-F _SYSTEMD_UNIT`, with counts;
 - files under `/var/log` written in the last 7 days, and whether the warden
@@ -140,13 +151,16 @@ The inventory runs as the `warden` user, with the groups the unit grants
   names the config glob and the directive;
 - non-loopback TCP and UDP listeners (the listeners auditor adds UDP).
 
-One package, `internal/inventory`, holds the host facts. E1a's runtime
-inventory (#118) writes into the same package; whichever lands first
-creates it. R6 reads the matches to pick profiles, so R6's "log discovery
-as data" item is H1's catalogue. The distribution plan's D6 (#157) adds the
-platform facts (VM, LXC, container, Kubernetes pod…) to the same package,
-and its target profiles sit next to the catalogue in
-`/usr/share/warden/catalogue/`.
+One package, `internal/inventory`, holds the host facts. It exists already:
+D6 (#157) put the platform facts in
+[internal/inventory/platform.go](../internal/inventory/platform.go). E1a's
+runtime inventory (#118) shipped elsewhere: `auditor.runtime`
+(`modules/auditor/runtime`), the dpkg and rpm reader `internal/pkgdb`, and
+the store in `internal/store/store_runtimes.go` with migration
+`0014_runtime_inventory.sql`. H1 reads packages through `internal/pkgdb`
+rather than parsing `/var/lib/dpkg/status` again. R6 reads the matches to
+pick profiles, so R6's "log discovery as data" item is H1's catalogue. D6's
+target profiles sit next to the catalogue in `/usr/share/warden/catalogue/`.
 
 Rules:
 
@@ -228,17 +242,27 @@ today. It recognises common failure phrases:
   `access denied`, `auth failed` near `from ADDR`, `[ADDR]`, `client ADDR`
   or `rip=ADDR`.
 
-It emits `auth.fail` with `service` set from the stream and
-`labels.confidence: 0`. A line is skipped if it holds no address or more
-than one public address, so it cannot pick the server's own address or an
-address inside a path.
+It emits `auth.fail` with `service` set from the stream. A line is skipped
+if it holds no address or more than one public address, so it cannot pick
+the server's own address or an address inside a path.
 
 A rule pack, `generic-auth`, counts these per source and per service. It
-ships in **monitor**. Even when an operator promotes it, its confidence of 0
-is below the policy example in [policy.md](policy.md) (`confidence: "<2"`
-asks), so a ban needs the operator's approval unless they write a policy
-that says otherwise. These events add weight to an incident about the same
+ships in **monitor**. Labels belong to rules, not events
+([pkg/model/model.go:126-133](../pkg/model/model.go)), and policy matches
+the proposing rule's labels, so the pack's rules carry `labels.confidence: 1`
+(low). Even when an operator promotes it, that confidence is below the
+policy example in [policy.md](policy.md) (`confidence: "<2"` asks), so a
+ban needs the operator's approval unless they write a policy that says
+otherwise. These events add weight to an incident about the same
 source, such as a web probe and an SSH spray.
+
+How it ships is H4's decision. No pack section holds parsers today; the
+registered sections are `threshold`, `pathprobe`, `ua_classes` and `yara`
+(each calls `section.Register`). Either H4 adds a parser
+section, which H6 needs as well, or it ships as a `parser.regex` profile
+listed last in `parsers:`. The pipeline already tries parsers in order and
+stops at the first that returns events
+([internal/core/pipeline.go:69-94](../internal/core/pipeline.go)).
 
 Tests: positive fixtures from Dovecot, vsftpd, Webmin, sudo with `rhost=`;
 negative fixtures with two addresses, no address, and lines sshd or Postfix
@@ -261,11 +285,12 @@ a budget test that stops early and says so.
 
 ## H6: drafted parsers
 
-The agent (A1, which waits on [ADR 0010](adr/0010-proactive-agent.md),
-proposed) or `warden draft parser STREAM` turns H5's templates into a
-`parser.regex` pattern set draft with fixtures. Untrusted lines reach the
-model only through `pkg/llmsafe`, and only when an analyst provider is
-configured. The model proposes; nothing is installed without the operator.
+The agent (A1, on main in `internal/agent`;
+[ADR 0010](adr/0010-proactive-agent.md) accepted 2026-11-19) or
+`warden draft parser STREAM` turns H5's templates into a `parser.regex`
+pattern set draft with fixtures. Untrusted lines reach the model only
+through `pkg/llmsafe`, and only when an analyst provider is configured.
+The model proposes; nothing is installed without the operator.
 
 A draft is checked before it is queued:
 
@@ -274,10 +299,12 @@ A draft is checked before it is queued:
 - on stored samples from *other* streams it matches nothing;
 - the hit rate on its own stream's samples is shown.
 
-Drafts go through `internal/drafts` once G6b (#195) makes drafts work for
-parser sections. An approved draft is installed as a local pack in
-**monitor**. Operators can also write the pattern set by hand and test it
-with `warden rules test`.
+Drafts go through `internal/drafts`, which G6b (#195) opened to any section
+that declares a `section.Draft`. H6 needs the parser section that H4 adds,
+with a `Draft`; if H4 ships as a profile instead, a
+`v0.6/groundwork-parser-section` PR adds it before H6. An approved draft is
+installed as a local pack in **monitor**. Operators can also write the
+pattern set by hand and test it with `warden rules test`.
 
 Tests: recorded model output for unit tests (no live model in CI); a draft
 that matches another stream is rejected; an approved draft starts in
@@ -285,15 +312,21 @@ monitor.
 
 ## H7: root inventory and Lynis as a one-shot job
 
-On ADR 0006's job runner (v0.5; [ADR 0006](adr/0006-one-shot-jobs.md) is
-proposed), alongside R8 (#21) and E1c (#124):
-`warden scan host`, a root job without network, writes facts the daemon
-cannot get:
+On ADR 0006's job runner (v0.5; [ADR 0006](adr/0006-one-shot-jobs.md)
+accepted 2026-11-19), alongside R8 (#21) and E1c (#124):
+`warden audit host`, a root job without network, writes facts the daemon
+cannot get. The name sits next to `warden audit runtime` and R8's
+`warden audit containers` (operator decision, 2026-11-28); `warden scan host`
+would collide with `warden scan [PATH...]`, the YARA scan
+([cmd/warden/scan.go:27](../cmd/warden/scan.go)). H7 reuses the root
+job unit and socket client that R8 builds first, and follows the amendment
+to ADR 0006 point 3 for root-equivalent jobs (proposed until the operator
+accepts it):
 
 - the process and unit behind each listener (socket inodes in `/proc/*/fd`);
 - for each unreadable log, its owner and group, and the group to grant;
 - containers and their log drivers through the Docker or Podman socket,
-  read-only (R7 uses the result to pick per-container parsers);
+  with read calls only (R7 uses the result to pick per-container parsers);
 - `lynis audit system --cronjob --report-file …` when Lynis is installed, so
   `auditor.lynis` no longer depends on the operator's cron. With no network,
   Lynis's version check fails; the job checks that the run still completes.
@@ -357,14 +390,15 @@ Needs nothing; it follows the [console plan](console-plan.md). Gates: none.
 
 | Phase | Issue | What | Needs | Milestone |
 |---|---|---|---|---|
-| **H1** | #148 | service catalogue and unprivileged inventory | — (shares `internal/inventory` with E1a) | v0.6 Coverage and posture |
+| **H1** | #148 | service catalogue and unprivileged inventory | — (extends R6's `catalogue/services.yaml`; shares `internal/inventory` with D6, `internal/pkgdb` with E1a) | v0.6 Coverage and posture |
 | **H3** | #150 | unparsed counters per stream, samples | G5 for the store role (met, #143) | v0.6 Coverage and posture |
 | **H2** | #149 | `warden services` report, dashboard page, doctor line | H1, H3 | v0.6 Coverage and posture |
-| **H4** | #151 | generic auth-failure pattern set in monitor | G1 | v0.6 Coverage and posture |
+| **H4** | #151 | generic auth-failure pattern set in monitor | G1; decides parser section or profile | v0.6 Coverage and posture |
 | **H5** | #152 | template mining | H3 | v0.6 Coverage and posture |
-| **H6** | #153 | drafted parsers | H5, G6b (#195, v0.5), A1 (ADR 0010 accepted) | v0.6 Coverage and posture |
-| **H7** | #154 | root inventory and Lynis job | ADR 0006 job runner (ADR accepted) | v0.6 Coverage and posture |
+| **H6** | #153 | drafted parsers | H5, H4's parser section, G6b (#195, closed), A1 (on main, ADR 0010 accepted) | v0.6 Coverage and posture |
+| **H7** | #154 | root inventory and Lynis job | ADR 0006 job runner (ADR accepted), R8, ADR 0006 point 3 amendment (proposed) | v0.6 Coverage and posture |
 | **H8** | #281 | warden's own state on System, GeoIP age | — | v0.6 Coverage and posture |
+| **H9** | #51 | Postfix parser and JSON application logs | H1 | v0.6 Coverage and posture |
 
 The GitHub issues carry these milestones; move them if the operator
 schedules differently.

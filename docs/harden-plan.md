@@ -13,8 +13,8 @@ sysctl auditors (v0.1) and `internal/setup` (R6, D6). Issues #199–#200;
 The nightly audit tells an operator that `PasswordAuthentication` is on or
 that `kernel.randomize_va_space` is 0, but only as text. Can warden show the
 exact change and make it, safely, when the operator asks? #60 scopes this to
-the sshd and sysctl auditors; the other auditors and CIS profiles are #176
-(v0.6).
+the sshd and sysctl auditors; the other auditors and CIS profiles are F3
+(#176, v0.7).
 
 ## Short answer
 
@@ -52,7 +52,9 @@ Checked on origin/main 84c499b, 2026-11-19.
   so it could not write `/etc/ssh` even if a bug tried.
 - ADR 0006 (accepted) puts privileged or heavy work in one-shot jobs that
   "never act" (`docs/adr/0006-one-shot-jobs.md`, decision point 5). The job
-  runner is built by I7, which has not merged.
+  pattern is on main since I7 (#52): each job is its own subcommand and unit
+  (`warden scan` with `warden-scan.service`, `warden audit runtime` with
+  `warden-runtime.service`). There is no generic job runner.
 - On the lab distros (Debian 12, Ubuntu 22.04 and 24.04), the stock
   `sshd_config` starts with `Include /etc/ssh/sshd_config.d/*.conf`, so a
   drop-in there wins over later lines. This is an assumption until F2 checks
@@ -256,8 +258,10 @@ docs/install.md, docs/failure-modes.md, CHANGELOG.
 | **F1** | #199 | typed fixes, `warden harden plan` (read only) | — | v0.5 MVP |
 | **F2** | #200 | `apply`, `rollback`, `confirm`, `status`, lab proof | F1; ADR 0012 | v0.5 MVP |
 
-#60 closes with F2. #176 (v0.6) adds fixes from the other auditors on the
-same `model.Fix`.
+#60 closes with F2. F3 (#176, v0.7) adds fixes from the other auditors and
+CIS profiles on the same `model.Fix`. It has no section in this plan yet: it
+needs one (through `/shape`) and an amendment to ADR 0012 point 2 for each
+new target file, before any code.
 
 ## Open questions
 

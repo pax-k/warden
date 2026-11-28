@@ -31,7 +31,7 @@ starts in monitor mode (rule packs plan).
 | **Nuclei templates / OWASP CRS** | **Use as content and test traffic** | seed path-probe packs; generate replay corpora |
 | **cdncheck** (ProjectDiscovery) | **Integrate its data** | CDN / WAF / cloud CIDRs as `cdn.*` fields; never ban a CDN edge; warn when behind a CDN ([I11](projectdiscovery-plan.md#i11-enrichercdncheck-v03-threat-intel-merged-74)) |
 | **Nuclei CVE templates, KEV / EPSS, vulnx** | **Integrate as content and evidence** | generated CVE path pack, "probe answered 200" rule, KEV / EPSS facts ([I12, I13](projectdiscovery-plan.md)) |
-| **nuclei scanner** | **Integrate, out of the daemon** | allowlisted self-scan job ([I14](projectdiscovery-plan.md#i14-warden-scan-exposure-a-self-scan-with-nuclei-v06-coverage-and-posture)) |
+| **nuclei scanner** | **Integrate, out of the daemon** | allowlisted self-scan job ([I14](projectdiscovery-plan.md#i14-warden-audit-exposure-a-self-scan-with-nuclei-v06-coverage-and-posture)) |
 | Falco / Tetragon / Tracee | Design reference for v0.9 Kernel and prevention ([prevention plan](prevention-plan.md)) | lists, macros, exceptions, maturity tags, monitor/enforce modes |
 | OCSF / ECS | Field names on export only | sightings, webhooks |
 | YARA C / go-yara / YARA-X Go bindings | **No** | all need cgo |
@@ -528,7 +528,7 @@ v0.3 Threat intel were renamed and reordered (see the
 | **v0.3 Threat intel** (new) | I4 #42, I5 #43, I6 #45, Sigma import #46, I11 #64, I12 #65, I13 #66; keyed sources #44 and CRS corpus traffic #47 (left over from I3 and I2) | I3; I4 needs ADR 0007 |
 | v0.4 Production on RareCloud | groundwork from the [extensibility map](extensibility-map.md#scheduling): G1 generic parsers #128 | |
 | v0.5 MVP | I7 #52 (split into I7a, I7b #224, I7c #247), I8 #53 (split into I8a, I8b #236, I8c #237); groundwork: G6 pack-section registry #134 | ADR 0006 (lands with I7); I8 needs I7 and `source.fswatch`; I7 packs need G6 #134 |
-| v0.6 Coverage and posture | I6b #98 (OpenCTI API sightings, mark-benign), I9 #54, I14 #67, `source.falco` #55, I10 #59; groundwork: G2 intel source registry #129, G3 per-IP lookups #130 | I6b: P0d #4; I9 packs need G6 #134; I9 and `source.falco` use G1's `parser.json` |
+| v0.6 Coverage and posture | I6b #98 (OpenCTI API sightings, mark-benign), I9 #54, I14 #67, I16 `source.falco` #55, I10 #59; groundwork: G2 intel source registry #129, G3 per-IP lookups #130 | I6b: P0d #4; I9 packs need G6 #134; I9 and I16 use G1's `parser.json`. I16's phase picks between a dedicated `source.falco` module and a catalogue profile on `source.file` with `parser.json` |
 | v0.7 Runtime exploits | — | |
 | v0.8 Autonomous agent and decision models | — | |
 | v0.9 Kernel and prevention | Falco / Tetragon ideas feed the design | |

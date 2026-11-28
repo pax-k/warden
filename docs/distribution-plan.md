@@ -101,7 +101,12 @@ writing them, widen the lab:
   and `centos-stream-9`.
 - **What differs on RHEL-family:** sshd logs go to `/var/log/secure`, not
   `auth.log`. The `adm` group doesn't exist, so the log group is `root` and the
-  service needs `wheel` or an ACL. SELinux is enforcing. And `nftables` is
+  service needs `wheel` or an ACL. SELinux is enforcing.
+  No RHEL-family image is in the lab yet (`deploy/vm/images/` has only
+  Debian and Ubuntu), so the `adm` claim is unverified. Today the unit grants
+  `SupplementaryGroups=adm systemd-journal`
+  ([warden.service:15](../deploy/systemd/warden.service)); G10b checks what
+  that does on Rocky. And `nftables` is
   there, but `firewalld` also owns a table.
 - **CI:** run the guest install and smoke scripts in a systemd container for
   each distro on every release tag. They already pass there. Lima stays for
@@ -213,6 +218,9 @@ working, safe config.
 doctor makes no network calls, so it never reports newer releases.
 
 ## D3: Docker
+
+Milestone: v0.7 Runtime exploits (#160, moved from v0.6 on 2026-11-28). The
+image can't be signed or published while GitHub Actions is off (#168).
 
 **Image** `ghcr.io/pax-k/warden:<version>`, multi-arch, built by goreleaser:
 
@@ -677,7 +685,7 @@ act on it: Fargate, Cloud Run, Railway-style PaaS.
 | D6 platform facts and doctor verdict | #157 | creates or extends `internal/inventory` with H1 and E1a | v0.4 Production on RareCloud, next to R6 |
 | D7 host root and log formats | #158 | — | v0.6 Coverage and posture |
 | D8 syslog intake and ingress mode | #159 | D6 | v0.6 Coverage and posture |
-| D3 Docker image | #160 | D6, D7 | v0.6 Coverage and posture |
+| D3 Docker image | #160 | D6, D7 | v0.7 Runtime exploits (moved 2026-11-28: no signing or publishing while Actions is off, #168) |
 | D9 edge log intake | #161 | D8, G1 (#128); ADR 0008 amendment | later (no milestone) |
 | D4 Kubernetes node mode and chart | #162 | D6, D7, D8; pilot cluster answers | later (no milestone) |
 | D10 OpenRC and no-systemd | #163 | D6 | later (no milestone), on demand |

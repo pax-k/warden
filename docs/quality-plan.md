@@ -1,9 +1,14 @@
 # Plan: quality (fixes from the 2026-11-19 code audit)
 
-Status: proposed. All phases are placed in v0.6 Coverage and posture
-(the operator's choice, 2026-11-19); see [Order and milestones](#order-and-milestones).
+Status: scheduled in v0.6 Coverage and posture, approved with the
+[v0.6 brief](milestones/v0.6-coverage.md) on 2026-11-28. All phases were
+placed in v0.6 by the operator on 2026-11-19; see [Order and milestones](#order-and-milestones).
 Issues #261–#277. Phases are marked Q1…Q17. Q11 waits on
 [ADR 0014](adr/0014-ipv6-prefix-bans.md) (proposed).
+
+Finding IDs (A1–A9, D1–D14, E1–E8, P1–P8, W1–W4, …) reuse letters that phase
+IDs also use. Outside this plan, always write a finding with its phase, as
+in Q9/A4.
 
 ## Question
 
@@ -196,7 +201,7 @@ these IDs, and the full strategy notes are in
   marked risky (`apply.go:525-555`, `sshd.go:120`).
 
 **Build and packaging**
-- **B1** `Makefile:4` exports `CGO_ENABLED=0`, and `Makefile:76` runs
+- **B1** `Makefile:4` exports `CGO_ENABLED=0`, and `Makefile:83` runs
   `go test -race`.
   `CGO_ENABLED=0 GOOS=linux go build -race` → `go: -race requires cgo`
   (2026-11-19, cross-built from macOS).
@@ -313,13 +318,20 @@ Needs nothing. Gates: none.
 - P5: RPC responses carry `code: refused|failed`. The client re-wraps it as
   `ErrRefused`. New metric `warden_enforcer_refused_total{reason}` and a
   health item.
-- E3: every `SaveAction` error is logged, counted in
-  `warden_store_write_errors_total{op}` and published. A full retry queue is
-  published as `failed`.
+- P1 note: `scorer:` (`internal/core/scorer.go:194,202`) and `cascade:`
+  (`internal/core/cascade.go:80`) are `By` prefixes built in code that
+  today's denylist doesn't name. The table test covers both. The allowlist
+  keeps a named extension point for J5 (#111) and A6 (#296) in v0.7, under
+  [ADR 0015](adr/0015-model-autonomy-under-policy.md).
+- E3: every `SaveAction` error is logged, counted and published. A full
+  retry queue is published as `failed`. `warden_store_write_errors_total`
+  already exists, unlabelled, and counts failed event batches
+  (`internal/core/engine.go:327`, docs/failure-modes.md). SaveAction errors
+  get a new metric name, so that one keeps its meaning.
 
 Failure modes:
 - `warden_enforcer_refused_total`, health "enforcer refusing";
-- `warden_store_write_errors_total`, health "store writes failing";
+- the new SaveAction error metric, health "store writes failing";
 - a row for each in failure-modes.md.
 
 Tests:
@@ -376,9 +388,12 @@ Needs nothing. Gates: none.
     Gate: recheck Anthropic's cache prices first, and record the date
     checked.
 - L7: at start, the ledger and the analyst's daily count are seeded from
-  today's `decision_log` rows. **Done** on main in f9484e8 (agent, analyst
-  and scorer tokens kept across a restart); its test and the restart proof
-  below are met. The rest of Q5 is open.
+  today's `decision_log` rows. The ledger part is **done** on main in
+  f9484e8: chat, agent, analyst and scorer tokens are kept across a restart
+  (`internal/core/engine.go:236-261`). The analyst's daily call count
+  (`r.used`, checked against `analyst.daily_budget`,
+  `internal/core/analyst.go:95-116`) still starts at 0 after a restart.
+  That count and the rest of Q5 are open.
 - L8: the refusal category, its explanation and the model that answered go
   into the error, the decision log and health.
 
@@ -405,7 +420,11 @@ Needs Q2 (same triage and claude files).
 
 - W1: check the token first, then throttle failures per client and
   globally. New key `web.trusted_proxies`, default empty: only listed peers
-  may set the client address through `X-Forwarded-For`.
+  may set the client address through `X-Forwarded-For`. A top-level
+  `trusted_proxies` key already exists (`internal/config/config.go:285-290`).
+  Today it only silences the "behind a CDN" warning, and its comment ties it
+  to R9 (#22), which is in v0.9, not v0.7. Whether Q6 reuses it or adds
+  `web.trusted_proxies` and fixes that comment is open until Q6's plan.
 - W2: enforce `web.hosts` whenever it is set. Health warns on
   `allow_remote` with no `hosts`.
 - W3: one shared failure limiter, a function in `internal/web` reused by
@@ -414,8 +433,8 @@ Needs Q2 (same triage and claude files).
 - W4: a hardcoded absolute session lifetime of 12h. ADR 0005 gets a note
   that the design has one operator.
 
-Failure modes: `warden_auth_failures_total{surface}`, already in place for
-web (check), and new for integrations and the hub. Health "auth failures
+Failure modes: new metric `warden_auth_failures_total{surface}`, for web,
+integrations and the hub (it does not exist today). Health "auth failures
 high".
 
 Tests:
@@ -472,12 +491,14 @@ Needs nothing. Gates: none.
 
 - D4: one shared list of sshd identifiers for `isSSHIdent` and
   `trustedSSHD`.
-- D5: new event kinds:
-  - `auth.preauth_disconnect`, with a `reason`, for "Unable to negotiate"
-    and "Did not receive identification";
-  - `auth.penalty`, for the PerSourcePenalties lines.
+- D5: event kinds:
+  - `auth.preauth_disconnect` already exists (`pkg/model/kinds.go:12`), and
+    `ssh-preauth-churn` uses it (`rules/ssh.yaml:30`). Add a `reason`, and
+    map "Unable to negotiate" and "Did not receive identification" to it;
+  - new kind `auth.penalty`, for the PerSourcePenalties lines, with a
+    monitor rule.
 
-  Each gets a monitor rule. "maximum authentication attempts exceeded" no
+  New rules start in monitor. "maximum authentication attempts exceeded" no
   longer counts as one more `auth.fail`.
 - D6: keep `key_type` and `key_fp`. Baseline gets a "new key for this user"
   series, in monitor.
@@ -539,7 +560,9 @@ visibility finding, and a High alert doesn't repeat when the pending update
 count changes.
 
 Files: `modules/auditor/{suid,sshd,updates}`, `internal/report`,
-`internal/inventory`, `internal/core/audit.go`, `docs/failure-modes.md`.
+`internal/inventory`, `internal/core/audit.go`, `pkg/model` (a `Subject`
+field on `Finding`, `pkg/model/model.go:406-417`), `web/src/api/gen`
+(`make gen-types`), `docs/failure-modes.md`.
 
 Needs nothing. Gates: none.
 
@@ -603,13 +626,16 @@ Needs Q3.
 - P4: on `ReloadPolicy`, active bans that are now protected are reverted
   through the enforcer and saved as `reverted` with a reason, and reconcile
   runs at once.
-- P6: `warden init` proposes the host's connected subnets and its default
-  gateway for never-touch, shown for review. Health warns when a ban targets
-  the host's own subnet.
+- P6: `warden init` already seeds never-touch with the private ranges, the
+  host's own addresses, the SSH session and the default gateways, each as a
+  single address (`internal/setup/detect.go:57-63,185-211`). What's left:
+  propose the connected subnets as prefixes, shown for review, and a health
+  warning when a ban targets the host's own subnet.
 
 Failure modes:
 - health "ban targets own subnet";
-- a revert failure is counted in `warden_enforcer_errors_total` (existing).
+- a revert failure is counted in a new metric, `warden_enforcer_errors_total`
+  (it does not exist today), with a failure-modes row.
 
 Tests:
 - a reload that grows never-touch reverts the matching ban;
@@ -701,7 +727,8 @@ Files: `internal/store`, `internal/config`, `internal/core/{audit,actions,health
 `internal/report`, `modules/notifier/webhook`, `cmd/warden` (check, doctor),
 `internal/metrics`, `docs/failure-modes.md`, `CHANGELOG.md`.
 
-Needs Q3 (failures.go).
+Needs Q3 (failures.go) and Q4 (the failure-modes rows the coverage test
+checks).
 
 ## Q15: Harden safety
 
@@ -731,7 +758,8 @@ the confirm. The timer restores sshd, and `harden rollback` refuses until
 Files: `internal/harden`, `internal/setup`, `modules/auditor/sshd`,
 `cmd/warden/harden_apply.go`.
 
-Needs nothing. Gates: none.
+Needs nothing. Gate: the operator reads [ADR 0012](adr/0012-operator-applied-hardening.md)
+first (v0.6 brief, decision 9).
 
 ## Q16: Hot path off the lock
 
@@ -740,8 +768,9 @@ Needs nothing. Gates: none.
   the batched writer, outside `e.mu`. Readers that need them right after a
   signal call `Flush`, per CLAUDE.md.
 
-Failure modes: writer queue drops are counted in
-`warden_store_dropped_total{kind}` (existing family), with a health item.
+Failure modes: writer queue drops are counted in a new metric,
+`warden_store_dropped_total{kind}`, with a health item. Only
+`warden_store_events_dropped_total` exists today (`internal/core/engine.go:370`).
 
 Tests:
 - the offense cache matches the store across restarts;
@@ -755,7 +784,8 @@ metric).
 
 Files: `internal/core/{engine,actions}.go`, `internal/store`.
 
-Needs Q3 and Q14. This is the riskiest phase, so it goes last.
+Needs Q3, Q13 (the offense cache follows its offense counting) and Q14.
+This is the riskiest phase, so it goes last.
 
 ## Q17: Analyst context and the remaining data fixes
 
@@ -764,7 +794,7 @@ Needs Q3 and Q14. This is the riskiest phase, so it goes last.
 - L9: oaiwire accepts content as a string or an array of parts, checks that
   `choices` is not empty, and reports a body cut off at 8MB.
 - L10: the dashboard shows "waiting for the model" with the elapsed time.
-  Real streaming waits for P2b (#178).
+  Real streaming has no issue yet. (P2b, #178, is the eval bake-off.)
 - D10: a layout with no year gets the syslog year inference, and one with
   no zone is read in local time. `check` warns when this applies.
 - D13: the hosting check uses the cdncheck cloud ranges, plus a small
@@ -826,7 +856,7 @@ other two lost.
 | L7 | Seed from `decision_log` | Save the ledger to kv on each charge (more writes). Cool-down after start (delays real work). |
 | L8 | Carry stop details and the model into the error and the log | Log only (eval can't see it). New columns (migration for little gain). |
 | L9 | Accept string or parts; check empty `choices` | Document supported servers only. An OpenAI SDK (large dependency). |
-| L10 | UI waiting state now; streaming with #178 | SSE now (large for a minority path). Progress from tool calls only (partial). |
+| L10 | UI waiting state now; streaming later (no issue yet) | SSE now (large for a minority path). Progress from tool calls only (partial). |
 | L11 | Host facts and scores in the first message | A `scores` tool (costs a turn). Both (no gain over the first message). |
 | P1 | Allowlist `rule:`, `feed:`, `soar:` | Extend the denylist (fails open next time). An origin enum (touches every proposal site for the same result). |
 | P2 | `refusedNow` and the mode check in `retryQueued` | Drop the queue on reload (loses valid bans). Re-run `Decide` (needs the proposal kept; escalation could change). |
@@ -901,9 +931,9 @@ All in **v0.6 Coverage and posture**. Waves are suggestions for `/milestone v0.6
 | **Q11** | #271 | IPv6 prefix aggregation | Q3, ADR 0014 | 3 |
 | **Q12** | #272 | Policy reload consistency, never-touch defaults | Q3 | 3 |
 | **Q13** | #273 | Escalation and rule outcomes | Q3 | 3 |
-| **Q14** | #274 | Store, config and scheduler robustness | Q3 | 3 |
-| **Q15** | #275 | Harden safety | — | 3 |
-| **Q16** | #276 | Hot path off the lock | Q3, Q14 | 4 |
+| **Q14** | #274 | Store, config and scheduler robustness | Q3, Q4 | 3 |
+| **Q15** | #275 | Harden safety | ADR 0012 read | 3 |
+| **Q16** | #276 | Hot path off the lock | Q3, Q13, Q14 | 4 |
 | **Q17** | #277 | Analyst context and data fixes | Q5 | 4 |
 
 File overlaps to keep in mind when running phases in parallel:

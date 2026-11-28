@@ -83,7 +83,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | cdncheck | Configurable | URL and refresh configurable, schema fixed ([cdncheck.go:53-63](../modules/enricher/cdncheck/cdncheck.go)) | OK |
 | CISA KEV, FIRST EPSS | Mixed | `switch s.name` picks the parser; 80% shrink guard fixed ([cve.go:281-304](../modules/enricher/cve/cve.go)) | `CVESource` returning partial facts that get merged, which opens OSV and NVD (M) |
 | debsecan, Ubuntu OVAL | Pluggable (G7a) | `CVESource` in [sources.go](../modules/enricher/cve/sources.go): KEV and EPSS give partial facts that `DB.Lookup` merges; Debian ([debsecan](../internal/intel/debsecan/debsecan.go)) and Ubuntu ([usnoval](../internal/intel/usnoval/usnoval.go)) give fixes; one shrink guard per source (`min_ratio`) | Another distribution is one more `CVESource` |
-| Feed/health plumbing | **First match only** | `feedSource()` and `intelLists()` return the first enricher that implements them ([feeds.go:70-80](../internal/core/feeds.go), [pipeline.go:228-238](../internal/core/pipeline.go)); health covers iplist only. Since G0, config refuses a second `enricher.iplist` / `enricher.cdncheck` block instead of half-using it | Aggregate all implementers; give each source a status method (G2) |
+| Feed/health plumbing | **First match only** | `feedSource()` and `intelLists()` return the first enricher that implements them ([feeds.go:71-81](../internal/core/feeds.go), [pipeline.go:237-248](../internal/core/pipeline.go)); health covers iplist only. Since G0, config refuses a second `enricher.iplist` / `enricher.cdncheck` block instead of half-using it | Aggregate all implementers; give each source a status method (G2) |
 
 ### Decide and enforce
 
@@ -128,7 +128,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 
 | Item | Status | Where the hardcoding is | Seam (effort) |
 |---|---|---|---|
-| Package managers | **Hardcoded** | apt-get, then dnf; no zypper, apk or pacman; reboot-required check is Debian-only ([updates.go:58-84](../modules/auditor/updates/updates.go)) | `pkgmgr` interface {Detect, Pending, CVEs} (M) |
+| Package managers | **Hardcoded** | apt-get, then dnf; no zypper, apk or pacman; reboot-required check is Debian-only ([updates.go:60-86](../modules/auditor/updates/updates.go)). [internal/pkgdb](../internal/pkgdb/pkgdb.go) (E1a) already has dpkg and rpm backends that find which package owns a file (pkgdb.go:81, 166), which G7b can build on | `pkgmgr` interface {Detect, Pending, CVEs} (M) |
 | sysctl baseline | Mixed | Go table, only `skip` is configurable ([sysctl.go:26-46](../modules/auditor/sysctl/sysctl.go)) | `checks:` overrides (S) |
 | sshd baseline | Hardcoded | if-chain; parses the file rather than `sshd -T` ([auditor/sshd/sshd.go:110-128](../modules/auditor/sshd/sshd.go)) | Table-driven checks (S); `sshd -T` mode (M) |
 | Listeners | Configurable | TCP only | Add UDP (S) |
@@ -144,9 +144,9 @@ so a change needs code in a shared package. **Mixed**: some of each.
 |---|---|---|---|
 | Arch list (amd64, arm64) | Repeated 3× | .goreleaser.yaml, Makefile:64-65, scripts/install.sh:87-90 | One source (S) |
 | GitHub owner `pax-k/warden` | Literals | install.sh:26-27 (including the cosign identity), rarecloud cloud-init, bootstrap script, systemd `Documentation=` | `WARDEN_REPO` env var next to the existing `WARDEN_BASE_URL` (S) |
-| Default intel dir `/var/lib/warden/intel` | Repeated 4× | iplist.go:38, cdncheck.go:242, cve.go:236, updates.go:35 | One constant (S) |
+| Default intel dir `/var/lib/warden/intel` | Repeated 5× | iplist.go:42, cve.go:206, cdncheck.go:245, auditor/runtime/runtime.go:63, updates.go:38; `cmd/warden/intel.go:43` and `internal/setup/datafiles.go:27` derive it again from `data_dir` | One constant (S) |
 | CI actions | Pinned by tag | release.yml, ci.yml | Pin by SHA (S) |
-| Test distros | Debian only | vm-lab and itest use bookworm | Distro matrix (M) |
+| Test distros | Debian and Ubuntu | vm-lab runs debian-12, ubuntu-22.04 and ubuntu-24.04 (`WARDEN_LAB_DISTROS` in release-facts.env); the itest image is bookworm | The RHEL family in G10b (#175) |
 
 ## Cross-cutting themes
 
@@ -167,7 +167,7 @@ than fixing every instance separately.
    taking only the first match; the CrowdSec shape inside core.
 4. **Catalogues and schemas as code, kept in step by hand.** The intel
    catalogue (4 places), event field names (Go, YAML rules, chat prompt,
-   React), the intel dir (4), the arch list (3), the repo owner. Make one
+   React), the intel dir (5), the arch list (3), the repo owner. Make one
    source and generate the rest, the way tygo already does for types.
 
 ## Fixed in G0 (before v0.3.0)
@@ -245,7 +245,7 @@ These limits are the safety model; making them configurable would weaken it.
 | G0 fixes before v0.3.0 | [#127](https://github.com/pax-k/warden/issues/127) | v0.3 Threat intel | the v0.3.0 release |
 | G1 generic parsers and an event schema (landed, PR #186) | [#128](https://github.com/pax-k/warden/issues/128) | v0.4 Production on RareCloud | R6 profiles (#19), Caddy and JSON app logs; later runtime-exploits E2 `parser.fault` (#117), R7 (#20), E5 `parser.auditd` (#125), more parsers (#51), `source.falco` (#55), I9 (#54), E4a (#119), E6 derived kinds (#121) |
 | G2 intel source registry | [#129](https://github.com/pax-k/warden/issues/129) | v0.6 Coverage and posture | SpiderFoot S2 `auditor.reputation` |
-| G3 per-IP lookup providers | [#130](https://github.com/pax-k/warden/issues/130) | v0.6 Coverage and posture | SpiderFoot S3 `ip_info`; A2's `ip_info` and per-IP lookups (#106) |
+| G3 per-IP lookup providers | [#130](https://github.com/pax-k/warden/issues/130) | v0.6 Coverage and posture | Nothing yet: its consumer, SpiderFoot S3 `ip_info`, is unscheduled (A2, #106 and #214, closed without an `ip_info` tool) |
 | G4 LLM provider parity (landed, PR #198) | [#131](https://github.com/pax-k/warden/issues/131) | v0.5 MVP | A1 agent core (#105), J1 scorer (#104) |
 | G5 store role interfaces (landed, #143) | [#132](https://github.com/pax-k/warden/issues/132) | v0.4 Production on RareCloud | P0c decision log (#3), J1, A1 |
 | G10 one source for release facts (Debian and Ubuntu) (landed, PR #188) | [#133](https://github.com/pax-k/warden/issues/133) | v0.4 Production on RareCloud | distribution plan D0 |
@@ -295,7 +295,9 @@ possible.
 ### G2: intel source registry
 
 A feed format registry with generic `json` and `csv` formats; query-param and
-`Bearer` keys; one embedded catalogue for built-in sources that generates
+`Bearer` keys; one embedded catalogue for built-in sources (IP lists,
+cdncheck, KEV, EPSS, `debian-security` and `ubuntu-security`, the USN OVAL
+source from G7a) that generates
 install.md, the example config and `scripts/check-sources.sh`; every enricher
 block read (lifting G0's one-block rule); health for cdncheck, CVE and geo
 data; one intel directory constant; hosting ASNs as data.
@@ -304,7 +306,11 @@ data; one intel directory constant; hosting ASNs as data.
 
 `intel.Lookup`: an asynchronous queue, a token bucket per provider, a TTL cache
 in the store, 429 handling. `Enrich` reads only the cache. First providers:
-Shodan InternetDB, GreyNoise community, AbuseIPDB check.
+Shodan InternetDB, GreyNoise community, AbuseIPDB check. Its consumer,
+SpiderFoot S3's `ip_info` tool, is unscheduled. When to look up is an open
+question the phase plan settles (v0.6 brief, no operator gate). The
+proposal is S3's rule: look an address up only when an incident is created
+or chat asks, not on every `Enrich` miss.
 
 ### G4: LLM provider parity
 
@@ -385,9 +391,10 @@ Shipped in v0.4.0 (#133, PR #188), for Debian and Ubuntu.
 
 One architecture list read by goreleaser, the Makefile and install.sh;
 `WARDEN_REPO` in install.sh with the cosign identity derived from it; GitHub
-Actions pinned by SHA; Debian, Ubuntu and Rocky in the VM lab and itest.
+Actions pinned by SHA; Debian and Ubuntu in the VM lab.
 Split on 2026-11-19: G10 (v0.4) covers Debian and Ubuntu; G10b (#175, v0.6)
-adds Rocky, AlmaLinux and CentOS Stream. Built: the facts live in
+adds Rocky, AlmaLinux and CentOS Stream. Rocky is not in the lab yet:
+`WARDEN_LAB_DISTROS` lists only Debian and Ubuntu. Built: the facts live in
 `release-facts.env`, which the Makefile, `scripts/release.sh` and
 `scripts/vm-lab.sh` read. goreleaser (`goarch` is not templated) and
 install.sh (run from `curl | sh`) repeat them, and `TestReleaseFacts` in
