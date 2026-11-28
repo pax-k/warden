@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"encoding/binary"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/mdlayher/netlink"
-	"github.com/mdlayher/netlink/nlenc"
 
 	"github.com/pax-k/warden/catalogue"
 	"github.com/pax-k/warden/internal/core"
@@ -260,7 +260,7 @@ func parseDatapath(links, qdiscs []netlink.Message) ([]Hook, error) {
 		if m.Header.Type != rtmNewLink || len(m.Data) < ifinfomsgLen {
 			continue
 		}
-		idx := nlenc.Int32(m.Data[4:8])
+		idx := int32(binary.NativeEndian.Uint32(m.Data[4:8]))
 		ad, err := netlink.NewAttributeDecoder(m.Data[ifinfomsgLen:])
 		if err != nil {
 			return nil, err
@@ -292,7 +292,7 @@ func parseDatapath(links, qdiscs []netlink.Message) ([]Hook, error) {
 		if m.Header.Type != rtmNewQdisc || len(m.Data) < tcmsgLen {
 			continue
 		}
-		idx := nlenc.Int32(m.Data[4:8])
+		idx := int32(binary.NativeEndian.Uint32(m.Data[4:8]))
 		ad, err := netlink.NewAttributeDecoder(m.Data[tcmsgLen:])
 		if err != nil {
 			return nil, err
