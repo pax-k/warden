@@ -1,9 +1,9 @@
 # RareCloud integration: notes
 
-Status: **notes, not a plan** (2026-11-28). Nothing here is scheduled and no
-phase has an ID or an issue yet. The next step is `/shape` on this
-requirement, after the open decisions at the end are settled. The install
-kit that already exists is in [rarecloud-pilot.md](rarecloud-pilot.md).
+Status: **notes** (2026-11-28). The vps-apps work is now planned in
+[rarecloud-plan.md](rarecloud-plan.md) (Z1–Z6). The hosted hub, consensus
+and the paid tier below are not planned yet. The install kit that already
+exists is in [rarecloud-pilot.md](rarecloud-pilot.md).
 
 The question: how warden gets onto RareCloud servers through
 [RareCloudio/vps-apps](https://github.com/RareCloudio/vps-apps), and how it
@@ -54,13 +54,13 @@ It fits as an add-on that every app can have.
 | Area | What happens | Effect |
 |---|---|---|
 | nftables | warden uses its own `table inet warden` and touches no other table. Its chain hooks prerouting at raw priority, before conntrack and DNAT ([nftables.go:21-22](../modules/actuator/nftables/nftables.go)). | Bans also cover Docker-published ports. No conflict with `vps_apps`. |
-| fail2ban | Both watch SSH. | Run warden in dry-run next to fail2ban. Turn the jail off only when an operator moves warden to enforce. |
-| Web logs | Caddy writes no access log. | vps-apps adds a JSON `log` directive. warden reads it from Docker's json-file logs once D7 ships (v0.6), with no host mount. |
+| fail2ban | Both watch SSH, with the same threshold (5 failures in 10 minutes). | Keep both. warden doesn't edit fail2ban's config; `warden doctor` reports the jail (Z1). |
+| Web logs | Caddy writes no access log, and container logs are `json-file`, which the unprivileged daemon can't read. | vps-apps adds a bare `log` and the journald log driver for Caddy (Z3). warden reads it from journald, as R7 does (Z2). |
 | Never-touch | RareCloud's management ranges are not known yet (D11). | The order supplies them, or the host stays in dry-run. |
 | LLM key | An order cannot carry a token. | The analyst stays idle until a key is added over SSH ([ADR 0011](adr/0011-outbound-data.md)). |
 | Dashboard | warden listens on 127.0.0.1:9478. | Reach it over an SSH tunnel. Do not publish it through Caddy. |
-| Updates | vps-apps pins everything. | Pin warden by release and installer sha256, as `deploy/rarecloud/warden-bootstrap.sh` does. `rc update` moves it. |
-| Container audit | Every vps-apps server mounts `docker.sock` into the socket proxy. | R8 (`warden audit containers`, v0.6) needs a catalogue entry that knows this proxy, or it flags every server. On runner servers the real risk is that CI jobs control Docker. |
+| Updates | vps-apps pins everything. | Pin warden by release and installer sha256, as `deploy/rarecloud/warden-bootstrap.sh` does. `rc update` doesn't move warden, and the bootstrap never upgrades: upgrades follow a runbook (Z6). |
+| Container audit | Every vps-apps server mounts `docker.sock` into the socket proxy. | R8 (`warden audit containers`, v0.6) will flag it on every server; it has no way yet to know a read-only proxy. Muting a finding is a safety question, so it stays open for R8. On runner servers the real risk is that CI jobs control Docker. |
 
 ## Ways to integrate
 
@@ -76,8 +76,9 @@ It fits as an add-on that every app can have.
    Caddy. A real app shape, for the premium tier below.
 
 Every option needs the Caddy access log, which is useful to vps-apps on its
-own. A PR to vps-apps is an outside contribution: one PR for the log, then
-one for the add-on step, each with bats tests.
+own. A PR to vps-apps is an outside contribution, so it starts with an
+issue. The plan chose option 2 first, SSH only, with option 1 still
+possible later ([rarecloud-plan.md](rarecloud-plan.md#alternatives-considered)).
 
 ## What RareCloud gets
 
@@ -103,19 +104,22 @@ Shipped in v0.5.0, on every server:
 
 Planned:
 
-- **v0.6:** Caddy logs from Docker (D7); catalogue entries for the vps-apps
-  stack and `warden services` (H1, H2); WordPress, Nextcloud, Forgejo and n8n
-  login attacks (Q7, H4); `warden audit containers` (R8);
+- **v0.6:** warden waits for the vps-apps install and doctor names
+  fail2ban and the `vps_apps` table (Z1); `warden services` (H1, H2);
+  WordPress login attacks (Q7); `warden audit containers` (R8);
   `warden audit exposure` (I14); IPv6 prefix bans (Q11); Suricata and Zeek
   (N2, N3).
-- **v0.7:** exploit signs for the apps RareCloud sells (E-phases); model
-  bans under operator policy and hard ceilings (J5, A6).
+- **v0.7:** Caddy access logs from vps-apps (Z2, Z3), login attacks on
+  Nextcloud, Forgejo, n8n, Uptime Kuma and Grafana (Z5); exploit signs for
+  the apps RareCloud sells (E-phases); model bans under operator policy and
+  hard ceilings (J5, A6).
 - **v0.8, v0.9:** a more autonomous agent; kernel prevention on KVM plans
   only (OpenVZ and LXC are detection only, D6).
 - **v1.0:** the rest of the hub (G9 Postgres backend, consensus #62, signed
   feeds R10), outside-in scans (I15), tamper evidence (K8).
 - **Unscheduled:** the pilot soak D11 (#173), which waits for RareCloud
-  access; vps-apps orders are natural pilot hosts.
+  access. It adds vps-apps hosts and is SSH only, so it doesn't wait for
+  the web phases.
 
 ## Open source and premium
 
@@ -194,7 +198,7 @@ flowchart TB
 
 | Flow | Direction | What moves | Default | Basis |
 |---|---|---|---|---|
-| Logs → daemon | on the host | sshd journal, Caddy and app logs | on | Caddy needs a `log` directive in vps-apps; Docker log reading is D7 |
+| Logs → daemon | on the host | sshd journal, Caddy and app logs | on | Caddy needs a `log` and the journald driver in vps-apps (Z3); warden reads it from journald (Z2) |
 | Daemon → enforcer | unix socket | ban an IP for a TTL | dry-run until an operator enforces | [ADR 0002](adr/0002-privilege-separation.md); never-touch checked again in the enforcer |
 | Jobs → daemon | ctl socket | scan and audit findings | per timer | [ADR 0006](adr/0006-one-shot-jobs.md); jobs have no network |
 | Intel, CVE, GeoIP | in (pull) | lists and databases | lists off until enabled; CVE data on `warden intel update` | each source's terms; never re-served |
