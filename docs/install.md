@@ -121,6 +121,9 @@ It waits for the network, downloads `install.sh` (pin `WARDEN_VERSION` and
 `WARDEN_INSTALLER_SHA256` for a fleet; set `WARDEN_REPO` to install from a
 fork), logs to
 `/var/log/warden-install.log`, and does nothing if warden is already there.
+`install.sh` waits up to 10 minutes for the package lock (first-boot
+upgrades often hold it) and tries once more. If both tries fail, the
+bootstrap also logs it to the journal: `journalctl -t warden-bootstrap`.
 It saves the non-secret settings to `/etc/warden/init.env`.
 
 `WARDEN_ANTHROPIC_API_KEY` in the script (or in the environment of

@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Fixed
+- `install.sh` waits up to 10 minutes for the dpkg lock and tries a failed
+  install once more, so it no longer fails on a first boot while
+  unattended-upgrades runs. dnf 4 and yum already waited; dnf 5 gets the
+  retry. When both tries fail, `warden-bootstrap.sh` also writes the failure
+  to the journal (`journalctl -t warden-bootstrap`).
 - `warden-runtime.service` sets `IPAddressDeny=any` next to
   `PrivateNetwork=yes`, like the other job units (ADR 0006 point 2).
 - The dashboard's Inbox no longer shows an empty error box reading "null".

@@ -575,7 +575,9 @@ Needs: Z2, H2. Gates: none.
 - **fix: the installer waits for the dpkg lock** (#301). `apt-get -o
   DPkg::Lock::Timeout=600` plus one retry, and the same for `dnf`/`yum` where
   they have a lock wait. This helps every Ubuntu host, not only vps-apps.
-  v0.6.
+  v0.6. dnf 4 and yum already wait for their lock with no timeout; dnf 5
+  (Fedora 41+) never waits and has no option for it, so only the retry
+  helps there.
 - **docs: vps-apps in the pilot runbook.** In this PR: install over SSH
   after `ready`, keep fail2ban on, seed never-touch with the ranges plus
   your own session, and restart warden if Docker was installed after it.

@@ -40,7 +40,9 @@ Fill in the settings block at the top of `warden-bootstrap.sh` (or the
 | `WARDEN_REPO` | GitHub `owner/name` to install from. |
 
 The script logs to `/var/log/warden-install.log`, waits up to 5 minutes for
-the network, and does nothing if warden is already installed. It saves the
+the network and up to 10 minutes for the package lock, and does nothing if
+warden is already installed. A failed install is also in the journal
+(`journalctl -t warden-bootstrap`). It saves the
 non-secret settings to `/etc/warden/init.env` for clones.
 
 ### RareCloud's management ranges
