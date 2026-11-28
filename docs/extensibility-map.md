@@ -243,7 +243,7 @@ These limits are the safety model; making them configurable would weaken it.
 | Phase | Issue | Milestone | Lands with |
 |---|---|---|---|
 | G0 fixes before v0.3.0 | [#127](https://github.com/pax-k/warden/issues/127) | v0.3 Threat intel | the v0.3.0 release |
-| G1 generic parsers and an event schema (landed, PR #186) | [#128](https://github.com/pax-k/warden/issues/128) | v0.4 Production on RareCloud | R6 profiles (#19), Caddy and JSON app logs; later runtime-exploits E2 `parser.fault` (#117), R7 (#20), E5 `parser.auditd` (#125), more parsers (#51), `source.falco` (#55), I9 (#54), E4a (#119), E6 derived kinds (#121) |
+| G1 generic parsers and an event schema (landed, PR #186) | [#128](https://github.com/pax-k/warden/issues/128) | v0.4 Production on RareCloud | R6 profiles (#19), Caddy and JSON app logs; later runtime-exploits E2 `parser.fault` (#117), R7 (#20), E5 `parser.auditd` (#125), H9 Postfix parser (#51), I16 `source.falco` (#55), I9 (#54), E4a (#119), E6 derived kinds (#121) |
 | G2 intel source registry | [#129](https://github.com/pax-k/warden/issues/129) | v0.6 Coverage and posture | SpiderFoot S2 `auditor.reputation` |
 | G3 per-IP lookup providers | [#130](https://github.com/pax-k/warden/issues/130) | v0.6 Coverage and posture | Nothing yet: its consumer, SpiderFoot S3 `ip_info`, is unscheduled (A2, #106 and #214, closed without an `ip_info` tool) |
 | G4 LLM provider parity (landed, PR #198) | [#131](https://github.com/pax-k/warden/issues/131) | v0.5 MVP | A1 agent core (#105), J1 scorer (#104) |

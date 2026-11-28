@@ -19,6 +19,7 @@ ExecStart=/usr/local/bin/warden audit runtime --submit --config /etc/warden/ward
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 PrivateNetwork=yes
+IPAddressDeny=any
 RestrictAddressFamilies=AF_UNIX
 ProtectSystem=strict
 ProtectHome=read-only
