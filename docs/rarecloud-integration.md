@@ -12,11 +12,12 @@ to its clients.
 
 ## vps-apps today
 
-Read at commit `bf93e62` on 2026-11-28 (MIT licence, public).
+Read at commit `bf93e62` on 2026-11-28 (MIT licence, public). The app
+list was rechecked at `bfaf6d8` on 2026-11-29.
 
 - **One app per server.** `install.sh --app <name>` takes one of `docker`,
   `n8n`, `nextcloud`, `forgejo`, `wordpress`, `uptimekuma`, `grafana`,
-  `ghrunner`, `glrunner`, and records it as `APP=` in `/etc/vps-apps/app.env`.
+  `openwebui`, `qdrant`, `ghrunner`, `glrunner`, and records it as `APP=` in `/etc/vps-apps/app.env`.
   Ubuntu 24.04 only.
 - **Fixed steps with markers.** `network`, `packages`, `swap`, `sysctl`,
   `docker`, `firewall`, `proxy`, `ssh`, `motd`, then the app hooks
