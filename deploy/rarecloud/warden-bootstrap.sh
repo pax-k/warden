@@ -32,6 +32,14 @@ LOG=/var/log/warden-install.log
 exec >>"$LOG" 2>&1
 echo "=== warden bootstrap $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
+# not_installed WHY: say why here and in the journal (journalctl -t
+# warden-bootstrap), so a failed first boot is not only in this log.
+not_installed() {
+  msg="warden was NOT installed: $1; see $LOG"
+  echo "=== $msg"
+  command -v logger >/dev/null 2>&1 && logger -t warden-bootstrap -p user.err "$msg"
+}
+
 if command -v warden >/dev/null 2>&1; then
   echo "warden is already installed: $(warden --version)"
   exit 0
@@ -56,7 +64,7 @@ host=github.com
 i=0
 until getent hosts "$host" >/dev/null 2>&1; do
   i=$((i + 1))
-  [ "$i" -gt 60 ] && { echo "no network after 5 minutes; giving up"; exit 1; }
+  [ "$i" -gt 60 ] && { not_installed "no network after 5 minutes"; exit 1; }
   sleep 5
 done
 
@@ -81,22 +89,17 @@ n=0
 until { command -v curl >/dev/null 2>&1 && curl -fsSL -o "$installer" "$url"; } ||
       { command -v wget >/dev/null 2>&1 && wget -q -O "$installer" "$url"; }; do
   n=$((n + 1))
-  [ "$n" -ge 5 ] && { echo "could not download $url"; exit 1; }
+  [ "$n" -ge 5 ] && { not_installed "could not download $url"; exit 1; }
   sleep 10
 done
 
 if [ -n "$WARDEN_INSTALLER_SHA256" ]; then
   got=$(sha256sum "$installer" | cut -d' ' -f1)
-  [ "$got" = "$WARDEN_INSTALLER_SHA256" ] || { echo "install.sh checksum mismatch: got $got"; exit 1; }
+  [ "$got" = "$WARDEN_INSTALLER_SHA256" ] || { not_installed "install.sh checksum mismatch: got $got"; exit 1; }
 fi
 
 sh "$installer"
 status=$?
 echo "=== install.sh exited $status"
-if [ "$status" -ne 0 ]; then
-  # Also to the journal (journalctl -t warden-bootstrap), not only this log.
-  msg="warden was NOT installed: install.sh exited $status; see $LOG"
-  echo "=== $msg"
-  command -v logger >/dev/null 2>&1 && logger -t warden-bootstrap -p user.err "$msg"
-fi
+[ "$status" -eq 0 ] || not_installed "install.sh exited $status"
 exit "$status"

@@ -317,23 +317,36 @@ fi`
 		wantCalls int
 		wantSleep string // the sleep stub's log
 		wantErr   string
+		uninstall bool // run --uninstall on a host where the package is installed
 	}{
 		{name: "apt free", format: "deb", tool: "apt-get", fails: 0, wantCalls: 1},
 		{name: "apt fails once", format: "deb", tool: "apt-get", fails: 1, wantCalls: 2, wantSleep: "30\n"},
 		{name: "apt fails twice", format: "deb", tool: "apt-get", fails: 2, wantCalls: 2, wantSleep: "30\n",
 			wantErr: "failed twice, so warden was not installed"},
 		{name: "dnf fails once", format: "rpm", tool: "dnf", fails: 1, wantCalls: 2, wantSleep: "30\n"},
+		{name: "apt remove fails once", format: "deb", tool: "apt-get", fails: 1, wantCalls: 2, wantSleep: "30\n", uninstall: true},
+		{name: "apt remove fails twice", format: "deb", tool: "apt-get", fails: 2, wantCalls: 2, wantSleep: "30\n", uninstall: true,
+			wantErr: "failed twice, so warden was not removed"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			pkg := "warden_9.9.9_linux_amd64." + tc.format
+			stubs := map[string]string{
+				tc.tool: failing(tc.tool),
+				"sleep": `echo "$*" >> "$STUB_LOG.sleep"`,
+			}
+			var args []string
+			want := "install -y .*/" + regexp.QuoteMeta(pkg) // the downloaded file
+			if tc.uninstall {
+				args = []string{"--uninstall"}
+				stubs["dpkg-query"] = `echo "install ok installed"`
+				want = "remove -y warden"
+			}
+			wantCall := regexp.MustCompile("(^| )" + want + "$")
 			dir, out, err := runInstallScript(t, installRun{
-				script: script, sh: sh, machine: "x86_64", pkg: pkg, format: tc.format,
-				env: []string{"STUB_FAILS=" + strconv.Itoa(tc.fails)},
-				stubs: map[string]string{
-					tc.tool: failing(tc.tool),
-					"sleep": `echo "$*" >> "$STUB_LOG.sleep"`,
-				},
+				script: script, sh: sh, machine: "x86_64", pkg: pkg, format: tc.format, args: args,
+				env:   []string{"STUB_FAILS=" + strconv.Itoa(tc.fails)},
+				stubs: stubs,
 			})
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(string(out), tc.wantErr) {
@@ -347,8 +360,8 @@ fi`
 				t.Errorf("%s ran %d times, want %d:\n%s", tc.tool, len(calls), tc.wantCalls, strings.Join(calls, "\n"))
 			}
 			for _, c := range calls {
-				if !strings.Contains(c, "install -y ") || !strings.HasSuffix(c, pkg) {
-					t.Errorf("%s call %q does not install %s", tc.tool, c, pkg)
+				if !wantCall.MatchString(c) {
+					t.Errorf("%s call %q, want one ending in %q", tc.tool, c, want)
 				}
 				if tc.format == "deb" && !strings.HasPrefix(c, "-o DPkg::Lock::Timeout=600 ") {
 					t.Errorf("apt-get call %q has no DPkg::Lock::Timeout=600", c)

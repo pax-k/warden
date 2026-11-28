@@ -24,7 +24,8 @@ serve() {
 
 # hold_dpkg_lock SECONDS: hold both dpkg locks in the background, the way a
 # first-boot unattended-upgrades run does. apt locks with fcntl, so this uses
-# python's lockf; flock(1) takes a different lock that apt never sees.
+# python's lockf; flock(1) takes a different lock that apt never sees. A
+# fresh VM's own apt-daily run may hold them first: wait up to 10 minutes.
 HELD=/tmp/dpkg-lock-held
 hold_dpkg_lock() {
   rm -f "$HELD"
@@ -36,8 +37,8 @@ for f in locks:
 open(sys.argv[2], "w").close()
 time.sleep(int(sys.argv[1]))
 PY
-  for _ in $(seq 1 20); do [ -e "$HELD" ] && return 0; sleep 0.5; done
-  fail "could not take the dpkg lock"
+  for _ in $(seq 1 600); do [ -e "$HELD" ] && return 0; sleep 1; done
+  fail "could not take the dpkg lock in 10 minutes"
 }
 
 # wait_green START: doctor exits 0 within LIMIT seconds of START.
@@ -74,8 +75,8 @@ recipe)
   # install waits for it instead of failing, and the lock wait does it (no
   # retry). The doctor limit counts from the lock's release.
   HOLD=60
-  start=$(date +%s)
   hold_dpkg_lock "$HOLD"
+  start=$(date +%s)
   ok "dpkg lock held for ${HOLD}s"
   sh /root/recipe.sh || { tail -30 /var/log/warden-install.log; fail "recipe exited $?"; }
   took=$(( $(date +%s) - start ))
