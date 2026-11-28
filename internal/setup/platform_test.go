@@ -2,6 +2,7 @@ package setup
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"net/netip"
 	"os"
@@ -12,7 +13,6 @@ import (
 	"time"
 
 	"github.com/mdlayher/netlink"
-	"github.com/mdlayher/netlink/nlenc"
 
 	"github.com/pax-k/warden/catalogue"
 	"github.com/pax-k/warden/internal/core"
@@ -88,7 +88,7 @@ func linkMsg(idx int32, name string, xdp bool) netlink.Message {
 	}
 	attrs, _ := ae.Encode()
 	hdr := make([]byte, ifinfomsgLen)
-	copy(hdr[4:8], nlenc.Int32Bytes(idx))
+	binary.NativeEndian.PutUint32(hdr[4:8], uint32(idx))
 	return netlink.Message{Header: netlink.Header{Type: rtmNewLink}, Data: append(hdr, attrs...)}
 }
 
@@ -97,7 +97,7 @@ func qdiscMsg(idx int32, kind string) netlink.Message {
 	ae.String(tcaKind, kind)
 	attrs, _ := ae.Encode()
 	hdr := make([]byte, tcmsgLen)
-	copy(hdr[4:8], nlenc.Int32Bytes(idx))
+	binary.NativeEndian.PutUint32(hdr[4:8], uint32(idx))
 	return netlink.Message{Header: netlink.Header{Type: rtmNewQdisc}, Data: append(hdr, attrs...)}
 }
 
