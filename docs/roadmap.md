@@ -102,6 +102,10 @@ intake for platforms without a host; **D4** (#162) the Helm chart, ingress
 and node modes, including RareCloud Managed Kubernetes; **D10** (#163)
 OpenRC and hosts without systemd.
 
+**M5** (#284) `warden config set`, a root command that writes
+`conf.d/90-local.yaml` after checking it, linked from the Settings page;
+unscheduled ([console plan](console-plan.md#m5-warden-config-set-not-scheduled)).
+
 ### v0.2 More signal — released as v0.2.0
 
 Shipped in v0.2.0 (2026-11-18, see [CHANGELOG](../CHANGELOG.md)):
@@ -484,6 +488,20 @@ Goal: see every service and the host state, and fix what the audit finds.
   templates, approved by the operator and installed in monitor; **H7** (#154)
   `warden scan host`, a root one-shot job that names the process behind each
   port, the group that would make a log readable, containers, and runs Lynis.
+- Host coverage: **H8** (#281) the System page shows warden's own timers,
+  intel and GeoIP age, host id, platform and hub link, with a new `geoip`
+  health item. [Host coverage](host-coverage-plan.md#h8-wardens-own-state-on-the-system-page).
+- Console, proposed ([plan](console-plan.md)): read-only pages, no config
+  writes from the browser.
+  - **M1** (#279) the daemon's memory, CPU, goroutines and file
+    descriptors on a new Stats page and in `/metrics`.
+  - **M2** (#280) LLM tokens and an estimated cost per day, per consumer
+    and per model, from a dated price table.
+  - **M3** (#282) events, incidents, bans and decisions per day, after T2's
+    rollups.
+  - **M4** (#283) a read-only Settings page: each value, the file it came
+    from, reload or restart, "restart pending", and a snippet to copy; the
+    runtime switches in one place. After Q10.
 - More parsers (#51): postfix (SASL auth as `service: smtp`) and generic JSON
   application logs with a field mapping, both on G1.
 - **G2** (#129) Intel source registry: feed formats as a registry with generic
