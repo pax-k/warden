@@ -22,6 +22,11 @@ can, but only under a policy rule you write ([ADR 0015](docs/adr/0015-model-auto
 > what it would do until you switch it to enforce. See the
 > [CHANGELOG](CHANGELOG.md).
 
+warden is an independent project, not affiliated with RareCloud. The
+RareCloud kit ([deploy/rarecloud/](deploy/rarecloud/),
+[runbook](docs/rarecloud-pilot.md)) is built from RareCloud's public
+documentation and has not run on RareCloud yet.
+
 ## Contents
 
 - [What it does](#what-it-does)
@@ -34,6 +39,9 @@ can, but only under a policy rule you write ([ADR 0015](docs/adr/0015-model-auto
 - [Safety model](#safety-model)
 - [Documentation](#documentation)
 - [Development](#development)
+- [Contributing](#contributing)
+- [Security](#security)
+- [License](#license)
 
 ## What it does
 
@@ -182,6 +190,14 @@ Every option is an environment variable (`WARDEN_WEBHOOK_URL`, `WARDEN_WEB=1`
 for the dashboard, `WARDEN_VERSION`, …), so the same line works in
 cloud-init. Packages, first-boot recipes, verifying a release by hand and
 uninstalling: [docs/install.md](docs/install.md).
+
+Releases up to v0.5.0 have no cosign signature. On a host with cosign
+installed, `install.sh` stops on these releases with "the release has no
+signature". Until a signed release exists, run `install.sh` on a host
+where cosign is not on `PATH`, or install the
+[package directly](docs/install.md#packages-directly) after
+`sha256sum --ignore-missing -c checksums.txt`
+([verify a release by hand](docs/install.md#verify-a-release-by-hand)).
 
 ### By hand or from source
 
@@ -374,8 +390,36 @@ parsers, enrichers, detectors, actuators, analysts, auditors and notifiers,
 registered at compile time in `cmd/warden/modules.go`. `warden modules` lists
 what a binary contains and the licence of any data it uses.
 
+## Contributing
+
+Pull requests are welcome. Sign off every commit (`git commit -s`) under the
+Developer Certificate of Origin. [CONTRIBUTING.md](CONTRIBUTING.md) covers
+what to open first, the checks to run and the rules the code keeps.
+
+## Security
+
+Report vulnerabilities privately through
+[GitHub private vulnerability reporting](https://github.com/pax-k/warden/security/advisories/new),
+never in a public issue. [SECURITY.md](SECURITY.md) says what to include and
+what happens next.
+
 ## License
 
-Apache-2.0. Bundled and downloaded data keeps its own licence (DB-IP Lite CC
-BY 4.0, MISP warninglists CC0, cdncheck and nuclei-templates MIT, …);
-`warden modules` and `warden intel lists` show them.
+warden is licensed under Apache-2.0 ([LICENSE](LICENSE)), the hub included.
+[NOTICE](NOTICE) and [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) list the
+code and assets built into the binary and their licences.
+
+Data and rules keep their own licence:
+
+- bundled: MISP warninglists (CC0 1.0), the ProjectDiscovery cdncheck
+  snapshot (MIT), the nuclei-templates CVE paths in `packs/nuclei-cves.yaml`
+  (MIT), the signature-base YARA rules in `packs/yara-signature-base.yaml`
+  (Detection Rule License 1.1), and the ReversingLabs and bartblaze YARA
+  rules (MIT). `packs/yara-webshells.yaml` is warden's own (Apache-2.0).
+- downloaded on the host, never bundled: DB-IP Lite (CC BY 4.0) by
+  `warden geoip update`; Canonical's Ubuntu OVAL (CC BY-SA 4.0), CISA KEV,
+  FIRST EPSS and the Debian Security Tracker by `warden intel update`; and
+  the IP lists you enable, each under its own terms.
+
+`warden modules` prints each module's data and its licence;
+`warden intel lists` shows the IP lists.

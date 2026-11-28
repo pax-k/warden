@@ -105,7 +105,7 @@ func TestRunShippedPack(t *testing.T) {
 	}
 
 	r, ok := scan.Lookup("warden-webshells-php-eval-request-input")
-	if !ok || r.Author != "warden" || r.License != "MIT" || r.Severity != model.SevHigh || r.Pack != "warden-webshells" {
+	if !ok || r.Author != "warden" || r.License != "Apache-2.0" || r.Severity != model.SevHigh || r.Pack != "warden-webshells" {
 		t.Fatalf("rule metadata: %+v %v", r, ok)
 	}
 

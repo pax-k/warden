@@ -1,0 +1,68 @@
+name: Bug report
+description: Something in warden does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security issues do not go here.** Follow [SECURITY.md](https://github.com/pax-k/warden/blob/main/SECURITY.md) and report them through [private vulnerability reporting](https://github.com/pax-k/warden/security/advisories/new).
+
+        Remove secrets before you paste anything: API keys, webhook URLs, dashboard tokens, and addresses you don't want public.
+  - type: input
+    id: version
+    attributes:
+      label: warden version
+      description: Output of `warden --version`.
+      placeholder: warden version 0.5.0
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Distribution and version
+      placeholder: Debian 12, Ubuntu 24.04, Rocky Linux 9
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install method
+      options:
+        - install.sh
+        - .deb package
+        - .rpm package
+        - tarball (manual install)
+        - built from source
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: warden doctor output
+      description: Output of `sudo warden doctor`.
+      render: text
+  - type: textarea
+    id: config
+    attributes:
+      label: Config
+      description: The relevant part of `/etc/warden/warden.yaml` and `/etc/warden/conf.d/`, with secrets removed.
+      render: yaml
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: For example `journalctl -u warden -u warden-enforcer --since "1 hour ago"`.
+      render: text
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, what you expected, and what happened instead.
+      placeholder: |
+        1.
+        2.
+        Expected:
+        Got:
+    validations:
+      required: true

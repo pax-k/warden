@@ -1,5 +1,5 @@
 # Webshell and miner markers for `warden scan` (I7a). Written for warden
-# and released under the MIT licence, like the rest of the repository.
+# and released under the Apache License 2.0, like the rest of the repository.
 # The rules look for code that runs request input or decoded blobs, the
 # marker strings of well-known PHP shells, and cryptominer pool configs.
 # They are kept narrow so a stock CMS (WordPress, Drupal, Joomla) and its
@@ -18,7 +18,7 @@ pack:
 
 yara:
   author: warden
-  license: MIT
+  license: Apache-2.0
   source: |
     rule php_eval_request_input {
       meta:

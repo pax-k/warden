@@ -220,13 +220,12 @@ Three rules hold in every tier:
 
 For the operator:
 
-1. **Licence at the public release:** Apache-2.0 for everything (most
-   adoption, anyone can resell it), AGPL for the hub (a hosted modified hub
-   must share its changes), or BSL (no competing hosted service for a
-   period). Lean: Apache for the agent, the hub decided separately.
+1. **Licence at the public release:** decided 2026-11-28: Apache-2.0
+   for everything, the hub included. The repo goes public under it.
 2. **Who runs the paid service:** RareCloud under a licence or partnership,
    or us with RareCloud reselling.
-3. **Contributions:** a CLA, which keeps dual licensing possible, or DCO.
+3. **Contributions:** decided 2026-11-28: DCO (a Signed-off-by line on
+   each commit), no CLA. See CONTRIBUTING.md.
 4. **The name:** a trademark on "warden" is what stops someone selling it
    under the same name. The licence doesn't.
 

@@ -1,0 +1,41 @@
+name: Feature request
+description: Propose a feature, module, rule pack or config key.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security issues do not go here.** Follow [SECURITY.md](https://github.com/pax-k/warden/blob/main/SECURITY.md).
+
+        New rules, packs and feeds start in monitor, and new config keys default to off, monitor or dry-run. See [CONTRIBUTING.md](https://github.com/pax-k/warden/blob/main/CONTRIBUTING.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you are trying to do, and what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What warden should do. Config keys, commands or rule shapes help.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways to solve it, including outside warden, and why they fall short.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part
+      options:
+        - rule or pack
+        - module (source, parser, enricher, detector, actuator, analyst, notifier, ...)
+        - policy
+        - dashboard
+        - other
+    validations:
+      required: true

@@ -10,6 +10,7 @@ version=${1:?usage: release.sh VERSION (e.g. 0.2.0)}
 cd "$(dirname "$0")/.."
 . ./release-facts.env
 make web >/dev/null
+make check-notices   # THIRD_PARTY_NOTICES must match what ships
 rm -rf dist && mkdir -p dist
 for arch in $WARDEN_ARCHES; do
 	name="warden_${version}_linux_${arch}"
@@ -17,7 +18,7 @@ for arch in $WARDEN_ARCHES; do
 	mkdir -p "$dir"
 	GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -trimpath -tags ui \
 		-ldflags "-s -w -X main.version=$version" -o "$dir/warden" ./cmd/warden
-	cp LICENSE README.md CHANGELOG.md "$dir/"
+	cp LICENSE NOTICE THIRD_PARTY_NOTICES README.md CHANGELOG.md "$dir/"
 	mkdir -p "$dir/packs"
 	cp -R docs deploy rules catalogue "$dir/"
 	cp -R packs/examples packs/*.yaml "$dir/packs/"

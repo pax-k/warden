@@ -51,6 +51,23 @@
   files merged, the exporters, the scorer, and what each enabled module
   sends off the host. `GET /v1/config` gains `layers`, `profiles`,
   `outbound`, `exporters`, `scorer` and a `sends` label per module.
+- **SECURITY.md and CONTRIBUTING.md.** Report vulnerabilities privately
+  through GitHub private vulnerability reporting
+  (<https://github.com/pax-k/warden/security/advisories/new>), not in a
+  public issue. Contributions are under the Developer Certificate of
+  Origin: sign off every commit with `git commit -s`. There is no CLA.
+- **NOTICE and THIRD_PARTY_NOTICES ship with warden.** They list the code
+  and assets built into the binary and their licences. The release
+  tarballs carry them, and the `.deb` and `.rpm` packages install them in
+  `/usr/share/doc/warden/`, which now also holds LICENSE.
+- `warden modules` names the nuclei-templates data behind
+  `packs/nuclei-cves.yaml` (v10.5.1, MIT) on `detector.pathprobe`.
+
+### Changed
+- The `warden-webshells` YARA pack (`packs/yara-webshells.yaml`) is
+  relicensed from MIT to Apache-2.0, like the rest of the repository. Its
+  findings name Apache-2.0 as the rule's licence. The pack version stays 1,
+  so a pack you promoted stays promoted.
 
 ## v0.5.0 — 2026-11-19
 

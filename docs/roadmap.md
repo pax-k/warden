@@ -257,7 +257,7 @@ v0.4: I13c (#78), X2b (#86) and I6b (#98).
 ### v0.4 Production on RareCloud — released as v0.4.0
 
 Goal: what already ships (SSH and web bans, intel, the nightly audit, alerts,
-the dashboard) runs in production on RareCloud's Debian 12 and Ubuntu 22.04 /
+the dashboard) targets RareCloud's Debian 12 and Ubuntu 22.04 /
 24.04 Cloud VMs and VPSes. No new detection on the hot path. A pilot soak on
 real RareCloud hosts is the exit gate. Scope and acceptance: [MVP plan](mvp-plan.md).
 Milestone brief: [v0.4-production.md](milestones/v0.4-production.md).
