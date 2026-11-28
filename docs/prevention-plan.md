@@ -337,7 +337,7 @@ incident within two heartbeats.
 | v0.7 Runtime exploits | K1 #89, K2 #90 | ADR 0006; K2 reuses I7's job and rules |
 | v0.9 Kernel and prevention | K3 #91, K4 #92 | ADR 0009; K3 implements #58's source; X4 #57; K4's `exec:` section registers through G6 #134; #58's `kill_proc` and egress actuators need G8 #136 ([extensibility map](extensibility-map.md#g8-action-kind-registry-and-composite-actuators)) |
 | v0.9 Kernel and prevention | K5 #93, K6 #94, K7 #95 | K3, K4; ADR 0009 accepted |
-| v1.0 Fleet | K8 #96 | warden-hub #61, R10 #23 |
+| v1.0 Fleet | K8 #96 | warden-hub #183, R10 #23 |
 
 Replanned on 2026-11-19: the old v0.7 eBPF and v0.9 Prevention are one
 milestone, v0.9 Kernel and prevention, and K1 and K2 moved to v0.7 Runtime

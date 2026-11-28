@@ -83,7 +83,7 @@ A change that breaks one of these needs an ADR first. The full list is
 | Changed replay output on purpose | `go test ./internal/replay -update`, and explain the golden diff in the PR |
 | Rule or pack content | `make build`, then `./bin/warden rules test --pack FILE --fixtures` and `./bin/warden rules coverage` |
 | nftables, enforcer or two-process code | `make itest`, `make smoke` (Docker or OrbStack, privileged) |
-| systemd units, packaging or jobs | `make vm-lab` (Lima). A file installed on hosts goes in three places: `.goreleaser.yaml` `archives` files, `nfpms` contents, and the manual install in docs/install.md. |
+| systemd units, packaging or jobs | `make vm-lab` (Lima), on fresh or reset VMs: a pass on a VM that still holds an older store or install is not evidence (#239, #254). A file installed on hosts goes in five places: `.goreleaser.yaml` `archives` files and `nfpms` contents, `scripts/install.sh`, `scripts/release.sh`, and the manual install in docs/install.md. Release files are named one by one, never as a directory glob (#141, #228, #257). |
 | See the dashboard | `make dev` (replayed data on http://127.0.0.1:9478, token printed) or `make dev-live` |
 
 Judge a `make` run by its exit status, not by grepping its output: a compile
@@ -109,12 +109,19 @@ has `//go:build linux` and a `!linux` stub, so `make test` passes on macOS.
 - `internal/web/dist/`: build output of `make web` (gitignored).
 - `web/src/components/ui/`: shadcn components. Add them with the shadcn CLI and leave them unedited.
 - `modules/enricher/warninglist/lists.json` and `modules/enricher/cdncheck/snapshot.json.gz`: `go generate` in that package, after bumping its pinned ref.
+- `testdata/hub/*.body`: run `go test ./internal/hub -update`.
+- The sends table in docs/install.md (between the `sends-table` markers): run `warden modules --sends`; `TestSendsTableInInstallDoc` checks it.
 - Shipped store migrations: never edit one. Add the next number, chosen after your final rebase (`ls internal/store/migrations`). Plans and issues say "the next migration", never a number.
 
 ## Conventions
 
 - **Tests:** table-driven, next to the code, with `pkg/clock` instead of
-  `time.Now()`. `warden replay` is the main end-to-end harness.
+  `time.Now()`. `warden replay` is the main end-to-end harness. Sort before
+  map order can reach a replay input, a restore or any output (#217,
+  #256). State the engine rebuilds at start gets a restart test that covers
+  every writer (f9484e8). Code that attaches signals to an existing incident
+  gets a test with two attackers on one host, not only the single chain
+  (#254, #256).
 - **Seams:** before adding an interface or seam, check
   [docs/extensibility-map.md](docs/extensibility-map.md); one implementation
   needs a trust or ownership boundary to justify it.

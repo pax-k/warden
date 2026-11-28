@@ -250,7 +250,7 @@ Before the v0.5 phases that need them:
 | **v0.7 Runtime exploits** | E4a #119, E6 #121, E3 #122, E4b #123, E1b #120, E1c #124, K1 #89, K2 #90, E5's tie-in to faults |
 | **v0.8 Autonomous agent and decision models** | P2b #178 with P1b #177, J4 #108, J5 #111, J6 #112, A3b #179, A5 #113, P3 #7 (now: the engine builds ban proposals), P4 #8, P5 #9, #56 |
 | **v0.9 Kernel and prevention** | X4 #57, #58, K3 #91, K4 #92, G8 #136, R9 #22, #10, K5 #93, K6 #94, K7 #95 |
-| **v1.0 Fleet** | The rest of #61, G9 #137, #62, R10 #23, I15 #68, K8 #96, #11, #12 |
+| **v1.0 Fleet** | #183 (the rest of #61), G9 #137, #62, R10 #23, I15 #68, K8 #96, #11, #12 |
 | **Later** | D4 #162 (Helm, RareCloud Managed Kubernetes), D9 #161, D10 #163 |
 
 Dependencies were checked in this order: nothing in a milestone needs a

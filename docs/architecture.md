@@ -62,6 +62,12 @@ audit by eye. Even if the daemon is compromised or prompt-injected, the worst it
 can do is request TTL-limited bans, which the enforcer re-validates against its
 own never-touch list.
 
+Two more kinds of process sit outside this picture. One-shot jobs such as
+`warden scan` are a third kind; see
+[Intel, feed sets and file scanning](#intel-feed-sets-and-file-scanning).
+`warden hub serve` is a separate mode of the same binary that collects many
+hosts; see the thin hub under [Dashboard and chat agent](#dashboard-and-chat-agent).
+
 ## Module system
 
 Modules register at compile time (like `database/sql` drivers):
@@ -298,7 +304,7 @@ browser ──HTTP (loopback, session cookie)──▶ internal/web ──▶ co
   `warden ctl` under file permissions; the web listener serves the same handler
   behind login, Host and Origin checks.
 - **Types.** The dashboard's TypeScript types are generated from the Go structs
-  the API serializes (`tygo.yaml`, `make gen-types`); CI fails when they drift.
+  the API serializes (`tygo.yaml`, `make gen-types`); `make check-types` fails when they drift.
 - **GeoIP.** `internal/geo` optionally reads a local MaxMind-format database to
   place source addresses on a map. It is display-only and offline.
 - **Chat.** `internal/chat` owns the loop: which tools exist, input validation,

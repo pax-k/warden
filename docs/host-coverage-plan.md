@@ -46,24 +46,25 @@ G1's `parser.regex` turns most of it into config.
 ## What warden has today
 
 - `warden init` runs `setup.Detect`
-  ([internal/setup/detect.go:59](../internal/setup/detect.go)). It checks two
-  auth-log paths and three access-log paths, hardcoded
-  ([detect.go:53-56](../internal/setup/detect.go)), falls back to the journal
+  ([internal/setup/detect.go:70](../internal/setup/detect.go)). It checks two
+  auth-log paths, hardcoded
+  ([detect.go:67](../internal/setup/detect.go)), and the service logs in
+  `catalogue/services.yaml`, falls back to the journal
   for sshd, lists non-loopback TCP ports
-  ([detect.go:268](../internal/setup/detect.go)) and seeds never-touch. It does
+  ([detect.go:373](../internal/setup/detect.go)) and seeds never-touch. It does
   not look at systemd units, packages, `/var/log`, journal identifiers or
   service configs.
 - `auditor.listeners` reports TCP ports on public addresses. Without root it
   cannot name the process behind a port.
 - Every record no parser turns into an event adds one to a single counter,
   `warden_records_unparsed_total`
-  ([internal/core/engine.go:395](../internal/core/engine.go)). It has no
+  ([internal/core/engine.go:608](../internal/core/engine.go)). It has no
   label, so the operator cannot see which stream is unparsed.
 - `auditor.lynis` parses `/var/log/lynis-report.dat`. It runs Lynis only with
-  `run: true` ([modules/auditor/lynis/lynis.go:76-78](../modules/auditor/lynis/lynis.go)),
+  `run: true` ([modules/auditor/lynis/lynis.go:79-83](../modules/auditor/lynis/lynis.go)),
   which the unprivileged daemon cannot do usefully. Otherwise a root cron job
   must write the report; a report older than `max_age` (8 days) is a finding
-  ([lynis.go:94](../modules/auditor/lynis/lynis.go)). The module is commented
+  ([lynis.go:95](../modules/auditor/lynis/lynis.go)). The module is commented
   out in `deploy/warden.example.yaml` and `init` never enables it.
 - `internal/drafts` validates, simulates and queues **detection rule**
   drafts. It does not handle parser drafts yet; G6b (#195, v0.5) makes drafts work
@@ -126,7 +127,7 @@ services:
 
 The inventory runs as the `warden` user, with the groups the unit grants
 (`adm`, `systemd-journal`,
-[internal/setup/system.go:158](../internal/setup/system.go)):
+[internal/setup/system.go:162](../internal/setup/system.go)):
 
 - running units: `systemctl list-units --type=service --state=running`;
 - installed packages: `/var/lib/dpkg/status` (G7's `pkgmgr` interface later);
@@ -219,7 +220,7 @@ stream above the cardinality cap lands in `other`; redaction cases.
 
 A shipped `parser.regex` pattern set (G1) that runs only on records no
 other parser turned into an event: the point where
-[engine.go:394-396](../internal/core/engine.go) counts a record as unparsed
+[engine.go:607-608](../internal/core/engine.go) counts a record as unparsed
 today. It recognises common failure phrases:
 
 - `pam_unix(...): authentication failure; ... rhost=ADDR`;

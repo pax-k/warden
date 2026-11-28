@@ -15,6 +15,13 @@
   `kernel.randomize_va_space = 0 (full ASLR)`, where 0 means ASLR is off.
   The title is part of a finding's identity, so after the upgrade each open
   sysctl finding shows once as resolved and as new in the next audit.
+- Decisions and System say what the analyst does: judges incidents, only
+  summarises audits, or is replaced by the agent's Investigate job, instead
+  of a bare "off".
+- `GET /v1/harden/plan` plans against the tree `auditor.sshd` reads (its
+  `etc/ssh/sshd_config` root), not always `/`.
+- Posture says "no auditors configured" when none are, instead of "found
+  nothing".
 
 ### Added
 - **Where the intel comes from, in the dashboard.** A new Intel page lists

@@ -15,7 +15,9 @@
 > lists what is hardcoded and schedules each seam with the phase that first
 > needs it. The [storage audit](storage-audit.md) (T1…T3) and the
 > [host coverage plan](host-coverage-plan.md) (H1…H7) were added on the same
-> day.
+> day. The [harden plan](harden-plan.md) (F1…F2), the [hub plan](hub-plan.md)
+> (W1…W3) and the [quality plan](quality-plan.md) (Q1…Q17) followed on
+> 2026-11-19.
 >
 > **Shirudo integration added on 2026-11-25** (Y1…Y6, no plan doc or issues
 > yet; Y because M is the console plan).
@@ -28,12 +30,12 @@
 > matters on hosts that run it.
 >
 > **v0.9 Prevention added on 2026-11-18** between v0.8 and v1.0 (no
-> renumbering): in-kernel exec blocking, memory protections and
+> renumbering; since merged into v0.9 Kernel and prevention): in-kernel exec blocking, memory protections and
 > self-protection ([ADR 0009](adr/0009-in-kernel-prevention.md), proposed).
 >
 > Every item planned in a milestone below has a GitHub issue (#N) in the milestone of the same name.
-> The unscheduled distribution phases under [Later](#later) (D4, D9, D10) have
-> issues but no milestone.
+> The unscheduled distribution phases under [Later](#later) (D4, D9, D10, D11)
+> have issues but no milestone, and so does #168 (CI).
 >
 > **Replanned on 2026-11-19** ([MVP plan](mvp-plan.md)): breadth first. v0.4
 > is now Production on RareCloud and v0.5 the MVP; the rest of the old v0.4
@@ -154,7 +156,7 @@ Shipped in v0.2.0 (2026-11-18, see [CHANGELOG](../CHANGELOG.md)):
 
 Moved to later milestones: `enricher.cdncheck` (I11, #64), keyed intel sources (#44) and CRS regression
 traffic for `make corpus` (#47) to v0.3; more parsers (#51) to v0.4;
-`source.falco` (#55) to v0.5.
+`source.falco` (#55) to v0.5 (both now in v0.6).
 
 ### v0.3 Threat intel — released as v0.3.0
 
@@ -258,7 +260,8 @@ D11, verified on the local VM lab (Step 4, PR #231) with a 2-hour soak; the
 12-hour lab soak runs after the tag. The tag is on `main`, so v0.4.0 also
 carries early v0.5 work, off, idle or in shadow by default. Left over: D11
 (#173), deferred until there is RareCloud access, and #168 (CI), which stays
-open while `/pr-review` is the gate.
+open while `/pr-review` is the gate. #168 left the milestone at the
+2026-11-19 tidy, and the GitHub milestone is closed.
 
 - ✅ **G5** (#132, PR #143) Store role interfaces; P0c, J1 and A1 add their tables behind
   them rather than on `*store.Store`. (Done under the old v0.4 Adaptive.)
@@ -746,7 +749,7 @@ comes from a pack the operator promoted. [Prevention plan](prevention-plan.md),
 
 ### v1.0 Fleet
 
-- The rest of `warden-hub` beyond v0.5's thin hub (#61): G9's second store
+- The rest of `warden-hub` beyond v0.5's thin hub (#183, the rest of #61): G9's second store
   backend, consensus, signed feeds below.
 - **G9** (#137) Backend-neutral core for the hub: a neutral ban type with the
   CrowdSec shape as one encoder, a second store backend (Postgres) behind G5's

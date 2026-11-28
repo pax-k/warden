@@ -376,7 +376,9 @@ Needs nothing. Gates: none.
     Gate: recheck Anthropic's cache prices first, and record the date
     checked.
 - L7: at start, the ledger and the analyst's daily count are seeded from
-  today's `decision_log` rows.
+  today's `decision_log` rows. **Done** on main in f9484e8 (agent, analyst
+  and scorer tokens kept across a restart); its test and the restart proof
+  below are met. The rest of Q5 is open.
 - L8: the refusal category, its explanation and the model that answered go
   into the error, the decision log and health.
 

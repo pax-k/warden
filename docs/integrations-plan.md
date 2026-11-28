@@ -527,7 +527,7 @@ v0.3 Threat intel were renamed and reordered (see the
 | v0.2 More signal (released) | I1 #35, I2 #36, I3 #37 | built on R1–R3, P0a, P0b and the Enricher kind (#24–#32) |
 | **v0.3 Threat intel** (new) | I4 #42, I5 #43, I6 #45, Sigma import #46, I11 #64, I12 #65, I13 #66; keyed sources #44 and CRS corpus traffic #47 (left over from I3 and I2) | I3; I4 needs ADR 0007 |
 | v0.4 Production on RareCloud | groundwork from the [extensibility map](extensibility-map.md#scheduling): G1 generic parsers #128 | |
-| v0.5 MVP | I7 #52, I8 #53; groundwork: G6 pack-section registry #134 | ADR 0006 (lands with I7); I8 needs I7 and `source.fswatch`; I7 packs need G6 #134 |
+| v0.5 MVP | I7 #52 (split into I7a, I7b #224, I7c #247), I8 #53 (split into I8a, I8b #236, I8c #237); groundwork: G6 pack-section registry #134 | ADR 0006 (lands with I7); I8 needs I7 and `source.fswatch`; I7 packs need G6 #134 |
 | v0.6 Coverage and posture | I6b #98 (OpenCTI API sightings, mark-benign), I9 #54, I14 #67, `source.falco` #55, I10 #59; groundwork: G2 intel source registry #129, G3 per-IP lookups #130 | I6b: P0d #4; I9 packs need G6 #134; I9 and `source.falco` use G1's `parser.json` |
 | v0.7 Runtime exploits | — | |
 | v0.8 Autonomous agent and decision models | — | |

@@ -263,6 +263,7 @@ analyst:
     effort: medium
     api_key_env: ANTHROPIC_API_KEY
     # max_turns: 8               # tool-loop bound per assessment (at most 32)
+    # fallbacks: true            # on by default: a declined request is served again on a fallback model Anthropic picks (#294)
   # Local model instead (logs never leave the host):
   # module: analyst.openaicompat
   # config: { base_url: "http://127.0.0.1:11434/v1", model: "qwen3:14b", max_tokens: 4096, temperature: 0.2, max_turns: 8 }

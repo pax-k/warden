@@ -25,7 +25,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 - The Anthropic SDK appears only in `modules/{analyst,chat}/anthropic`. The
   agent loop, prompts and tools are provider-neutral, and the analyst prompts
   live once, in `analyst/internal/triage`.
-- `evidence.Store` ([evidence.go:177](../internal/evidence/evidence.go)) is a
+- `evidence.Store` ([evidence.go:181](../internal/evidence/evidence.go)) is a
   narrow role interface over the store. G5 (#143) applied this pattern to the
   whole store.
 - Custom IP feeds need config only: url, format, key_env/key_header,
@@ -42,30 +42,30 @@ so a change needs code in a shared package. **Mixed**: some of each.
 
 | Item | Status | Where the hardcoding is | Seam (effort) |
 |---|---|---|---|
-| `source.file` | Configurable | Line framing only, 64 KiB cap; meta holds only `path` ([file.go:28,174](../modules/source/file/file.go)) | `framing: line\|json\|multiline` (S); D7 (#158): globs, `format: line\|docker-json\|cri`, fields from the path |
+| `source.file` | Configurable | Line framing only, 64 KiB cap (`maxLine`); meta holds only `path` ([file.go:31,158](../modules/source/file/file.go)) | `framing: line\|json\|multiline` (S); D7 (#158): globs, `format: line\|docker-json\|cri`, fields from the path |
 | Push intake (syslog, HTTP log batches) | **Missing** | Every source reads files or the journal; an ingress controller or an edge can't send logs in | `source.syslog` (D8, #159); `POST /v1/logs` with `logs:write` (D9, #161) |
-| `source.journald` | Mixed | Fixed set of journal fields; shells out to `journalctl` ([journald.go:72-86,120](../modules/source/journald/journald.go)) | `fields:` list copied into Meta (S) |
+| `source.journald` | Configurable | Shells out to `journalctl -o json` ([journald.go:148](../modules/source/journald/journald.go)) | `fields:` list copied into Meta: shipped in G1 (#128) |
 | Parser routing | Mixed | First parser that returns events wins; untagged records try every parser ([pipeline.go:69-94](../internal/core/pipeline.go)) | Explicit `parser:` on the source spec (S) |
-| `parser.sshd` | Hardcoded | Regexes compiled in Go ([sshd.go:90-97](../modules/parser/sshd/sshd.go)) | Port to a generic parser's YAML pattern set (M) |
-| `parser.nginx` | Hardcoded | Combined/common format only, fixed time layout ([nginx.go:49-51](../modules/parser/nginx/nginx.go)) | Configurable `log_format` compiled to a regex (M) |
-| Generic regex / JSON parser | **Missing** | Every new format (Caddy, Traefik JSON, Postfix, auditd, Docker, Falco) needs Go code | `parser.regex` / `parser.json`: named captures or JSON paths mapped onto Event (M) |
+| `parser.sshd` | Hardcoded | Regexes compiled in Go ([sshd.go:98-105](../modules/parser/sshd/sshd.go)) | Port to a generic parser's YAML pattern set (M) |
+| `parser.nginx` | Hardcoded | Combined/common format only, fixed time layout ([nginx.go:55-57](../modules/parser/nginx/nginx.go)) | Configurable `log_format` compiled to a regex (M) |
+| Generic regex / JSON parser | Pluggable data (G1) | Shipped in v0.4.0 (#128): [parser/regex](../modules/parser/regex) and [parser/json](../modules/parser/json) map named captures or JSON paths onto Event | — |
 | `uaclass` | Pluggable data (G6a) | The built-in table, plus `ua_classes` from operator packs, which come first ([uaclass/pack.go](../modules/parser/uaclass/pack.go)) | — |
-| Event kinds and fields | Hardcoded | 5 kinds ([model.go:24-30](../pkg/model/model.go)); `integration.finding` is defined in core ([keys.go:35](../internal/core/keys.go)); field names are bare strings in enrichers, evidence, the chat prompt, rules YAML and the web UI | Field/kind registry in `pkg/model`, exported to TS through tygo (M); N1 adds `net.*` kinds and `src_port`, `dst_ip`, `dst_port`, `community_id`, `proven` ([network plan](network-plan.md)) |
+| Event kinds and fields | Mixed | 11 kinds, `KindIntegrationFinding` among them, plus the `derived.` and `custom.` families, declared once in `pkg/model` with a `Kinds` table and well-known field names ([kinds.go:8-41,45-98,115](../pkg/model/kinds.go)); some field names are still bare strings in enrichers, evidence, the chat prompt, rules YAML and the web UI | Field/kind registry in `pkg/model`, exported to TS through tygo (M); N1 adds `net.*` kinds and `src_port`, `dst_ip`, `dst_port`, `community_id`, `proven` ([network plan](network-plan.md)) |
 
 ### Detection and rules
 
 | Item | Status | Where the hardcoding is | Seam (effort) |
 |---|---|---|---|
 | `detector.threshold` engine | Configurable rules, hardcoded engine | Rule types switched in Go; fixed `when` environment ([threshold.go:44-50,495-516](../modules/detector/threshold/threshold.go)) | — |
-| expr-lang/expr | Hardcoded | `*vm.Program` stored in Rule ([threshold.go:113,149,448,525](../modules/detector/threshold/threshold.go)); the Sigma generator emits expr text ([sigma.go:519-525](../internal/packs/gen/sigma/sigma.go)) | `Condition` interface plus `lang:` on rules, so CEL or others can sit beside expr (M) |
-| `detector.pathprobe` | Mixed | `http.req` only; fixed path/uri/status fields; key is src_ip; ATT&CK label fixed ([pathprobe.go:183,206-228,331](../modules/detector/pathprobe/pathprobe.go)) | Config keys `kind`, `fields`, `key`, `labels` (S) |
+| expr-lang/expr | Pluggable (G6b) | A rule's `when:` compiles to a `Condition`; `lang:` picks a language added with `RegisterLang`, expr by default ([condition.go:15-39](../modules/detector/threshold/condition.go)); the Sigma generator emits expr text ([sigma.go:519-525](../internal/packs/gen/sigma/sigma.go)) | Another language (CEL) is one `RegisterLang` |
+| `detector.pathprobe` | Configurable | Config keys `kind`, `fields` (path/uri/status), `key` and `labels`, defaulting to `http.req`, src_ip and T1595.003 ([pathprobe.go:54-97](../modules/detector/pathprobe/pathprobe.go)); `block_ip` only when the key is src_ip | — |
 | Rule packs | Pluggable (G6a) | Sections register from their own packages (`internal/packs/section`: threshold, pathprobe, ua_classes, yara); a data section's `Install` gets each active pack's id with its content; `internal/packs` loads, compiles, tests, backtests and lists coverage through the registry and imports no concrete detector; unknown keys are unknown sections | A new engine (attribution, shape, exec) is one `section.Register`; YARA registered in I7a (`internal/scan`); its engines, yargo (in the binary) and the YARA-X `yr` binary (`engine: yr`, run only by the scan job), sit behind `internal/scan`'s `engine` (I7c); N5 plans a data-only `waf:` section exported as SecLang and Suricata rules ([network plan](network-plan.md)) |
-| Drafts (chat and UI) | Hardcoded | Threshold rules only, `block_ip` only ([drafts/service.go:60-76](../internal/drafts/service.go), [sim.go:63-77](../internal/drafts/sim.go)) | Follows the section registry (S) |
+| Drafts (chat and UI) | Pluggable (G6b) | A pack section opts in with `section.Draft` ([section.go:61-85](../internal/packs/section/section.go)); `internal/drafts` looks the section up ([sim.go:70](../internal/drafts/sim.go)). Threshold (`block_ip` only) and yara can be drafted today | A new section sets `Draft` |
 | Pack fixtures | Mixed | Parsers are provisioned with `EmptyConfig`, so a config-driven parser can't be fixture-tested ([fixtures.go:90-113](../internal/packs/fixtures.go)) | Fixtures carry parser config (S) |
 | rulestest coverage | Hardcoded | Switches on `"detector.threshold"` ([rulestest/fixtures.go:111](../internal/rulestest/fixtures.go)) | Use `RuleLister` (S) |
 | Sigma generator (offline) | Mixed | Log sources fixed to webserver and linux sshd/auth/syslog ([sigma.go:499-509](../internal/packs/gen/sigma/sigma.go)) | Put logsource mapping in the `--mapping` file (S) |
 | Nuclei generator (offline) | Hardcoded | Emits pathprobe only | Fine (offline tool) |
-| Correlation | Hardcoded | Exact-key grouping; "2+ rules → +1 severity" ([correlate.go:35,65-76](../internal/correlate/correlate.go)) | `Correlator` interface (S/M) |
+| Correlation | Hardcoded | Exact-key grouping; "2+ rules → +1 severity" ([correlate.go:351-363](../internal/correlate/correlate.go)) | `Correlator` interface (S/M) |
 | Window limits | Hardcoded | 100k keys / 1024 per key; packs and pathprobe pass 0 ([window.go:43-47](../modules/detector/internal/window/window.go)) | Config (S) |
 
 ### Enrichment and intel
@@ -90,7 +90,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | Item | Status | Where the hardcoding is | Seam (effort) |
 |---|---|---|---|
 | Policy engine | Configurable | Match fields are a fixed struct ([policy.go:29-47](../internal/policy/policy.go)); kinds are a closed switch (:239-283) | Optional `match.when:` expr (M). Otherwise leave it |
-| Action kinds (`block_ip`, `block_set`, `notify`) | **Hardcoded** | Kind checks spread across policy, enforcer, core/actions, feeds, decisions and keys ([model.go:168-172](../pkg/model/model.go)) | `KindSpec{Validate, Normalize, NeedsTTL}` registry, **mandatory in the enforcer** (M). Q11 adds IPv6 prefix targets (/48–/64) to `block_ip` under [ADR 0014](adr/0014-ipv6-prefix-bans.md), checked in both processes |
+| Action kinds (`block_ip`, `block_set`, `notify`) | **Hardcoded** | Kind checks spread across policy, enforcer, core/actions, feeds, decisions and keys ([model.go:230](../pkg/model/model.go)) | `KindSpec{Validate, Normalize, NeedsTTL}` registry, **mandatory in the enforcer** (M). Q11 adds IPv6 prefix targets (/48–/64) to `block_ip` under [ADR 0014](adr/0014-ipv6-prefix-bans.md) (proposed), checked in both processes |
 | Enforcer dispatch | Pluggable, one actuator per kind | Duplicates are rejected ([enforcer.go:79-80](../internal/enforcer/enforcer.go)), so nftables and an edge firewall can't both handle `block_ip` | Composite / fan-out actuator (M) |
 | `actuator.nftables` | Mixed | Only `table` is configurable; inet family, set names, prerouting/raw priority and the drop verdict are fixed ([nftables.go:74-163](../modules/actuator/nftables/nftables.go)) | Hook, priority and verdict config (S); actuator-provided doctor check (S) |
 | Other firewalls (iptables/ipset, firewalld, pf, XDP) | Pluggable | No core change needed | New modules (M each) |
@@ -104,7 +104,7 @@ so a change needs code in a shared package. **Mixed**: some of each.
 | CrowdSec decisions API | **Hardcoded in core** | `core.Decision` is shaped like LAPI ([core/decisions.go:15-76](../internal/core/decisions.go)) | Neutral `core.Ban`, with a CrowdSec encoder in integrations; plain-text, JSON and TAXII ban feeds become sibling handlers (S) |
 | SOAR/EDR intake | Hardcoded | Fixed routes, `block_ip` only ([integrations.go:56-57](../internal/integrations/integrations.go), [keys.go:119](../internal/core/keys.go)) | Per-vendor intake adapters mapping onto IntegrationFinding (S each) |
 | OCSF mapping | Hardcoded (fine) | Per class ([export/ocsf.go](../internal/export/ocsf.go)) | Optional `Mapper` for ECS/UDM (M) |
-| Exporters http/otlp/syslog | Configurable | Closed `format:` switch; syslog facility `local0` fixed ([syslog.go:113](../modules/exporter/syslog/syslog.go)) | Facility config (S). New SIEMs are new modules |
+| Exporters http/otlp/syslog | Configurable | Closed `format:` switch; syslog facility `local0` fixed ([syslog.go:104](../modules/exporter/syslog/syslog.go)) | Facility config (S). New SIEMs are new modules |
 | `notifier.webhook` | **Hardcoded payloads** | Slack `{"text"}`, Discord `{"content"}`, otherwise the raw report ([webhook.go:83-97](../modules/notifier/webhook/webhook.go)) | `template:` (text/template) with slack and discord as presets; Teams, Mattermost and PagerDuty then need config only (S) |
 | Report prose | Hardcoded | `fmt.Fprintf` ([report.go:101-129](../internal/report/report.go)) | Rendered by the templates above (S) |
 | Metrics | Hardcoded (in-house) | Hand-rolled Prometheus text ([metrics.go:13-93](../internal/metrics/metrics.go)) | `Sink` for OTLP metrics push (M, low priority) |
@@ -243,18 +243,18 @@ These limits are the safety model; making them configurable would weaken it.
 | Phase | Issue | Milestone | Lands with |
 |---|---|---|---|
 | G0 fixes before v0.3.0 | [#127](https://github.com/pax-k/warden/issues/127) | v0.3 Threat intel | the v0.3.0 release |
-| G1 generic parsers and an event schema | [#128](https://github.com/pax-k/warden/issues/128) | v0.4 Production on RareCloud | R6 profiles (#19), Caddy and JSON app logs; later runtime-exploits E2 `parser.fault` (#117), R7 (#20), E5 `parser.auditd` (#125), more parsers (#51), `source.falco` (#55), I9 (#54), E4a (#119), E6 derived kinds (#121) |
+| G1 generic parsers and an event schema (landed, PR #186) | [#128](https://github.com/pax-k/warden/issues/128) | v0.4 Production on RareCloud | R6 profiles (#19), Caddy and JSON app logs; later runtime-exploits E2 `parser.fault` (#117), R7 (#20), E5 `parser.auditd` (#125), more parsers (#51), `source.falco` (#55), I9 (#54), E4a (#119), E6 derived kinds (#121) |
 | G2 intel source registry | [#129](https://github.com/pax-k/warden/issues/129) | v0.6 Coverage and posture | SpiderFoot S2 `auditor.reputation` |
 | G3 per-IP lookup providers | [#130](https://github.com/pax-k/warden/issues/130) | v0.6 Coverage and posture | SpiderFoot S3 `ip_info`; A2's `ip_info` and per-IP lookups (#106) |
-| G4 LLM provider parity | [#131](https://github.com/pax-k/warden/issues/131) | v0.5 MVP | A1 agent core (#105), J1 scorer (#104) |
+| G4 LLM provider parity (landed, PR #198) | [#131](https://github.com/pax-k/warden/issues/131) | v0.5 MVP | A1 agent core (#105), J1 scorer (#104) |
 | G5 store role interfaces (landed, #143) | [#132](https://github.com/pax-k/warden/issues/132) | v0.4 Production on RareCloud | P0c decision log (#3), J1, A1 |
-| G10 one source for release facts (Debian and Ubuntu) | [#133](https://github.com/pax-k/warden/issues/133) | v0.4 Production on RareCloud | distribution plan D0 |
+| G10 one source for release facts (Debian and Ubuntu) (landed, PR #188) | [#133](https://github.com/pax-k/warden/issues/133) | v0.4 Production on RareCloud | distribution plan D0 |
 | G10b the RHEL family in the lab and smoke | [#175](https://github.com/pax-k/warden/issues/175) | v0.6 Coverage and posture | Rocky, AlmaLinux and CentOS Stream in the lab; G7b (#174) |
-| G6 pack-section registry | [#134](https://github.com/pax-k/warden/issues/134) (G6a), [#195](https://github.com/pax-k/warden/issues/195) (G6b) | v0.5 MVP | I7 YARA packs (#52); then I9 osquery pack (#54), runtime-exploits E3 `attribution:` (#122) and E4b `shape:` (#123) sections, K4 `exec:` (#92) |
-| G7a Ubuntu CVE data and `CVESource` | [#135](https://github.com/pax-k/warden/issues/135) | v0.4 Production on RareCloud | I13's Ubuntu leftover; A4 retro-hunt (#110) |
+| G6 pack-section registry (G6a landed, PR #223; G6b landed, PR #242) | [#134](https://github.com/pax-k/warden/issues/134) (G6a), [#195](https://github.com/pax-k/warden/issues/195) (G6b) | v0.5 MVP | I7 YARA packs (#52); then I9 osquery pack (#54), runtime-exploits E3 `attribution:` (#122) and E4b `shape:` (#123) sections, K4 `exec:` (#92) |
+| G7a Ubuntu CVE data and `CVESource` (landed, PR #194) | [#135](https://github.com/pax-k/warden/issues/135) | v0.4 Production on RareCloud | I13's Ubuntu leftover; A4 retro-hunt (#110) |
 | G7b the `pkgmgr` interface | [#174](https://github.com/pax-k/warden/issues/174) | v0.6 Coverage and posture | G10b (#175) |
 | G8 action-kind registry and composite actuators | [#136](https://github.com/pax-k/warden/issues/136) | v0.9 Kernel and prevention | `source.ebpf` actuators (#58), R9 deny-map (#22); needs an ADR |
-| G9 backend-neutral core for the hub | [#137](https://github.com/pax-k/warden/issues/137) | v1.0 Fleet | warden-hub (#61) |
+| G9 backend-neutral core for the hub | [#137](https://github.com/pax-k/warden/issues/137) | v1.0 Fleet | warden-hub #183 (the rest of #61) |
 
 Folded into existing phases rather than given a G number:
 
