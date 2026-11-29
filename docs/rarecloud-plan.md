@@ -5,9 +5,13 @@ wave 2 ([brief](milestones/v0.6-coverage.md)); Z2–Z6 (#303–#307) are in
 v0.7. The operator placed them on 2026-11-28; see
 [Order and milestones](#order-and-milestones). Z1 was amended on
 2026-11-29 to the recipe tail (see [Z1](#z1-vps-apps-hosts-ssh-side) and
-[How warden gets into a vps-apps order](#how-warden-gets-into-a-vps-apps-order)). Phases are marked Z1…Z6.
-They build on the RareCloud kit (D5, #172), R6 setup discovery, R7
-container logs from journald, and in v0.7 on H1 (#148) and H2 (#149).
+[How warden gets into a vps-apps order](#how-warden-gets-into-a-vps-apps-order)). Z1, Z2 and Z3 were
+amended again on 2026-11-29 after the first reply on
+[vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12): the kit
+also wakes on a `.path` unit, and Caddy writes its access log to a file
+rather than to the journal. Phases are marked Z1…Z6.
+They build on the RareCloud kit (D5, #172), R6 setup discovery, and in
+v0.7 on H2 (#149), perhaps H1 (#148).
 Background and the business side are in
 [rarecloud-integration.md](rarecloud-integration.md).
 
@@ -26,9 +30,11 @@ done (Z1). `warden doctor` names what vps-apps sets up
 next to warden: fail2ban, the `vps_apps` nftables table, and an sshd
 drop-in that sorts before warden's. A `fix:` makes the installer wait for
 the dpkg lock. The D11 pilot adds vps-apps hosts and runs on that. Web
-coverage comes in v0.7. vps-apps has no Caddy access log today, so we open
-an issue upstream first, then send one logging PR (Z3). warden's side is
-container services in the H1 catalogue, with the false-source and journald
+coverage comes in v0.7. vps-apps has no Caddy access log today, so we
+opened an issue upstream first, then send one logging PR (Z3). Caddy
+writes the access log to a rolled file that the `adm` group can read, so
+journald's rate limit can't drop it in a flood. warden's side is a Caddy
+entry in the catalogue for that file, with the false-source and journald
 drop cases counted (Z2). Everything starts in dry-run, rules in monitor,
 the analyst idle.
 
@@ -160,8 +166,16 @@ vps-apps at `bf93e62` (MIT), checked the same day, and rechecked at
   scaled up by free disk space (about 4× to 5× on a typical disk) and counted
   separately per priority, so Docker's stdout and stderr lines have separate
   budgets. With the journald driver, all container lines count against
-  `docker.service`.
+  `docker.service`, so a flood drops the proxy's lines, and every other
+  container's, just when warden needs them (raised in
+  [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12)).
   Nothing in warden counts the "Suppressed N messages" entries.
+- The base Caddyfile (`base/proxy/Caddyfile.tmpl`, rendered by
+  `set_site_mode` in `base/60-proxy.sh`) already has a global options
+  block, and caddy-docker-proxy merges the labels into it. `rc update`
+  re-renders neither it nor the proxy compose file
+  (`bin/rc.d/update.sh:40-56` at `d9e62e7`). caddy-docker-proxy 2.13.1
+  builds on Caddy 2.11.4 (its `go.mod`).
 
 ## Z1: vps-apps hosts, SSH side
 
@@ -212,9 +226,21 @@ vps-apps set up.
     `warden-kit.timer` (`OnBootSec=1min`, `OnUnitInactiveSec=1min`,
     `AccuracySec=1s`, as vps-apps' own timer sets) to
     `/etc/systemd/system`. It runs `systemctl daemon-reload` and
-    `systemctl enable --now warden-kit.timer`, logs one line to
+    `systemctl enable --now warden-kit.timer warden-kit.path`, logs one line to
     `/var/log/warden-install.log`, and exits 0. From the tail this needs no
     network.
+  - It also writes `warden-kit.path`, enabled with the timer, so the kit
+    starts as soon as vps-apps reports instead of up to a minute later
+    (suggested in [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12)).
+    `PathChanged=` on the status file catches `ready` and the bootstrap's
+    own final `failed:*`; vps-apps writes the file by atomic rename. A
+    final failure that install.sh reported earlier never rewrites the
+    file: `finish` only disables vps-apps' timer (`mark_failed` returns
+    early, `recipe/recipe.sh.tmpl:86-93`). The timer covers that case. If
+    vps-apps adds the finish marker the issue proposes (one file written
+    last in `finish`), the path unit gains `PathExists=` on it, and the
+    done check accepts it. Each trigger runs the same bootstrap and the
+    same done check; a run that finds vps-apps not done exits 0.
   - It also writes `/etc/needrestart/conf.d/warden-kit.conf`, which tells
     needrestart never to restart `warden-kit.service`. The install runs apt
     from inside that oneshot, and a restart would wait on the dpkg lock its
@@ -224,7 +250,8 @@ vps-apps set up.
     install writes the config with `warden init --write` and starts warden,
     in dry-run. A failed app still needs SSH watched, so a final `failed:*`
     installs warden too.
-  - After `install.sh` exits 0, the bootstrap disables the timer, then
+  - After `install.sh` exits 0, the bootstrap disables the timer and the
+    path unit, then
     removes the kit units, the needrestart file and
     `/usr/local/lib/warden-kit`, which holds the settings. The "already
     installed" check does the same cleanup, in case a run stopped halfway.
@@ -309,6 +336,9 @@ Proof: the `kit` VM scenario with a stand-in for vps-apps.
   notifier, and `warden.env` (0600) holds the URL and the key. The kit
   timer, units, needrestart file and `/usr/local/lib/warden-kit` are gone.
   `warden doctor`, run as root, names fail2ban, `vps_apps` and the drop-in.
+- On another fresh VM, writing `ready` by atomic rename, as vps-apps'
+  `write_status` does, starts `warden-kit.service` within 10 seconds,
+  through the path unit rather than the timer.
 - On another fresh VM, writing `failed:download` and disabling the timer in
   one command, with no gap, still installs warden within two minutes.
 - On another fresh VM, the stand-in recipe with an unreachable warden
@@ -336,8 +366,9 @@ Three shapes, in this order. The first needs no change in vps-apps.
 
 1. **Recipe tail (Z1, v0.6).** RareCloud appends warden's tail to the
    recipe it renders. vps-apps is untouched, and warden waits for it from
-   outside. The cost is that RareCloud owns the append, and the wait is a
-   poll of vps-apps' status file and timer.
+   outside. The cost is that RareCloud owns the append, and the wait
+   depends on vps-apps' status file and timer staying as they are: a
+   `.path` unit on the file, with a timer as the backstop.
 2. **A `--with warden` add-on upstream (the end state).** vps-apps would
    own an opt-in warden step on any app: a `WITH` key in the recipe's env
    parser, a step that installs a warden `.deb` pinned by sha256, and
@@ -346,13 +377,14 @@ Three shapes, in this order. The first needs no change in vps-apps.
    vps-apps. vps-apps has no add-on mechanism today
    (`install.sh:163-210`), so this is upstream's call. It is raised in
    [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) (opened 2026-11-29, as RareCloud agreed), with the
-   tail as the working example. A smaller ask in the same issue: a
-   `/etc/vps-apps/post-finish.d` hook, run from the bootstrap's `finish()`
-   (`recipe/recipe.sh.tmpl:96`). `finish` runs on `ready` and on a final
-   failure (`finish_failed`, `:116-120`), which suits warden: it installs in
-   both cases. The tail would drop a script there that runs
-   `systemctl start --no-block warden-kit.service`, and the timer stays as
-   the backstop.
+   tail as the working example. Nobody has answered on the add-on yet. The
+   issue also asked for a smaller thing: a `/etc/vps-apps/post-finish.d`
+   hook run from the bootstrap's `finish()` (`recipe/recipe.sh.tmpl:96`).
+   The first reply suggested something simpler. warden watches the status
+   file with a `.path` unit, so the bootstrap runs no extra code as root,
+   and vps-apps may add one marker file written last in `finish` for the
+   case the status file doesn't show. Z1 takes the `.path` unit; the hook
+   is dropped.
 3. **`--app warden` as its own app (later, Z7).** A server whose one app
    is the customer's warden console: the hub's fleet view on the server's
    name, taking pushes from the customer's other warden hosts, with its own
@@ -367,26 +399,21 @@ Three shapes, in this order. The first needs no change in vps-apps.
 Whichever shape installs it, warden is the same: the normal `install.sh`,
 dry-run, rules in monitor, the analyst idle.
 
-## Z2: container services in the catalogue (v0.7)
+## Z2: the Caddy access log in the catalogue (v0.7)
 
-Issue #303.
+Issue #303. Amended on 2026-11-29: Caddy writes its access log to a file
+(Z3), so Z2 reads that file and no longer finds containers in the journal.
 
-An operator on any Docker host whose proxy logs through journald gets the
-proxy's access log read without naming the container by hand. vps-apps is
-the first case.
+An operator on a vps-apps server gets the proxy's access log read without
+naming it by hand, with gateway addresses and journald drops counted.
 
-- **Schema.** A catalogue service may list `containers:` (an exact
-  `name` and an `image` glob) in place of `logs:`, with a `tag`. This
-  builds on H1's schema change to `services.yaml`. The evidence is journal
-  entries that dockerd wrote as root for that container name. init reads
-  them from the journal, never from Docker, so `TestDaemonNeverReadsDocker`
-  still holds. Under Z1, init runs after `ready`, so Caddy has logged by
-  then.
-- **Entry:** `caddy-docker-proxy`, name `vps-apps-proxy-caddy-1`, image
-  `lucaslorentz/caddy-docker-proxy*`, profile `caddy`. It renders an R7
-  `containers:` rule with the exact name, not a glob. On runner servers CI
-  jobs control Docker, and a job could start a container whose name matches
-  a glob.
+- **Entry:** `caddy-docker-proxy` in `catalogue/services.yaml`, a normal
+  `logs:` entry for `/var/log/vps-apps/caddy/access.log`, profile `caddy`.
+  The file is `root:adm` 0640 in a setgid directory (Z3), and
+  `warden.service` already runs with `SupplementaryGroups=adm`. Under Z1,
+  init runs after `ready`, and vps-apps' ready check has made a request by
+  then, so the file exists. The rolled files sit next to it, gzipped, and
+  the file source already follows rename rotation.
 - **Proxied source.** init lists the host's addresses on Docker bridges. The
   rendered parser drops an `http.req` whose `src_ip` is one of them and
   counts it as `warden_parser_dropped_total{reason="proxied_src"}`. A
@@ -394,86 +421,120 @@ the first case.
   the network IPv6.
 - **journald drops.** The `journal-faults` source matches journald's
   "Suppressed N messages from <unit>" entries and adds them to
-  `warden_journald_suppressed_total{unit}`. Sources turn `warn`.
+  `warden_journald_suppressed_total{unit}`. Sources turn `warn`. The access
+  log no longer goes through the journal, but sshd's lines do.
 - **Coverage.** H2's report shows "Caddy in Docker, no access log" when the
-  container exists but logs nothing to journald. This is a lasting health
-  item, not only a doctor line.
+  vps-apps proxy compose file (`/opt/vps-apps-data/proxy/compose.yml`)
+  exists but the access log doesn't: every server until Z3 lands and
+  `rc update` runs. This is a lasting health item, not only a doctor line.
 - Fix the catalogue's Caddy hint to the bare `log` form, or match the logger
   by prefix. The second is a parser.json change and goes in its own `fix:`.
+- Dropped on 2026-11-29: `containers:` entries (an exact container name
+  read from dockerd's journal entries). vps-apps no longer needs them.
+  Reopen them for a Docker host whose proxy logs only through journald.
 
 Failure modes: proxied source (metric above, health item); journald
-suppression (metric above, `sources: warn`); a container service with no
-entries (H2's blind status). Three failure-modes.md rows.
+suppression (metric above, `sources: warn`); the vps-apps proxy with no
+access log (H2's blind status). Three failure-modes.md rows. At phase
+start, check that an access log warden can't read (a server where the
+directory isn't `adm`) already has a metric and a health item in the file
+source; add them if not.
 
-Tests: catalogue parse tests for `containers:`; render tests for the exact
-name; a parser test for `proxied_src`; a journald test with a "Suppressed"
-entry; a fixture tree for Ubuntu 24.04 with vps-apps (H1's trees are
-Debian only).
+Tests: render tests for the entry; a parser test for `proxied_src`; a
+journald test with a "Suppressed" entry; a fixture tree for Ubuntu 24.04
+with vps-apps (H1's trees are Debian only).
 
-Proof: in Z2's own PR, recorded `journalctl -o json` entries for
-`CONTAINER_NAME=vps-apps-proxy-caddy-1` (Caddy's bare `log` format, with the
-`_COMM=dockerd` and `_UID=0` that dockerd's entries carry) run through the
-rendered config. `warden replay` can't do this, because it replaces the
-sources: the test points the rendered journald source's `journalctl:` at a
-stub that prints the entries, as `TestContainers` does. `warden init` on the
-fixture tree lists the
-service with its reason; the entries become `http.req` events with real IPv4
-client addresses; an entry from the Docker gateway address is counted as
-`proxied_src` and never reaches policy; a "Suppressed N messages" entry
-raises `warden_journald_suppressed_total`. Z4 later runs the same checks on
-real vps-apps.
+Proof: in Z2's own PR, recorded lines from Caddy 2.11's bare `log`, with
+Z3's query filter, replayed through the rendered config. `warden init` on
+the fixture tree lists the service with its reason; the lines become
+`http.req` events with real IPv4 client addresses; a line from the Docker
+gateway address is counted as `proxied_src` and never reaches policy; a
+"Suppressed N messages" entry raises `warden_journald_suppressed_total`.
+Z4 later runs the same checks on real vps-apps.
 
-Files: `catalogue/services.yaml`, `catalogue/profiles.go`,
-`internal/setup/{services,detect,render}.go`, `modules/parser/json`,
-`modules/source/journald`, docs/failure-modes.md, docs/install.md,
-CHANGELOG.md.
+Files: `catalogue/services.yaml`, `internal/setup/{services,detect,render}.go`,
+`modules/parser/json`, docs/failure-modes.md, docs/install.md, CHANGELOG.md.
 
-Needs: H1, H2, Z1. Gates: none.
+Needs: H2, Z1, and the log path agreed in
+[vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12). H1 was
+needed for `containers:`; at phase start, check whether anything else in
+Z2 still needs it. Gates: none.
 
 ## Z3: upstream Caddy access log (vps-apps repo, v0.7)
 
-Issue #304.
+Issue #304. Amended on 2026-11-29 after the first reply on
+[vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12): a file,
+not the journal, and named query keys removed.
 
 vps-apps gets an access log for its own use, and warden can read it.
 
 - First an issue in vps-apps that proposes the change and asks about
-  retention and privacy: [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12), opened 2026-11-29. The log holds visitor addresses, and journald has
-  no 10 MB × 3 cap. Then one PR, in their style (`feat(proxy): …`, bats,
+  retention and privacy: [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12),
+  opened 2026-11-29. Then one PR, in their style (`feat(proxy): …`, bats,
   `check-caddyfile.sh`, the PR template).
-- The `caddy` service in `base/proxy/compose.yml` gets
-  `logging: driver: journald`.
-- Each app's `compose.expose.yml` gets a self-contained `caddy.log` label
-  that gives a bare `log`: 11 files at `bfaf6d8`. Grafana's two containers
-  share one site, merged from their labels, so its label goes on one of
-  them only. No snippet `import`: on an old server
+- **A file, not the journal.** With the journald driver, a flood would push
+  the proxy past `docker.service`'s rate limit and its lines would be
+  dropped. So the `caddy` service in `base/proxy/compose.yml` mounts
+  `/var/log/vps-apps/caddy` (`root:adm`, mode 2750, so new and rolled
+  files get group `adm`) at `/var/log/caddy`, and keeps its json-file
+  driver for everything else.
+- **One logger in the base Caddyfile.** The global options block in
+  `base/proxy/Caddyfile.tmpl` gets `log access`: `output file
+  /var/log/caddy/access.log` with `mode 0640`, `roll_size 50MiB`,
+  `roll_keep 5`, `roll_keep_for 336h`, the query filter below, and
+  `include http.log.access`. `log default` gets `exclude http.log.access`.
+  Retention is then Caddy's: at most 5 × 50 MiB, gzipped, 14 days, in line
+  with the 15 days Loki keeps in the Grafana app.
+- **A bare `log` on each site.** Each app's `compose.expose.yml` gets
+  `caddy.log: ""`: 11 files at `bfaf6d8`. caddy-docker-proxy turns a label
+  with an empty value into a directive with no arguments (its README).
+  Grafana's two containers share one site, merged from their labels, so
+  its label goes on one of them only. No snippet `import`: on an old server
   moved to new code the labels are new but the Caddyfile is old, and an
-  import would break it. caddy-docker-proxy turns a label with an empty
-  value into a directive with no arguments (its README), so `caddy.log: ""`
-  gives a bare `log`.
-- `rc update` gains a step that refreshes the stored proxy compose file. It
-  only re-pins images today (`bin/rc.d/update.sh:34-47`), and
-  `base/60-proxy.sh` writes the file once at install. Then servers ordered
-  before the change get it.
+  import would break it. With an old base Caddyfile, a bare `log` writes to
+  the default logger, where Caddy's output goes today, so nothing breaks.
+- **`rc update` refreshes both files.** It re-renders the base Caddyfile
+  with the current site mode and refreshes the stored proxy compose file.
+  It does neither today (`bin/rc.d/update.sh:40-56` at `d9e62e7`), and
+  `base/60-proxy.sh` writes them at install. Then servers ordered before
+  the change get it.
+- **Query keys, not the whole query.** The reply suggested dropping the
+  query string, since some apps carry secrets there (WordPress reset links
+  put `key` in it). warden's path-probe detector scores the whole URI, query
+  included (`modules/detector/pathprobe/pathprobe.go:268-269`), so traversal
+  and injection attempts in a query would go unseen. Caddy's `query` filter
+  works key by key (`delete`, `replace`, `hash`), so the logger deletes
+  named keys: `key`, and whatever others the maintainers name. Bearer
+  paths (n8n's `/webhook/<id>`, Nextcloud's `/s/<token>`) stay in the log;
+  the README says the log holds paths.
 - Once any site has `log`, Caddy skips sites without one. Customer
   containers on `--app docker` need the label too; the README and the
   Docker landing page (`apps/docker/www/index.html`) show it.
   Keep the global `log_credentials` option off: by default Caddy's access
   log redacts the Cookie, Set-Cookie, Authorization and Proxy-Authorization
   headers, and that option turns the redaction off.
+- **Not ours:** a journald drop-in (`SystemMaxUse=`, `MaxRetentionSec=`)
+  for the rest of the journal. The reply offered to send it; warden reads
+  from a cursor, so 500M and 14 days are fine for it.
 
 Failure modes: none in warden (Z2 owns them).
 
-Tests: theirs: proxy.bats lines for the label and the logging stanza,
-`check-caddyfile.sh`, and an `rc update` test.
+Tests: theirs: proxy.bats lines for the mount, the label and the logger;
+`check-caddyfile.sh` over the rendered base Caddyfile; an `rc update` test
+in rc.bats.
 
-Proof: their CI passes, and on Z4's VM `journalctl CONTAINER_NAME=vps-apps-proxy-caddy-1`
-shows JSON lines with logger `http.log.access`.
+Proof: their CI passes, and on Z4's VM
+`/var/log/vps-apps/caddy/access.log` is `root:adm` 0640 and holds JSON
+lines with logger `http.log.access`. A request with `?key=x` shows no `key`.
+`journalctl CONTAINER_NAME=vps-apps-proxy-caddy-1` shows no access lines.
 
-Files: vps-apps `base/proxy/compose.yml`, `apps/*/compose.expose.yml`,
-`bin/rc.d/update.sh`, `tests/`. In warden, only the issue that tracks it.
+Files: vps-apps `base/proxy/compose.yml`, `base/proxy/Caddyfile.tmpl`,
+`apps/*/compose.expose.yml`, `bin/rc.d/update.sh`, README.md,
+`apps/docker/www/index.html`, `tests/`. In warden, only the issue that
+tracks it.
 
-Needs: [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) answered. Gates: the maintainer accepts the
-change.
+Needs: [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12)
+answered by a maintainer. Gates: the maintainer accepts the change.
 
 ## Z4: vps-apps lab scenario (v0.7)
 
@@ -486,14 +547,11 @@ ubuntu-24.04.
   `app_ready_check` curls HTTPS without `-k`. Use Caddy `tls internal` or
   pebble in the lab, never on a real order. The DNS wait takes 300 s.
 - Apps: `docker` and `wordpress`.
-- The lab lowers only Docker's journald budget, with a `docker.service`
-  drop-in that sets `LogRateLimitIntervalSec=` and `LogRateLimitBurst=`, so
-  the flood is sure to cause suppression while sshd and warden keep the
-  default.
 - Assertions: `vps_apps` and `warden` tables are both loaded. An attacker
   in a network namespace on an RFC 5737 address is banned and can't reach
   443. Caddy lines arrive with real IPv4 addresses. An IPv6 client is
-  counted as `proxied_src`. An HTTP flood raises the suppression metric. SSH
+  counted as `proxied_src`. An HTTP flood loses no access lines: the file
+holds one line per request sent. SSH
   brute force opens an incident with fail2ban present (check the log lines,
   not which tool bans first). No ban lands inside never-touch. Moving the
   server from an older vps-apps commit with `rc update` keeps all of this.
@@ -604,7 +662,7 @@ Needs: Z2, H2. Gates: none.
 - **Never-touch in both processes.** Unchanged. Z2 stops the gateway address
   from looking like a client, so it never reaches policy as one.
 - **Backpressure never blocks a source.** The journald drops already happen.
-  Z2 counts them.
+  Z2 counts them, and Caddy's access log stays out of the journal (Z3).
 - **Out of the traffic path.** warden keeps its own table and never edits
   vps-apps files. fail2ban and `10-vps-apps.conf` are reported, not changed.
 - **Outbound data.** None new.
@@ -641,6 +699,13 @@ Needs: Z2, H2. Gates: none.
   v0.6 brief rules out a single root container with both processes, and
   giving the Docker socket to the daemon. It is also blocked on D3, which
   waits on #168.
+- **Caddy's access log through journald.** The first shape of Z2 and Z3:
+  the `caddy` service on the journald driver, and Z2 finding the container
+  by name in dockerd's journal entries. It lost on 2026-11-29: every
+  container's lines count against `docker.service`'s rate limit, so a
+  flood drops the proxy's lines when warden needs them, and the journal
+  would have held access lines next to sshd's. Raising the limit only
+  moves the point of loss.
 - **Everything in v0.6.** The same phases as this plan, with Z2–Z4 pulled
   into v0.6. It lost because Z2 needs H1 and H2, which are wave 2 and 3 of the
   v0.6 milestone. Z3 depends on a maintainer outside our control. D11
@@ -652,8 +717,8 @@ Needs: Z2, H2. Gates: none.
 |---|---|---|---|---|---|
 | fix: dpkg lock | #301 | installer waits for the dpkg lock | S | — | v0.6, wave 2 |
 | **Z1** | #302 | recipe tail installs warden after vps-apps; doctor names fail2ban, `vps_apps`, the drop-in, the Docker mask | M | — | v0.6, wave 2 |
-| **Z2** | #303 | container services in the catalogue, `proxied_src`, journald drops | M | H1, H2, Z1 | v0.7 |
-| **Z3** | #304 | upstream Caddy access log (issue, then PR) | M (their repo) | [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) answered | v0.7 |
+| **Z2** | #303 | the Caddy access-log file in the catalogue, `proxied_src`, journald drops | M | H2, Z1, log path agreed in [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) | v0.7 |
+| **Z3** | #304 | upstream Caddy access log to a file (issue, then PR) | M (their repo) | [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) answered | v0.7 |
 | **Z4** | #305 | `make vm-lab-vpsapps` | M-L | Z1, Z2, Z3 | v0.7 |
 | **Z5** | #306 | login rules in monitor (Forgejo, n8n, Grafana; Nextcloud by header or log) | M | Z2, Q7 | v0.7 |
 | **Z6** | #307 | upgrade runbook, `warden services` suggests missing sources | S | Z2, H2 | v0.7 |
@@ -669,15 +734,35 @@ Needs: Z2, H2. Gates: none.
 - Does Virtualizor limit a recipe's size or format? The tail adds the
   bootstrap, about 4 KB, to a recipe of 326 lines. RareCloud doesn't know
   (2026-11-29). The first pilot order through the tail shows it.
-- Would vps-apps take a `/etc/vps-apps/post-finish.d` hook, or rather own a
-  `--with warden` step? [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) asks. Z1 works without
-  either.
+- Would vps-apps own a `--with warden` step? Unanswered in
+  [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12), and it can wait: Z1
+  works without it.
+- Will vps-apps add a marker written last in `finish`, and under what name?
+  Z1 works without it; the timer covers the case it would catch.
 - Which management, monitoring and support ranges must warden never ban?
   Ask RareCloud privately for D11, not in a public issue.
 - Do IPv4 clients keep their source address through Docker's DNAT with
   `firewall-backend: iptables`? Docker's docs don't say. Z4 tests it.
-- Will vps-apps accept access logs on customer servers, and with what
-  retention? [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) asks.
+- Will the vps-apps maintainers take the access log as Z3 now describes it
+  (on by default, a file, named query keys removed), and which query keys
+  carry secrets in their apps besides WordPress's `key`? The first reply
+  on [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) came from catalingmn, whom GitHub doesn't
+  list as a member or contributor; main's commits are SysNestor's and
+  danigeamanu's. Z3 waits for one of them.
+
+Answered on 2026-11-29 by the first reply on
+[vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) (advice, not a maintainer's decision):
+
+- With the journald driver, journald's rate limit on `docker.service`
+  would drop the proxy's lines in a flood. Write the access log to a file
+  instead. Z3 does.
+- Retention: a journald drop-in sized for the smallest disk (500M to 1G,
+  14 days) for the rest of the journal. The reply offers to send it.
+- Access logs on by default, with secrets kept out of the query string, and
+  a README note that the log holds paths. Z3 removes named keys rather than
+  the whole query.
+- No hook directory: warden watches the status file with a `.path` unit.
+  Z1 does.
 
 Answered on 2026-11-29:
 
