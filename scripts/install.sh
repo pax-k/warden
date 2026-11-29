@@ -34,10 +34,39 @@ set -eu
 DEFAULT_REPO=pax-k/warden
 ARCHES="amd64 arm64"
 
+# On a first boot, unattended-upgrades or a provisioning script often holds
+# the package lock for minutes. apt waits up to LOCK_WAIT seconds for it;
+# dnf 4 and yum wait on their own. Any failure is tried once more after
+# RETRY_DELAY seconds (dnf 5 never waits, so only this helps there).
+LOCK_WAIT=600
+RETRY_DELAY=30
+
 say() { printf 'warden-install: %s\n' "$*"; }
 die() { printf 'warden-install: error: %s\n' "$*" >&2; exit 1; }
 
 has() { command -v "$1" >/dev/null 2>&1; }
+
+apt_get() { DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout="$LOCK_WAIT" "$@"; }
+dnf_yum() { if has dnf; then dnf "$@"; else yum "$@"; fi; }
+
+# retry CMD...: run a package manager command, and once more if it fails.
+retry() {
+  "$@" && return 0
+  rc=$?
+  say "the package manager failed (exit $rc); trying once more in ${RETRY_DELAY}s"
+  sleep "$RETRY_DELAY"
+  "$@"
+}
+
+# pkg deb|rpm install|remove PACKAGE: through the system's package manager.
+pkg() {
+  case "$1" in
+    deb) retry apt_get "$2" -y "$3" ;;
+    *) retry dnf_yum "$2" -y "$3" ;;
+  esac && return 0
+  case "$2" in install) result=installed ;; *) result=removed ;; esac
+  die "the package manager failed twice, so warden was not $result. If another package manager held the lock (first-boot upgrades, a provisioning script), run this again when it is done."
+}
 
 fetch() { # url dest
   if has curl; then curl -fsSL --retry 3 -o "$2" "$1"
@@ -71,9 +100,9 @@ installed_by() {
 }
 
 uninstall() {
-  case "$(installed_by)" in
-    deb) DEBIAN_FRONTEND=noninteractive apt-get remove -y warden ;;
-    rpm) if has dnf; then dnf remove -y warden; else yum remove -y warden; fi ;;
+  by=$(installed_by)
+  case "$by" in
+    deb | rpm) pkg "$by" remove warden ;;
     tar)
       sh /usr/local/share/warden/pkg/preremove.sh remove || true
       rm -f /usr/local/bin/warden /etc/systemd/system/warden.service /etc/systemd/system/warden-enforcer.service \
@@ -158,8 +187,7 @@ else
 fi
 
 case "$format" in
-  deb) DEBIAN_FRONTEND=noninteractive apt-get install -y "$tmp/$file" ;;
-  rpm) if has dnf; then dnf install -y "$tmp/$file"; else yum install -y "$tmp/$file"; fi ;;
+  deb | rpm) pkg "$format" install "$tmp/$file" ;;
   tar)
     action=""
     [ -x /usr/local/bin/warden ] && action=1  # upgrade: restart instead of init
