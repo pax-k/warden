@@ -344,8 +344,8 @@ Three shapes, in this order. The first needs no change in vps-apps.
    warden in `rc status`. There is no wait to poll, and warden shows up in
    `rc` and the motd. Each warden release then needs a pin-bump PR in
    vps-apps. vps-apps has no add-on mechanism today
-   (`install.sh:163-210`), so this is upstream's call. Raise it in the
-   first vps-apps issue, which RareCloud agreed to on 2026-11-29, with the
+   (`install.sh:163-210`), so this is upstream's call. It is raised in
+   [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) (opened 2026-11-29, as RareCloud agreed), with the
    tail as the working example. A smaller ask in the same issue: a
    `/etc/vps-apps/post-finish.d` hook, run from the bootstrap's `finish()`
    (`recipe/recipe.sh.tmpl:96`). `finish` runs on `ready` and on a final
@@ -437,7 +437,7 @@ Issue #304.
 vps-apps gets an access log for its own use, and warden can read it.
 
 - First an issue in vps-apps that proposes the change and asks about
-  retention and privacy. The log holds visitor addresses, and journald has
+  retention and privacy: [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12), opened 2026-11-29. The log holds visitor addresses, and journald has
   no 10 MB × 3 cap. Then one PR, in their style (`feat(proxy): …`, bats,
   `check-caddyfile.sh`, the PR template).
 - The `caddy` service in `base/proxy/compose.yml` gets
@@ -472,7 +472,7 @@ shows JSON lines with logger `http.log.access`.
 Files: vps-apps `base/proxy/compose.yml`, `apps/*/compose.expose.yml`,
 `bin/rc.d/update.sh`, `tests/`. In warden, only the issue that tracks it.
 
-Needs: the upstream issue answered. Gates: the maintainer accepts the
+Needs: [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) answered. Gates: the maintainer accepts the
 change.
 
 ## Z4: vps-apps lab scenario (v0.7)
@@ -651,7 +651,7 @@ Needs: Z2, H2. Gates: none.
 | fix: dpkg lock | #301 | installer waits for the dpkg lock | S | — | v0.6, wave 2 |
 | **Z1** | #302 | recipe tail installs warden after vps-apps; doctor names fail2ban, `vps_apps`, the drop-in, the Docker mask | M | — | v0.6, wave 2 |
 | **Z2** | #303 | container services in the catalogue, `proxied_src`, journald drops | M | H1, H2, Z1 | v0.7 |
-| **Z3** | #304 | upstream Caddy access log (issue, then PR) | M (their repo) | upstream issue answered | v0.7 (the issue can open now) |
+| **Z3** | #304 | upstream Caddy access log (issue, then PR) | M (their repo) | [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) answered | v0.7 |
 | **Z4** | #305 | `make vm-lab-vpsapps` | M-L | Z1, Z2, Z3 | v0.7 |
 | **Z5** | #306 | login rules in monitor (Forgejo, n8n, Grafana; Nextcloud by header or log) | M | Z2, Q7 | v0.7 |
 | **Z6** | #307 | upgrade runbook, `warden services` suggests missing sources | S | Z2, H2 | v0.7 |
@@ -668,14 +668,14 @@ Needs: Z2, H2. Gates: none.
   bootstrap, about 4 KB, to a recipe of 326 lines. RareCloud doesn't know
   (2026-11-29). The first pilot order through the tail shows it.
 - Would vps-apps take a `/etc/vps-apps/post-finish.d` hook, or rather own a
-  `--with warden` step? The first vps-apps issue asks. Z1 works without
+  `--with warden` step? [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) asks. Z1 works without
   either.
 - Which management, monitoring and support ranges must warden never ban?
   Ask RareCloud privately for D11, not in a public issue.
 - Do IPv4 clients keep their source address through Docker's DNAT with
   `firewall-backend: iptables`? Docker's docs don't say. Z4 tests it.
 - Will vps-apps accept access logs on customer servers, and with what
-  retention? The Z3 issue asks.
+  retention? [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) asks.
 
 Answered on 2026-11-29:
 
