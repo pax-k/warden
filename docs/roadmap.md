@@ -32,7 +32,9 @@
 >
 > **RareCloud vps-apps added on 2026-11-28** (Z1…Z6,
 > [plan](rarecloud-plan.md)): SSH on vps-apps servers in v0.6, their Caddy
-> access log and app logins in v0.7.
+> access log and app logins in v0.7. Z8 and Z9 added to v0.6 on 2026-12-04:
+> vps-apps orders get warden through an opt-in `--with warden` step, since
+> no endpoint appends Z1's tail.
 >
 > **v0.9 Prevention added on 2026-11-18** between v0.8 and v1.0 (no
 > renumbering; since merged into v0.9 Kernel and prevention): in-kernel exec blocking, memory protections and
@@ -249,6 +251,16 @@ Scope, order and gates: [v0.6 brief](milestones/v0.6-coverage.md).
     sshd drop-ins read before warden's, and a missing Docker mask.
   - #301 The installer waits for the dpkg lock instead of failing on a
     busy first boot.
+  - **Z8** (#327) A customer who ticks warden when ordering a vps-apps
+    app gets it from vps-apps itself: an opt-in `--with warden` step
+    installs a pinned warden `.deb` in dry-run before the app is ready. One
+    PR in vps-apps
+    ([plan](rarecloud-plan.md#z8-opt-in---with-warden-in-vps-apps-their-repo-v06)).
+  - **Z9** (#328) warden's side of it: `scripts/vpsapps-pin.sh` prints
+    the pin for a release, the release checklist opens the bump PR on
+    request, and the docs cover vps-apps orders, including no enforce
+    before RareCloud's never-touch ranges are set
+    ([plan](rarecloud-plan.md#z9-wardens-side-of---with-warden-v06)).
 
 ### v0.7 Runtime exploits
 

@@ -1,7 +1,7 @@
 # RareCloud integration: notes
 
 Status: **notes** (2026-11-28). The vps-apps work is now planned in
-[rarecloud-plan.md](rarecloud-plan.md) (Z1–Z6). The hosted hub, consensus
+[rarecloud-plan.md](rarecloud-plan.md) (Z1–Z9). The hosted hub, consensus
 and the paid tier below are not planned yet. The install kit that already
 exists is in [rarecloud-pilot.md](rarecloud-pilot.md).
 
@@ -56,31 +56,39 @@ It fits as an add-on that every app can have.
 |---|---|---|
 | nftables | warden uses its own `table inet warden` and touches no other table. Its chain hooks prerouting at raw priority, before conntrack and DNAT ([nftables.go:21-22](../modules/actuator/nftables/nftables.go)). | Bans also cover Docker-published ports. No conflict with `vps_apps`. |
 | fail2ban | Both watch SSH. The jail uses the same numbers as `ssh-bruteforce` (5 failures in 10 minutes), but the two count different lines. | Keep both. warden doesn't edit fail2ban's config; `warden doctor` reports the jail (Z1). |
-| Web logs | Caddy writes no access log, and container logs are `json-file`, which the unprivileged daemon can't read. | vps-apps adds a bare `log` and the journald log driver for Caddy (Z3). warden reads it from journald, as R7 does (Z2). |
-| Never-touch | RareCloud's management ranges are not known yet (D11). | The order supplies them, or the host stays in dry-run. |
+| Web logs | Caddy writes no access log, and container logs are `json-file`, which the unprivileged daemon can't read. | vps-apps adds a bare `log` and writes Caddy's access log to a file the `adm` group can read (Z3). warden reads that file (Z2). |
+| Never-touch | RareCloud's management ranges are not known yet (D11). | An order carries only the `--with warden` flag (Z8), and the ranges must stay out of vps-apps' public repo. They are set over SSH after the order; until then the host stays in dry-run. |
 | LLM key | An order cannot carry a token. | The analyst stays idle until a key is added over SSH ([ADR 0011](adr/0011-outbound-data.md)). |
 | Dashboard | warden listens on 127.0.0.1:9478. | Reach it over an SSH tunnel. Do not publish it through Caddy. |
-| Updates | vps-apps pins everything. | Pin warden by release and installer sha256, as `deploy/rarecloud/warden-bootstrap.sh` does. `rc update` doesn't move warden, and the bootstrap never upgrades: upgrades follow a runbook (Z6). |
+| Updates | vps-apps pins everything. | vps-apps pins warden's `.deb` by version and sha256 per arch in its own code (Z8), so the pin rides vps-apps' `stable`: new orders get the pinned version. Running servers keep theirs: vps-apps' install.sh doesn't run again on a ready server, and `rc update` doesn't move warden. Upgrades follow a runbook (Z6). |
 | Container audit | Every vps-apps server mounts `docker.sock` into the socket proxy. | R8 (`warden audit containers`, v0.6) will flag it on every server; it has no way yet to know a read-only proxy. Muting a finding is a safety question, so it stays open for R8. On runner servers the real risk is that CI jobs control Docker. |
 
 ## Ways to integrate
 
-1. **Opt-in add-on in vps-apps (preferred).** A setting in the order or a
-   flag, and a base step that installs a pinned warden release in dry-run,
-   with never-touch seeded and the analyst idle. `rc status` shows warden.
-   Tested with bats stubs like the other steps. Every app gets it in one
-   order. RareCloud has to agree to own the step.
-2. **Recipe only.** The order runs the vps-apps bootstrap, then
-   `warden-bootstrap.sh`. vps-apps only adds the Caddy log. Looser, but two
-   recipes per order.
+1. **Opt-in add-on in vps-apps (chosen on 2026-12-04, Z8).** The customer
+   ticks warden under the app choice. The recipe passes it to install.sh
+   as `--with warden`, and a fatal, retried base step installs a pinned
+   warden `.deb` in dry-run, with never-touch seeded and the analyst idle.
+   `rc status` can show one warden line. Tested with bats stubs like the
+   other steps, and with vps-apps' real-server smoke. Any app can have it.
+   vps-apps owns the step and the pin; a maintainer asked for it as a PR
+   on [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12).
+2. **Recipe only (Z1's tail).** A recipe ends with warden's tail, which
+   installs warden once vps-apps is done. It works on recipes you control:
+   a plain Virtualizor or cloud-init recipe, or a vps-apps test recipe you
+   append it to by hand. No endpoint appends it to vps-apps orders.
 3. **`--app warden-hub`.** A server that runs the fleet hub on HTTPS behind
    Caddy. A real app shape, for the premium tier below.
 
 Every option needs the Caddy access log, which is useful to vps-apps on its
 own. vps-apps asks for an issue first only for a new app, but the log
 holds visitor addresses, so Z3 opens an issue about retention and privacy
-before the PR. The plan chose option 2 first, SSH only, with option 1 still
-possible later ([rarecloud-plan.md](rarecloud-plan.md#alternatives-considered)).
+before the PR. The plan chose option 2 first (Z1, 2026-11-29), on the
+premise that RareCloud's release endpoint would append the tail to every
+vps-apps recipe. On 2026-12-04 a vps-apps maintainer said no such endpoint
+exists or will be built, and asked for option 1 as a PR. Z8 is that PR,
+and Z9 is warden's side
+([rarecloud-plan.md](rarecloud-plan.md#how-vps-apps-installs-warden-decided-2026-12-04)).
 
 ## What RareCloud gets
 
@@ -103,12 +111,16 @@ Shipped in v0.5.0, on every server:
   on the others, with a Fleet view.
 - The RareCloud kit: Virtualizor recipe, cloud-init, Terraform,
   `warden reset --for-image` ([rarecloud-pilot.md](rarecloud-pilot.md)).
-- v0.5.1: warden waits for the vps-apps install and doctor names fail2ban
-  and the `vps_apps` table (Z1), from a recipe tail RareCloud appends.
+- v0.5.1: a recipe tail that installs warden once the vps-apps install is
+  done, and doctor names fail2ban and the `vps_apps` table (Z1). No
+  endpoint appends the tail to vps-apps orders; they get warden through
+  `--with warden` in vps-apps (Z8, planned). The tail works on recipes you
+  control.
 
 Planned:
 
-- **v0.6:** `warden services` (H1, H2);
+- **v0.6:** an opt-in `--with warden` step in vps-apps (Z8, Z9);
+  `warden services` (H1, H2);
   WordPress login attacks (Q7); `warden audit containers` (R8);
   `warden audit exposure` (I14); IPv6 prefix bans (Q11); Suricata and Zeek
   (N2, N3).
@@ -201,7 +213,7 @@ flowchart TB
 
 | Flow | Direction | What moves | Default | Basis |
 |---|---|---|---|---|
-| Logs → daemon | on the host | sshd journal, Caddy and app logs | on | Caddy needs a `log` and the journald driver in vps-apps (Z3); warden reads it from journald (Z2) |
+| Logs → daemon | on the host | sshd journal, Caddy and app logs | on | Caddy needs a `log` in vps-apps, written to a file (Z3); warden reads that file (Z2) |
 | Daemon → enforcer | unix socket | ban an IP for a TTL | dry-run until an operator enforces | [ADR 0002](adr/0002-privilege-separation.md); never-touch checked again in the enforcer |
 | Jobs → daemon | ctl socket | scan and audit findings | per timer | [ADR 0006](adr/0006-one-shot-jobs.md); jobs have no network |
 | Intel, CVE, GeoIP | in (pull) | lists and databases | lists off until enabled; CVE data on `warden intel update` | each source's terms; never re-served |
@@ -235,5 +247,8 @@ For RareCloud:
 
 1. Their management and monitoring ranges, for never-touch.
 2. warden in the vps-apps base layer, or only in the order recipe.
+   Answered on 2026-12-04: an opt-in add-on in vps-apps, picked per order
+   (Z8). Still open: how the checkbox reaches the recipe, a panel token or
+   a second recipe per app.
 3. Who runs warden: each client, or RareCloud as a managed service.
 4. Pilot hosts for D11.
