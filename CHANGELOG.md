@@ -10,7 +10,8 @@ warden only after the vps-apps app install is done, `warden doctor` lines
 for what vps-apps sets up beside warden, the installer's wait for the dpkg
 lock, and the dashboard catching up with v0.4 and v0.5 (a new Intel page).
 Nothing is on by default that was off, and a host upgraded from v0.5.0 makes
-the same detection and policy decisions as before. v0.6.0 stays the next milestone release.
+the same detection and policy decisions as before. v0.6.0 stays the next
+milestone release.
 
 ### Upgrading from v0.5.0
 - No store migration: the schema stays at 15.
@@ -94,11 +95,11 @@ the same detection and policy decisions as before. v0.6.0 stays the next milesto
   `service.fault`, `proc.exec`, `file.created`, `file.yara` and
   `host.harden`. Posture shows the hardening plan for the sshd and sysctl
   findings (`GET /v1/harden/plan`, read only, planned against the tree
-  `auditor.sshd` reads; applying stays `sudo warden harden apply`) with the applies recorded on the host, the
-  YARA scan's last run, unrun packs and queue (`GET /v1/scan/status`), and
-  the running services from `auditor.runtime`. A new **Decisions** page
-  lists the whole decision log and every label, per model with failures,
-  tokens, latency and how often you marked it right or wrong, and says
+  `auditor.sshd` reads; applying stays `sudo warden harden apply`) with
+  the applies recorded on the host, the YARA scan's last run, unrun packs
+  and queue (`GET /v1/scan/status`), and the running services from
+  `auditor.runtime`. A new **Decisions** page lists the whole decision log
+  and every label, per model with failures, tokens, latency and how often you marked it right or wrong, and says
   whether the cascade is off, in shadow or on. System lists the config
   files merged, the exporters, the scorer, and what each enabled module
   sends off the host. `GET /v1/config` gains `layers`, `profiles`,

@@ -2,8 +2,8 @@
 
 Status: Z1 (#302) and the dpkg-lock fix (#301) are built in v0.6, wave 2
 ([brief](milestones/v0.6-coverage.md)), and ship early in v0.5.1, a point
-release for RareCloud; Z2–Z6 (#303–#307) are in v0.7. The operator placed them on 2026-11-28; see
-[Order and milestones](#order-and-milestones). Z1 was amended on
+release for RareCloud; Z2–Z6 (#303–#307) are in v0.7. The operator
+placed them on 2026-11-28; see [Order and milestones](#order-and-milestones). Z1 was amended on
 2026-11-29 to the recipe tail (see [Z1](#z1-vps-apps-hosts-ssh-side) and
 [How warden gets into a vps-apps order](#how-warden-gets-into-a-vps-apps-order)). Z1, Z2 and Z3 were
 amended again on 2026-11-29 after the first reply on
