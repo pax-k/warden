@@ -33,7 +33,10 @@ type System struct {
 	NFTProbe func(table string) (string, error)
 	// Datapath lists XDP and tc hooks on interfaces (nil: not available).
 	Datapath func() ([]Hook, error)
-	UID      int // effective uid of the caller
+	// NFTChains lists every nftables chain, in every family (nil: not
+	// available on this platform). It needs CAP_NET_ADMIN.
+	NFTChains func() ([]NFTChain, error)
+	UID       int // effective uid of the caller
 }
 
 // Addr is one interface address.
@@ -50,10 +53,11 @@ func Host() System {
 		Run: func(name string, args ...string) ([]byte, error) {
 			return exec.Command(name, args...).Output()
 		},
-		Addrs:    hostAddrs,
-		NFTProbe: nftablesProbe,
-		Datapath: datapathProbe,
-		UID:      os.Geteuid(),
+		Addrs:     hostAddrs,
+		NFTProbe:  nftablesProbe,
+		Datapath:  datapathProbe,
+		NFTChains: nftChains,
+		UID:       os.Geteuid(),
 	}
 }
 

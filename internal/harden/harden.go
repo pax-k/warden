@@ -24,7 +24,7 @@ import (
 // The only files apply may write. They are fixed in code (ADR 0012, "Keep
 // hardcoded" in the extensibility map).
 const (
-	SSHDDropIn = "/etc/ssh/sshd_config.d/10-warden.conf"
+	SSHDDropIn = setup.WardenSSHDDropIn
 	SysctlFile = "/etc/sysctl.d/99-warden.conf"
 	sysctlConf = "/etc/sysctl.conf"
 )

@@ -41,7 +41,7 @@ type HealthFunc func(ctx context.Context, socket string) (core.Health, error)
 // Doctor checks an install: config, the warden user, log sources,
 // never-touch, services, the enforcer socket, daemon health, the platform
 // and its probes (nftables, network namespace, datapath), other firewalls,
-// the clock, and data files nothing uses.
+// what else bans or sets sshd beside warden, the clock, and data files nothing uses.
 func Doctor(ctx context.Context, s System, configPath string, health HealthFunc) []Result {
 	var rs []Result
 	add := func(status, check, format string, a ...any) {
@@ -83,6 +83,7 @@ func Doctor(ctx context.Context, s System, configPath string, health HealthFunc)
 	rs = append(rs, checkHealth(ctx, s, cfg, health)...)
 	rs = append(rs, checkPlatform(s, cfg)...)
 	rs = append(rs, checkFirewalls(s)...)
+	rs = append(rs, checkPosture(s, cfg)...)
 	rs = append(rs, checkClock(s)...)
 	rs = append(rs, checkFeedURLs(cfg)...)
 	rs = append(rs, checkSenders(s, cfg, configPath)...)
