@@ -55,8 +55,19 @@ server's own addresses and its gateways, which init seeds on every host.
 ### vps-apps servers
 
 A [vps-apps](https://github.com/RareCloudio/vps-apps) order runs its own
-recipe. Until the kit knows how to wait for it ([Z1](rarecloud-plan.md#z1-vps-apps-hosts-ssh-side)),
-install warden over SSH once the app is up:
+recipe. RareCloud appends `warden-vpsapps-tail.sh` to it
+([Z1](rarecloud-plan.md#z1-vps-apps-hosts-ssh-side)), and the kit installs
+warden once vps-apps is done ([the recipe tail](install.md#vps-apps-servers-the-recipe-tail)).
+On a pilot host with the tail, check:
+
+- `/var/log/warden-install.log` shows the wait, `vps-apps is ready`, the
+  install and `removed the warden kit`. `systemctl status warden-kit.timer`
+  finds no unit.
+- `sudo warden doctor` names fail2ban and its ban time, `inet vps_apps`
+  under other nftables tables, and warns about `10-vps-apps.conf` if it
+  sets a key harden manages. A `docker mask` warning means: restart warden.
+
+On a server without the tail, install warden over SSH once the app is up:
 
 1. Wait until `rc status` says `ready`, or
    `http://<ip>/.well-known/rarecloud-app-status` does.

@@ -105,6 +105,7 @@ has `//go:build linux` and a `!linux` stub, so `make test` passes on macOS.
 - `packs/yara-signature-base.yaml`, `yara-reversinglabs-linux.yaml`,
   `yara-bartblaze.yaml`: run `make yara-packs` (pins in the Makefile).
 - `testdata/corpus/*.log.gz`: run `make corpus`.
+- `deploy/rarecloud/warden-vpsapps-tail.sh`: from `warden-bootstrap.sh`. Run `make vpsapps-tail`.
 - `testdata/replay` goldens: run `go test ./internal/replay -update`.
 - `internal/web/dist/`: build output of `make web` (gitignored).
 - `web/src/components/ui/`: shadcn components. Add them with the shadcn CLI and leave them unedited.

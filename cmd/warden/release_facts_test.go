@@ -109,7 +109,7 @@ func TestReleaseFacts(t *testing.T) {
 		t.Errorf("install.sh DEFAULT_REPO = %q, release-facts.env says %q", got, facts["WARDEN_REPO"])
 	}
 
-	for _, f := range []string{"deploy/rarecloud/warden-bootstrap.sh", "deploy/rarecloud/cloud-init.yaml"} {
+	for _, f := range []string{"deploy/rarecloud/warden-bootstrap.sh", "deploy/rarecloud/warden-vpsapps-tail.sh", "deploy/rarecloud/cloud-init.yaml"} {
 		s := readRepoFile(t, f)
 		if got := shellValue(t, s, f, "WARDEN_REPO"); got != facts["WARDEN_REPO"] {
 			t.Errorf("%s WARDEN_REPO = %q, release-facts.env says %q", f, got, facts["WARDEN_REPO"])

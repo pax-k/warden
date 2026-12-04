@@ -7,6 +7,9 @@
 #   guest-kit.sh cloudinit VERSION  cloud-init.yaml run through cloud-init itself
 #   guest-kit.sh image              the snapshot recipe (stop, reset --for-image, cloud-init clean)
 #   guest-kit.sh clone OLD_HOST_ID  on the clone: init runs again, a new host id
+#   guest-kit.sh vpsapps-wait       the vps-apps recipe tail waits, then the path unit installs (Z1)
+#   guest-kit.sh vpsapps-nogap      failed:* and the vps-apps timer disabled in one go installs
+#   guest-kit.sh vpsapps-offline    an unreachable mirror leaves the recipe green and counts failures
 set -uo pipefail
 SRC=/opt/warden-lab
 MIRROR=http://127.0.0.1:8099
@@ -63,7 +66,135 @@ common_checks() {
   grep -q 'WARDEN_NEVER_TOUCH=192.0.2.0/24' /etc/warden/init.env && ok "init.env saved for clones" || fail "init.env"
 }
 
+HOOK='https://hooks.example.test/T1?a=1&b=2'
+STATUS_DIR=/var/lib/vps-apps/public/.well-known
+KITLOG=/var/log/warden-install.log
+
+# vpsapps_recipe TAIL: a stand-in for the vps-apps recipe (Ubuntu 24.04, POSIX
+# sh under dash, set -eu, umask 077): the env file, fail2ban with its sshd
+# jail, an inet vps_apps table with an input chain, an sshd drop-in that sorts
+# before warden's, and an enabled install timer. No status file yet: vps-apps
+# writes it only from its first timer run. RareCloud's tail goes last.
+vpsapps_recipe() {
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q fail2ban >/dev/null || fail "apt install fail2ban"
+  {
+    cat <<'EOF'
+#!/bin/sh
+set -eu
+umask 077
+mkdir -p /etc/vps-apps
+printf 'VA_APP=docker\n' > /etc/vps-apps/env
+systemctl enable --now fail2ban
+nft -f - <<'NFT'
+table inet vps_apps {
+  chain input { type filter hook input priority 0; policy accept; }
+}
+NFT
+printf 'PasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/10-vps-apps.conf
+cat > /etc/systemd/system/vps-apps-install.service <<'UNIT'
+[Service]
+Type=oneshot
+ExecStart=/bin/true
+UNIT
+cat > /etc/systemd/system/vps-apps-install.timer <<'UNIT'
+[Timer]
+OnUnitInactiveSec=1h
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now vps-apps-install.timer
+EOF
+    cat "$1"
+  } > /root/vpsapps-recipe.sh
+  dash /root/vpsapps-recipe.sh || { tail -30 "$KITLOG"; fail "the stand-in recipe exited $?"; }
+  ok "stand-in recipe with the tail exited 0 under dash, set -eu, umask 077"
+}
+
+# set_status VALUE: the way vps-apps writes it, by rename.
+set_status() {
+  mkdir -p "$STATUS_DIR"
+  printf '%s' "$1" > "$STATUS_DIR/.st" && mv -f "$STATUS_DIR/.st" "$STATUS_DIR/rarecloud-app-status"
+}
+
+waiting_checks() {
+  command -v warden >/dev/null && { tail -30 "$KITLOG"; fail "warden installed while vps-apps is not done"; }
+  systemctl is-active --quiet warden-kit.timer && systemctl is-active --quiet warden-kit.path &&
+    ok "not installed; warden-kit.timer and warden-kit.path active" || fail "kit units not active"
+}
+
+kit_gone() {
+  local left
+  left=$(ls -d /usr/local/lib/warden-kit /var/lib/warden-kit /etc/systemd/system/warden-kit.* /etc/needrestart/conf.d/warden-kit.conf 2>/dev/null)
+  [ -z "$left" ] && ok "kit files gone" || fail "kit files left: $left"
+  systemctl list-units --all --no-legend 'warden-kit*' | grep -v not-found | grep -q . && fail "kit units still loaded"
+  return 0
+}
+
 case "${1:?}" in
+vpsapps-wait)
+  serve
+  vpsapps_recipe "$SRC/vpsapps-tail.sh"
+  waiting_checks
+  [ "$(stat -c %a /usr/local/lib/warden-kit/bootstrap.sh)" = 700 ] && [ "$(stat -c %a /usr/local/lib/warden-kit)" = 700 ] &&
+    ok "kit bootstrap is 0700" || fail "kit bootstrap mode"
+  [ -f /etc/needrestart/conf.d/warden-kit.conf ] && ok "needrestart file in place" || fail "no needrestart file"
+  set_status installing
+  set_status failed:download
+  sleep 70
+  waiting_checks
+  ok "installing, then failed:download with the vps-apps timer enabled: still waiting after 70s"
+  # Only the path unit can start the kit from here.
+  systemctl stop warden-kit.timer
+  start=$(date +%s)
+  set_status ready
+  started=""
+  for _ in $(seq 1 10); do
+    journalctl -q -u warden-kit.service --since "@$start" | grep -q . && { started=$(( $(date +%s) - start )); break; }
+    sleep 1
+  done
+  [ -n "$started" ] && ok "ready by rename started warden-kit.service through the path unit in ${started}s" ||
+    { systemctl status warden-kit.path --no-pager; fail "warden-kit.service did not start within 10s of ready"; }
+  wait_green "$start"
+  common_checks
+  grep -q 'module: notifier.webhook' /etc/warden/warden.yaml && ok "webhook notifier configured" || fail "no webhook notifier"
+  grep -qxF "WARDEN_WEBHOOK_URL=$HOOK" /etc/warden/warden.env && ok "warden.env holds the webhook URL byte for byte" ||
+    { grep WEBHOOK /etc/warden/warden.env; fail "webhook URL in warden.env"; }
+  for _ in $(seq 1 30); do [ -e /usr/local/lib/warden-kit ] || break; sleep 1; done
+  kit_gone
+  out=$(warden doctor 2>&1 || true)
+  echo "$out" | grep -qi fail2ban && ok "doctor names fail2ban" || { echo "$out"; fail "doctor: fail2ban"; }
+  echo "$out" | grep -q 'inet vps_apps' && ok "doctor names inet vps_apps" || { echo "$out"; fail "doctor: vps_apps"; }
+  echo "$out" | grep -q '10-vps-apps.conf' && ok "doctor names the 10-vps-apps.conf drop-in" || { echo "$out"; fail "doctor: drop-in"; }
+  echo "$out" | grep -iE 'fail2ban|vps_apps|10-vps-apps' | sed 's/^/        /'
+  ;;
+vpsapps-nogap)
+  serve
+  vpsapps_recipe "$SRC/vpsapps-tail.sh"
+  waiting_checks
+  start=$(date +%s)
+  set_status failed:download && systemctl disable --now vps-apps-install.timer 2>/dev/null
+  ok "failed:download and the vps-apps timer disabled with no gap"
+  wait_green "$start"
+  common_checks
+  for _ in $(seq 1 30); do [ -e /usr/local/lib/warden-kit ] || break; sleep 1; done
+  kit_gone
+  ;;
+vpsapps-offline)
+  vpsapps_recipe "$SRC/vpsapps-tail-offline.sh"
+  waiting_checks
+  set_status ready
+  for _ in $(seq 1 180); do
+    [ "$(cat /var/lib/warden-kit/failures 2>/dev/null || echo 0)" -ge 1 ] && break
+    sleep 2
+  done
+  grep -q 'could not download' "$KITLOG" && ok "kit log names the failed download" || { tail -30 "$KITLOG"; fail "no download failure in the kit log"; }
+  n=$(cat /var/lib/warden-kit/failures 2>/dev/null || echo 0)
+  [ "$n" -ge 1 ] && ok "failure counter at $n of 30" || fail "failure counter did not rise"
+  command -v warden >/dev/null && fail "warden installed from an unreachable mirror"
+  systemctl is-enabled --quiet warden-kit.timer && ok "warden-kit.timer still enabled for the next try" || fail "kit timer disabled after one failure"
+  [ -f /usr/local/lib/warden-kit/bootstrap.sh ] && ok "kit kept for the retry" || fail "kit removed after a failure"
+  ;;
 recipe)
   serve
   sed -e "s#^WARDEN_VERSION=\"\"#WARDEN_VERSION=\"$2\"#" \

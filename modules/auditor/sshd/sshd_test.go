@@ -89,6 +89,38 @@ func TestFindingsCarryFixes(t *testing.T) {
 	}
 }
 
+// Keys names exactly the keywords the fixes set.
+func TestKeysMatchFixes(t *testing.T) {
+	got := map[string]bool{}
+	for _, conf := range []string{
+		"PermitEmptyPasswords yes\nPermitRootLogin yes\nPasswordAuthentication yes\nX11Forwarding yes\nMaxAuthTries 6\n",
+		"PasswordAuthentication no\nUsePAM yes\nKbdInteractiveAuthentication yes\n",
+	} {
+		p := filepath.Join(t.TempDir(), "sshd_config")
+		if err := os.WriteFile(p, []byte(conf), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		fs, err := (&Auditor{path: p}).Audit(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range fs {
+			if f.Fix != nil {
+				got[f.Fix.Key] = true
+			}
+		}
+	}
+	for _, k := range Keys {
+		if !got[k] {
+			t.Errorf("Keys has %s, but no fix sets it", k)
+		}
+		delete(got, k)
+	}
+	for k := range got {
+		t.Errorf("a fix sets %s, but Keys lacks it", k)
+	}
+}
+
 // warden's own drop-in: a hand edit, and a fix another file overrides.
 func TestDrift(t *testing.T) {
 	dir := t.TempDir()

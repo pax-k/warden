@@ -19,6 +19,18 @@ func init() {
 	module.DeclareSends("auditor.sshd", module.SendsNothing, "")
 }
 
+// Keys are the sshd keywords the auditor's fixes set, as warden harden
+// apply writes them to its drop-in. doctor uses them to name another file
+// that sets one first.
+var Keys = []string{
+	"PermitEmptyPasswords",
+	"PermitRootLogin",
+	"PasswordAuthentication",
+	"KbdInteractiveAuthentication",
+	"X11Forwarding",
+	"MaxAuthTries",
+}
+
 type config struct {
 	Path string `yaml:"path"`
 }
@@ -100,6 +112,15 @@ func (a *Auditor) Audit(context.Context) ([]model.Finding, error) {
 		}
 		return nil, err
 	}
+	fs := Check(cfg)
+	return append(fs, a.drift(cfg)...), nil
+}
+
+// Check returns the findings for an effective sshd config (lower-cased
+// keys and values, as Parse returns them), without the drift checks on
+// warden's drop-in. Every finding it returns carries a Fix. doctor uses it
+// to tell whether warden harden would plan a fix for a key.
+func Check(cfg map[string]string) []model.Finding {
 	get := func(k, def string) string {
 		if v, ok := cfg[k]; ok {
 			return v
@@ -134,12 +155,11 @@ func (a *Auditor) Audit(context.Context) ([]model.Finding, error) {
 		add("x11-forwarding", model.SevLow, "X11Forwarding is enabled", "Set X11Forwarding no unless needed",
 			fix("X11Forwarding", "no", ""))
 	}
-	fs = append(fs, a.drift(cfg)...)
 	if n, err := strconv.Atoi(get("maxauthtries", "6")); err == nil && n > 4 {
 		add("max-auth-tries", model.SevInfo, "MaxAuthTries is "+strconv.Itoa(n), "Set MaxAuthTries 3",
 			fix("MaxAuthTries", "3", ""))
 	}
-	return fs, nil
+	return fs
 }
 
 // drift reports warden's own drop-in (written by warden harden apply)

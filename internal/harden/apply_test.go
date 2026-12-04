@@ -54,12 +54,9 @@ func (h *fakeHost) run(name string, args ...string) ([]byte, error) {
 			b.WriteString(k + " " + v + "\n")
 		}
 		for _, s := range order {
-			if !s.inMatch && !seen[s.key] {
-				seen[s.key] = true
-				raw, _ := os.ReadFile(filepath.Join(h.root, s.file))
-				line := strings.Split(string(raw), "\n")[s.line-1]
-				_, v := splitKeyword(strings.TrimSpace(line))
-				b.WriteString(s.key + " " + strings.ToLower(v) + "\n")
+			if !s.InMatch && !seen[s.Key] {
+				seen[s.Key] = true
+				b.WriteString(s.Key + " " + strings.ToLower(s.Value) + "\n")
 			}
 		}
 		return []byte(b.String()), nil
