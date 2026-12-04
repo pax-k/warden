@@ -19,6 +19,18 @@ func init() {
 	module.DeclareSends("auditor.sshd", module.SendsNothing, "")
 }
 
+// Keys are the sshd keywords the auditor's fixes set, as warden harden
+// apply writes them to its drop-in. doctor uses them to name another file
+// that sets one first.
+var Keys = []string{
+	"PermitEmptyPasswords",
+	"PermitRootLogin",
+	"PasswordAuthentication",
+	"KbdInteractiveAuthentication",
+	"X11Forwarding",
+	"MaxAuthTries",
+}
+
 type config struct {
 	Path string `yaml:"path"`
 }

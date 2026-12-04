@@ -5,8 +5,6 @@
 package harden
 
 import (
-	"bufio"
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -15,11 +13,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/pax-k/warden/internal/setup"
 	"github.com/pax-k/warden/pkg/model"
 )
 
@@ -28,7 +26,6 @@ import (
 const (
 	SSHDDropIn = "/etc/ssh/sshd_config.d/10-warden.conf"
 	SysctlFile = "/etc/sysctl.d/99-warden.conf"
-	sshdConfig = "/etc/ssh/sshd_config"
 	sysctlConf = "/etc/sysctl.conf"
 )
 
@@ -129,90 +126,11 @@ func Build(root string, findings []model.Finding, now time.Time) (*Plan, error) 
 	return plan, nil
 }
 
-// setting is one keyword as sshd reads it.
-type setting struct {
-	key, file string
-	line      int
-	inMatch   bool
-}
-
-// sshdOrder walks sshd_config the way sshd reads it (Include expanded in
-// place, files of a glob in name order), with warden's drop-in present with
-// the given lines even if it doesn't exist yet. It reports whether the
-// drop-in is read at all.
-func (p *planner) sshdOrder(dropIn []string) ([]setting, bool, error) {
-	var out []setting
-	reached := false
-	// cond is true inside a Match block of an including file: an Include
-	// there applies only to the matching connections.
-	var walk func(name string, depth int, lines []string, cond bool) error
-	walk = func(name string, depth int, lines []string, cond bool) error {
-		if depth > 8 {
-			return nil
-		}
-		if lines == nil {
-			b, err := p.read(name)
-			if err != nil {
-				if name == sshdConfig {
-					return err
-				}
-				return nil // missing or unreadable include: listed as partial
-			}
-			sc := bufio.NewScanner(bytes.NewReader(b))
-			for sc.Scan() {
-				lines = append(lines, sc.Text())
-			}
-		}
-		inMatch := cond
-		for i, raw := range lines {
-			line := strings.TrimSpace(raw)
-			if line == "" || line[0] == '#' {
-				continue
-			}
-			k, v := splitKeyword(line)
-			switch k {
-			case "match":
-				inMatch = cond || !strings.EqualFold(v, "all")
-				continue
-			case "include":
-				for _, pat := range strings.Fields(v) {
-					if !path.IsAbs(pat) {
-						pat = path.Join("/etc/ssh", pat)
-					}
-					matches, _ := filepath.Glob(filepath.Join(p.root, pat))
-					files := make([]string, 0, len(matches)+1)
-					for _, m := range matches {
-						rel, _ := filepath.Rel(p.root, m)
-						files = append(files, "/"+filepath.ToSlash(rel))
-					}
-					if ok, _ := path.Match(pat, SSHDDropIn); ok && !slices.Contains(files, SSHDDropIn) {
-						files = append(files, SSHDDropIn)
-					}
-					sort.Strings(files)
-					for _, f := range files {
-						if f == SSHDDropIn {
-							// Inside a Match block the drop-in would apply to
-							// some connections only: not reached.
-							reached = reached || !inMatch
-							p.read(SSHDDropIn)
-							if err := walk(f, depth+1, dropIn, inMatch); err != nil {
-								return err
-							}
-							continue
-						}
-						if err := walk(f, depth+1, nil, inMatch); err != nil {
-							return err
-						}
-					}
-				}
-				continue
-			}
-			out = append(out, setting{key: k, file: name, line: i + 1, inMatch: inMatch})
-		}
-		return nil
-	}
-	err := walk(sshdConfig, 0, nil, false)
-	return out, reached, err
+// sshdOrder is setup.SSHDOrder below the planner's root, with warden's
+// drop-in holding dropIn. Every file it reaches goes through p.read, so
+// the plan's Sources and Partial list them.
+func (p *planner) sshdOrder(dropIn []string) ([]setup.SSHDSetting, bool, error) {
+	return setup.SSHDOrder(p.root, p.read, filepath.Glob, SSHDDropIn, dropIn)
 }
 
 func (p *planner) sshd(fixes []Entry) ([]Entry, string, error) {
@@ -224,7 +142,7 @@ func (p *planner) sshd(fixes []Entry) ([]Entry, string, error) {
 	newLines := mergeLines(current, want, func(l string) string { k, _ := splitKeyword(l); return k })
 	order, reached, err := p.sshdOrder(newLines)
 	if err != nil {
-		return nil, "", fmt.Errorf("read %s: %w", sshdConfig, err)
+		return nil, "", fmt.Errorf("read %s: %w", setup.SSHDConfig, err)
 	}
 	var applied []string
 	for i := range fixes {
@@ -234,14 +152,14 @@ func (p *planner) sshd(fixes []Entry) ([]Entry, string, error) {
 			e.Status, e.Reason = StatusSkipped, "sshd_config does not include "+SSHDDropIn+" outside a Match block; add \"Include /etc/ssh/sshd_config.d/*.conf\" at its top"
 			continue
 		}
-		var first *setting
-		var match *setting
+		var first *setup.SSHDSetting
+		var match *setup.SSHDSetting
 		for j := range order {
 			s := &order[j]
-			if s.key != key {
+			if s.Key != key {
 				continue
 			}
-			if s.inMatch {
+			if s.InMatch {
 				if match == nil {
 					match = s
 				}
@@ -252,10 +170,10 @@ func (p *planner) sshd(fixes []Entry) ([]Entry, string, error) {
 			}
 		}
 		switch {
-		case first != nil && first.file != SSHDDropIn:
-			e.Status, e.Reason = StatusOverridden, fmt.Sprintf("%s:%d sets %s first, and sshd keeps the first value", first.file, first.line, e.Fix.Key)
+		case first != nil && first.File != SSHDDropIn:
+			e.Status, e.Reason = StatusOverridden, fmt.Sprintf("%s:%d sets %s first, and sshd keeps the first value", first.File, first.Line, e.Fix.Key)
 		case match != nil:
-			e.Status, e.Reason = StatusOverridden, fmt.Sprintf("a Match block at %s:%d also sets %s for some users", match.file, match.line, e.Fix.Key)
+			e.Status, e.Reason = StatusOverridden, fmt.Sprintf("a Match block at %s:%d also sets %s for some users", match.File, match.Line, e.Fix.Key)
 		case e.Fix.Risk != "":
 			e.Status, e.Reason = StatusRisky, e.Fix.Risk
 		default:
@@ -404,12 +322,4 @@ func sysctlKey(l string) string {
 }
 
 // splitKeyword is sshd's "Keyword value" / "Keyword=value", lower-cased key.
-func splitKeyword(line string) (string, string) {
-	i := strings.IndexAny(line, " \t=")
-	if i < 0 {
-		return strings.ToLower(line), ""
-	}
-	k, rest := line[:i], strings.TrimLeft(line[i:], " \t")
-	rest = strings.TrimPrefix(rest, "=")
-	return strings.ToLower(k), strings.Join(strings.Fields(rest), " ")
-}
+func splitKeyword(line string) (string, string) { return setup.SSHDKeyword(line) }
