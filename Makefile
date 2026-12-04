@@ -15,7 +15,7 @@ YARA_SETS := \
 # Release architectures, from release-facts.env (the one list).
 ARCHES   := $(shell . ./release-facts.env && echo $$WARDEN_ARCHES)
 
-.PHONY: demo-v0.3 demo-mvp cve-pack yara-packs build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke vm-lab vm-lab-matrix vm-lab-upgrade vm-lab-kit vm-lab-destroy replay clean corpus notices check-notices
+.PHONY: demo-v0.3 demo-mvp cve-pack yara-packs build build-ui web web-check gen-types check-types dev dev-live dev-claude test vet lint cross itest smoke vm-lab vm-lab-matrix vm-lab-upgrade vm-lab-kit vm-lab-destroy replay clean corpus notices check-notices vpsapps-tail
 
 build:
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/warden
@@ -158,6 +158,12 @@ replay: build
 
 clean:
 	rm -rf bin dist internal/web/dist
+
+# Regenerate deploy/rarecloud/warden-vpsapps-tail.sh, the vps-apps recipe
+# tail, from warden-bootstrap.sh.
+vpsapps-tail:
+	sh scripts/render-vpsapps-tail.sh > deploy/rarecloud/warden-vpsapps-tail.sh.tmp
+	mv deploy/rarecloud/warden-vpsapps-tail.sh.tmp deploy/rarecloud/warden-vpsapps-tail.sh
 
 # Regenerate traffic corpora for rule tests: Nuclei and OWASP CRS attacks, a
 # benign WordPress crawl (Docker, Go, network). CORPUS_SETS picks sets.
