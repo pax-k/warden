@@ -1,7 +1,7 @@
 [Unit]
 Description=warden daemon (log detection, audits, reporting)
 Documentation=https://github.com/pax-k/warden
-After=network-online.target warden-enforcer.service
+After=network-online.target warden-enforcer.service docker.service containerd.service
 Wants=network-online.target warden-enforcer.service
 # `systemctl reload warden` also reloads never_touch and max_ttl in the
 # enforcer, so both processes check the same list.
