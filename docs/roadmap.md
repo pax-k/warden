@@ -75,6 +75,10 @@ there ([blueprint](milestone-blueprint.md) Step 5).
 | v0.4 Production on RareCloud | [roadmap-released.md](roadmap-released.md#v04-production-on-rarecloud--released-as-v040) |
 | v0.5 MVP | [roadmap-released.md](roadmap-released.md#v05-mvp--released-as-v050) |
 
+v0.5.1 (2026-12-04) is a point release between milestones: v0.5.0 plus the
+first v0.6 work, the dpkg-lock fix (#301) and Z1 (#302), so RareCloud can
+use the vps-apps recipe tail. It moves no section.
+
 ## Later
 
 Installing on Linux, Docker and Kubernetes (packages, `warden init`/`doctor`,

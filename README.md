@@ -10,14 +10,17 @@ deterministic policy decides, and a tiny root process executes.** The LLM is
 optional and read-only. Today it never bans anyone on its own. From v0.7 it
 can, but only under a policy rule you write ([ADR 0015](docs/adr/0015-model-autonomy-under-policy.md)).
 
-> **Status:** v0.5.0 is the latest release (the MVP: host baselines, crash
+> **Status:** v0.5.1 is the latest release: v0.5.0 plus the RareCloud
+> vps-apps recipe tail, the installer's wait for the dpkg lock and the
+> dashboard's Intel page. v0.5.0 was the MVP (host baselines, crash
 > and exec events, runtime and YARA file audits tied to web traffic, Jev as a
 > second decision model, the proactive agent and its Inbox, `warden harden`,
 > and `warden hub` for a few hosts; each new feature off, in monitor or in
 > shadow until you turn it on). Tested end to end in containers and on the
 > local VM lab under systemd (Debian 12, Ubuntu 22.04 and 24.04 on arm64;
-> upgrades from v0.4.0; `make demo-mvp` on two VMs), not yet on RareCloud
-> hosts or busy internet-facing servers.
+> upgrades from v0.4.0 and v0.5.0; `make demo-mvp` on two VMs; the vps-apps
+> recipe tail on a stand-in recipe), not yet on RareCloud hosts or busy
+> internet-facing servers.
 > warden always starts in **dry-run**: it records
 > what it would do until you switch it to enforce. See the
 > [CHANGELOG](CHANGELOG.md).
@@ -191,7 +194,7 @@ for the dashboard, `WARDEN_VERSION`, …), so the same line works in
 cloud-init. Packages, first-boot recipes, verifying a release by hand and
 uninstalling: [docs/install.md](docs/install.md).
 
-Releases up to v0.5.0 have no cosign signature. On a host with cosign
+Releases up to v0.5.1 have no cosign signature. On a host with cosign
 installed, `install.sh` stops on these releases with "the release has no
 signature". Until a signed release exists, run `install.sh` on a host
 where cosign is not on `PATH`, or install the

@@ -91,14 +91,14 @@ fails is in [docs/failure-modes.md](docs/failure-modes.md).
 
 ## Verifying releases
 
-Releases v0.1.0 to v0.5.0 were built locally. They are not signed and have
+Releases v0.1.0 to v0.5.1 were built locally. They are not signed and have
 no SBOM. Check a download against the release's `checksums.txt`:
 
 ```bash
 sha256sum --ignore-missing -c checksums.txt
 ```
 
-On releases v0.3.0 to v0.5.0, `scripts/install.sh` stops when cosign is
+On releases v0.3.0 to v0.5.1, `scripts/install.sh` stops when cosign is
 installed, because they have no `checksums.txt.sigstore.json`. To install
 0.5.x, run install.sh without cosign on the path, or install the .deb or
 .rpm directly ([docs/install.md](docs/install.md)).

@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+## v0.5.1 — 2026-12-04
+
+A point release between milestones, for RareCloud's vps-apps servers. It
+carries the first work of the v0.6 cycle: a recipe tail that installs
+warden only after the vps-apps app install is done, `warden doctor` lines
+for what vps-apps sets up beside warden, the installer's wait for the dpkg
+lock, and the dashboard catching up with v0.4 and v0.5 (a new Intel page).
+Nothing is on by default that was off, and a host upgraded from v0.5.0 makes
+the same detection and policy decisions as before. v0.6.0 stays the next
+milestone release.
+
+### Upgrading from v0.5.0
+- No store migration: the schema stays at 15.
+- No new config key and no changed default. Your config is not changed.
+- Two units change. `warden.service` starts after `docker.service` and
+  `containerd.service` (ordering only), and `warden-runtime.service` sets
+  `IPAddressDeny=any`. The packages replace both; after a manual install,
+  copy both units and run `systemctl daemon-reload`.
+- `auditor.sysctl` finding titles changed, so each open sysctl finding
+  shows once as resolved and as new in the next audit: exporters receive
+  them again, and the agent's posture job runs once if the agent is on.
+- A restart no longer resets the day's LLM token counts, so
+  `llm.daily_tokens` and `agent.daily_token_budget` can run out sooner on
+  a day with a restart, the upgrade day included.
+- `warden doctor` runs four new checks: fail2ban, other nftables tables,
+  sshd drop-ins and the Docker mask. They print Info or Warn lines (one
+  Warn per sshd key another file sets first) and never a Fail, so its exit
+  status does not change.
+- Like v0.5.0, the release is built locally and not signed (#168). On a
+  host with `cosign` installed, `install.sh` refuses an unsigned release:
+  install the `.deb` or `.rpm` directly there.
+
 ### Fixed
 - `install.sh` waits up to 10 minutes for the dpkg lock and tries a failed
   install once more, so it no longer fails on a first boot while
@@ -22,11 +54,9 @@
   `kernel.randomize_va_space = 0 (full ASLR)`, where 0 means ASLR is off.
   The title is part of a finding's identity, so after the upgrade each open
   sysctl finding shows once as resolved and as new in the next audit.
-- Decisions and System say what the analyst does: judges incidents, only
-  summarises audits, or is replaced by the agent's Investigate job, instead
-  of a bare "off".
-- `GET /v1/harden/plan` plans against the tree `auditor.sshd` reads (its
-  `etc/ssh/sshd_config` root), not always `/`.
+- System, and the new Decisions page, say what the analyst does: judges
+  incidents, only summarises audits, or is replaced by the agent's
+  Investigate job, instead of a bare "off".
 - Posture says "no auditors configured" when none are, instead of "found
   nothing".
 
@@ -40,8 +70,9 @@
   soon as the status file changes. Then it installs warden in dry-run and
   removes the kit, settings included. After 3 hours it installs anyway;
   after 30 failed runs it gives up and keeps the kit so you can run it
-  again, counting from 0. `scripts/render-vpsapps-tail.sh KEY=VALUE ...` fills the settings.
-  A plain recipe or cloud-init run still installs at once.
+  again, counting from 0. `scripts/render-vpsapps-tail.sh KEY=VALUE ...`
+  fills the settings. A plain recipe or cloud-init run still installs at
+  once.
 - `warden doctor` names what bans or changes sshd beside warden: fail2ban
   and its sshd jail's ban time next to warden's first ban; other nftables
   tables with an input or prerouting chain (`inet vps_apps`); a warning
@@ -63,13 +94,14 @@
   reason, and its containers. Events filter on every kind, including
   `service.fault`, `proc.exec`, `file.created`, `file.yara` and
   `host.harden`. Posture shows the hardening plan for the sshd and sysctl
-  findings (`GET /v1/harden/plan`, read only: applying stays
-  `sudo warden harden apply`) with the applies recorded on the host, the
-  YARA scan's last run, unrun packs and queue (`GET /v1/scan/status`), and
-  the running services from `auditor.runtime`. A new **Decisions** page
-  lists the whole decision log and every label, per model with failures,
-  tokens, latency and how often you marked it right or wrong, and says
-  whether the cascade is off, in shadow or on. System lists the config
+  findings (`GET /v1/harden/plan`, read only, planned against the tree
+  `auditor.sshd` reads; applying stays `sudo warden harden apply`) with
+  the applies recorded on the host, the YARA scan's last run, unrun packs
+  and queue (`GET /v1/scan/status`), and the running services from
+  `auditor.runtime`. A new **Decisions** page lists the whole decision log
+  and every label, per model with failures, tokens, latency and how often
+  you marked it right or wrong, and says whether the cascade is off, in
+  shadow or on. System lists the config
   files merged, the exporters, the scorer, and what each enabled module
   sends off the host. `GET /v1/config` gains `layers`, `profiles`,
   `outbound`, `exporters`, `scorer` and a `sends` label per module.
@@ -93,6 +125,13 @@
   relicensed from MIT to Apache-2.0, like the rest of the repository. Its
   findings name Apache-2.0 as the rule's licence. The pack version stays 1,
   so a pack you promoted stays promoted.
+
+### Dependencies
+- Go: anthropic-sdk-go v2.15.0, expr v1.18.1, netlink v1.11.2 (warden's
+  netlink code now uses `binary.NativeEndian` instead of `nlenc`), modernc
+  sqlite v1.63.0, x/net v0.55.0.
+- Dashboard: patch and minor updates of react-query, react-virtual,
+  lucide-react, tailwind-merge, biome, vitest and the React and Node types.
 
 ## v0.5.0 — 2026-11-19
 
