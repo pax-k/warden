@@ -199,6 +199,31 @@ On a `release/vX.Y.0` branch:
 - [ ] Merge, tag `vX.Y.0` on `main`, let the release workflow build, sign and publish; check the release assets and checksums.
 - [ ] **While GitHub Actions is down (#168): build locally**, as for v0.3.0. Run `git tag -a vX.Y.0 -m "vX.Y.0"` on the merge commit, then `git push origin vX.Y.0`, then `GITHUB_TOKEN=$(gh auth token) goreleaser release --clean --skip=sign,sbom`. The release notes start with the "Built locally, not signed" paragraph from v0.3.0, which tells hosts with cosign how to install the `.deb` directly. Check that the assets match v0.3.0's list (archives, `.deb`, `.rpm`, `checksums.txt`, `install.sh`, the RareCloud scripts).
 
+### A point release between milestones
+
+When a host needs merged work before its milestone ends (v0.5.1 shipped the
+dpkg-lock fix and Z1 for RareCloud), cut `vX.Y.Z` from `main`, with Z one
+above the last release, on a `release/vX.Y.Z` branch:
+
+- [ ] It ships everything on `main`. Check what that is first: `git log
+  --first-parent vX.Y.(Z-1)..origin/main`, no half-merged phase, and every
+  migration, new config key, default and unit change since the last
+  release listed under `### Upgrading from vX.Y.(Z-1)`.
+- [ ] CHANGELOG: `## Unreleased` → `## vX.Y.Z — <date>` with a short
+  summary that says it is a point release, and a fresh empty
+  `## Unreleased` on top. Dependency bumps get a `### Dependencies` entry.
+- [ ] `var version` in `cmd/warden/main.go`, README status line, a
+  progress-log line in the milestone's brief, one line under the roadmap's
+  Released table. No roadmap section moves.
+- [ ] Verify on the merge commit, on fresh VMs: `make vet test lint cross
+  check-types check-notices web-check`, `make itest smoke`,
+  `make vm-lab-matrix`, `WARDEN_UPGRADE_FROM=<last release> make
+  vm-lab-upgrade`, and the labs of what the release is for.
+- [ ] Tag, build and check the assets as above. A normal release, not a
+  pre-release: `install.sh` and the bootstrap install
+  `releases/latest`, and a pre-release never becomes latest. The next
+  milestone release keeps its `vX.(Y+1).0` and tests upgrades from this one.
+
 ## Step 6: close out
 
 - [ ] GitHub milestone closed with 0 open issues.
