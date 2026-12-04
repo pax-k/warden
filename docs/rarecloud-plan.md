@@ -199,7 +199,8 @@ vps-apps set up.
     bootstrap today. The quoted heredoc stops the recipe's shell from
     expanding a value, but the bootstrap's own `sh` still reads the
     settings as double-quoted assignments. So the endpoint single-quotes
-    each value and rejects one holding `'` or a newline. The render script
+    each value and rejects one holding `'`, a newline, `{{` or `}}`
+    (Virtualizor fills `{{...}}` anywhere in a recipe). The render script
     documents that rule, and its test checks a value with `$(…)` stays
     text.
   - The recipe runs under `set -eu` and `umask 077`. The tail is one
@@ -219,8 +220,10 @@ vps-apps set up.
   `failed:*` with the timer still enabled is retried, so it doesn't count.
   - The bootstrap starts with `umask 022`, whichever umask called it. Right
     after its "already installed" check, and before the DNS wait, it checks
-    for `/etc/vps-apps/env`. On any other host, or once vps-apps is done, it
-    installs as today.
+    for `/etc/vps-apps/env`. The wait applies only when it runs from
+    `/usr/local/lib/warden-kit/bootstrap.sh`, where the tail puts it. The
+    plain bootstrap as a recipe or user-data, any other host, or a run
+    after vps-apps is done installs as today.
   - When vps-apps is not done, the bootstrap writes `warden-kit.service`
     (oneshot, runs `/usr/local/lib/warden-kit/bootstrap.sh`) and
     `warden-kit.timer` (`OnBootSec=1min`, `OnUnitInactiveSec=1min`,
@@ -259,9 +262,10 @@ vps-apps set up.
     the first run (a stamp in `/var/lib/warden-kit/`), the bootstrap logs it
     and installs anyway, so SSH is watched. vps-apps' own budget is 45
     minutes, so this is only for a host where its timer was stopped by hand.
-    After 30 failed `install.sh` runs, the bootstrap logs "giving up" and
-    disables the timer. It keeps `/usr/local/lib/warden-kit` (root, 0700,
-    holding the settings), so an operator can fix the cause and run it
+    After 30 failed runs once vps-apps is done (DNS, download, checksum or
+    `install.sh`, counted in `/var/lib/warden-kit/failures`), the bootstrap
+    logs "giving up" and disables the timer and the path unit. It keeps
+    `/usr/local/lib/warden-kit` (root, 0700, holding the settings), so an operator can fix the cause and run it
     again; the log line says so.
   - Installing after Docker exists keeps the `InaccessiblePaths` mask in
     place on the first start. For later boots, `warden.service` gets
@@ -288,9 +292,10 @@ vps-apps set up.
   - **Warn:** an sshd drop-in read before `10-warden.conf` sets a key that
     harden manages (`10-vps-apps.conf`: `PasswordAuthentication yes`), so
     `warden harden apply` skips that key. harden imports `internal/setup`,
-    so setup can't import harden: the Include-order walk (`sshdOrder` in
-    `internal/harden/harden.go`) moves to `internal/setup/sshd.go`, and
-    harden calls it from there.
+    so setup can't import harden: the Include-order walk is shared as
+    `setup.SSHDOrder` in `internal/setup/sshd.go`, which takes read and
+    glob callbacks. harden's `sshdOrder` passes its own read, so the plan
+    still records every file it read.
   - **Warn:** Docker is running (`systemctl is-active docker`), but a path in
     `warden.service`'s `InaccessiblePaths` that exists now is not masked in
     the daemon's `/proc/<MainPID>/mountinfo`: "restart warden". The check
@@ -301,11 +306,11 @@ vps-apps set up.
   in dry-run.
 
 Failure modes: warden is not installed while the kit waits, so there is no
-daemon to report on the wait. The signals are `warden-kit.timer` being
-active and the kit log, which gets a line on each change: waiting, vps-apps
-done, the 3-hour budget used, an `install.sh` failure, giving up. Add a
-failure-modes.md row with those signals. The doctor lines above are new
-Info and Warn results, not failure paths.
+daemon to report on the wait. The signals are `warden-kit.timer` and
+`warden-kit.path` being active and the kit log, which gets a line on each
+change: waiting, vps-apps done, the 3-hour budget used, a failed run,
+giving up. Add a failure-modes.md row with those signals. The doctor lines
+above are new Info and Warn results, not failure paths.
 
 Tests:
 - doctor unit tests with a fake `System`: a fail2ban jail; a
@@ -322,27 +327,29 @@ Tests:
   rendered with `$(touch x)` in it stays text when the bootstrap runs, and
   one with `'` is refused.
 
-Proof: the `kit` VM scenario with a stand-in for vps-apps.
+Proof: `scripts/vm-lab.sh vpsapps` (also run at the end of `kit`), each
+case on a fresh clone of one Ubuntu 24.04 VM, with a stand-in for vps-apps.
 - The stand-in recipe runs under `set -eu` and `umask 077`. It writes
   `/etc/vps-apps/env`, installs fail2ban, adds a `vps_apps` table and
-  `10-vps-apps.conf`, enables a dummy `vps-apps-install.timer`, and sets
-  the status to `installing`. Then it runs the tail, with a webhook URL and
-  an API key in the settings.
-- warden is not installed and `warden-kit.timer` is active. The bootstrap
-  is 0700 and the needrestart file is there. `failed:download` with the
-  timer enabled still doesn't install it.
-- Setting the status to `ready` and disabling the timer installs and starts
-  warden within two minutes. `warden.yaml` is in dry-run with the webhook
-  notifier, and `warden.env` (0600) holds the URL and the key. The kit
-  timer, units, needrestart file and `/usr/local/lib/warden-kit` are gone.
-  `warden doctor`, run as root, names fail2ban, `vps_apps` and the drop-in.
-- On another fresh VM, writing `ready` by atomic rename, as vps-apps'
-  `write_status` does, starts `warden-kit.service` within 10 seconds,
-  through the path unit rather than the timer.
-- On another fresh VM, writing `failed:download` and disabling the timer in
+  `10-vps-apps.conf`, and enables a dummy `vps-apps-install.timer`. Then it
+  runs the tail, with a webhook URL and an API key in the settings, before
+  any status file exists: vps-apps writes it only from its first timer run.
+- `vpsapps-wait`: warden is not installed and `warden-kit.timer` and
+  `warden-kit.path` are active. The bootstrap is 0700 and the needrestart
+  file is there. `installing`, then `failed:download` with the timer
+  enabled, still don't install it. With `warden-kit.timer` stopped,
+  writing `ready` by atomic rename, as vps-apps' `write_status` does,
+  starts `warden-kit.service` within 10 seconds through the path unit.
+  warden installs and starts within two minutes. `warden.yaml` is in
+  dry-run with the webhook notifier, and `warden.env` (0600) holds the URL
+  and the key. The kit timer, units, needrestart file and
+  `/usr/local/lib/warden-kit` are gone. `warden doctor`, run as root, names
+  fail2ban, `vps_apps` and the drop-in.
+- `vpsapps-nogap`: writing `failed:download` and disabling the timer in
   one command, with no gap, still installs warden within two minutes.
-- On another fresh VM, the stand-in recipe with an unreachable warden
-  mirror still exits 0, and the kit log names the failed download.
+- `vpsapps-offline`: with an unreachable warden mirror the stand-in recipe
+  still exits 0, and the kit log names the failed download and counts a
+  failed run.
 - The existing `recipe` and `cloudinit` scenarios, with no
   `/etc/vps-apps/env`, install at once as today.
 

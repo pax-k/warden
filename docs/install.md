@@ -131,6 +131,43 @@ It saves the non-secret settings to `/etc/warden/init.env`.
 process on a cloud VM can read user-data from the metadata service, so
 read [the key](rarecloud-pilot.md#the-anthropic-key) first.
 
+#### vps-apps servers: the recipe tail
+
+On a RareCloud [vps-apps](https://github.com/RareCloudio/vps-apps) server,
+RareCloud's release endpoint appends
+[deploy/rarecloud/warden-vpsapps-tail.sh](../deploy/rarecloud/warden-vpsapps-tail.sh)
+after the last line of the vps-apps recipe. The tail is the bootstrap above
+in a wrapper that can't fail the recipe. It writes the bootstrap to
+`/usr/local/lib/warden-kit/bootstrap.sh` (root, 0700) and runs it.
+
+Settings are filled in the same block as in the bootstrap. Each value is
+single-quoted, and a value holding `'`, a newline, `{{` or `}}` is refused
+(Virtualizor fills `{{...}}` anywhere in a recipe).
+`scripts/render-vpsapps-tail.sh WARDEN_NEVER_TOUCH=... WARDEN_VERSION=...`
+prints a filled tail and exits 2 on a refused value or an unknown key.
+
+Run from that path on a host with `/etc/vps-apps/env`, the bootstrap waits
+for vps-apps instead of installing at once:
+
+- vps-apps is done when its status reads `ready`, or a `failed:*` that
+  `vps-apps-install.timer` won't retry. Then the bootstrap installs warden
+  in dry-run, as above, and removes the kit: its units, the settings and
+  `/var/lib/warden-kit`.
+- Until then `warden-kit.timer` runs it every minute, and
+  `warden-kit.path` runs it as soon as the status file changes. See it
+  waiting with `systemctl status warden-kit.timer warden-kit.path`.
+- The log is `/var/log/warden-install.log`, with one line on each change:
+  waiting, vps-apps done, installing anyway, a failed run, giving up.
+- If vps-apps is not done after 3 hours, it installs anyway.
+- Every failed run after vps-apps is done (DNS, download, checksum,
+  `install.sh`) counts in `/var/lib/warden-kit/failures`. After 30 it gives
+  up: it disables the timer and path units and keeps
+  `/usr/local/lib/warden-kit`. Fix the cause, remove
+  `/var/lib/warden-kit/failures` so a new failure doesn't give up again at
+  once, then run `sudo sh /usr/local/lib/warden-kit/bootstrap.sh`.
+
+The same bootstrap pasted as a plain recipe or user-data installs at once.
+
 To make an image that each clone sets up for itself, stop the services, run
 `warden reset --for-image` and `cloud-init clean --logs`, then snapshot. On
 the clone's first boot `warden-firstboot.service` runs `warden init --write`

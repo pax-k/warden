@@ -31,6 +31,23 @@
   nothing".
 
 ### Added
+- **A recipe tail for RareCloud vps-apps servers.**
+  `deploy/rarecloud/warden-vpsapps-tail.sh` goes after the last line of the
+  vps-apps recipe. It writes the bootstrap to `/usr/local/lib/warden-kit`
+  (0700) and runs it, and nothing in it can fail the recipe. The bootstrap
+  waits until vps-apps reports `ready` or a failure its timer won't retry:
+  `warden-kit.timer` runs it every minute and `warden-kit.path` runs it as
+  soon as the status file changes. Then it installs warden in dry-run and
+  removes the kit, settings included. After 3 hours it installs anyway;
+  after 30 failed runs it gives up and keeps the kit so you can run it
+  again. `scripts/render-vpsapps-tail.sh KEY=VALUE ...` fills the settings.
+  A plain recipe or cloud-init run still installs at once.
+- `warden doctor` names what bans or changes sshd beside warden: fail2ban
+  and its sshd jail's ban time next to warden's first ban; other nftables
+  tables with an input or prerouting chain (`inet vps_apps`); a warning
+  when an sshd file read before `10-warden.conf` sets a key that
+  `warden harden apply` would fix; and a warning when a Docker path is not
+  masked in the running daemon, which a restart fixes.
 - **Where the intel comes from, in the dashboard.** A new Intel page lists
   every configured IP list with its provider, source, licence, weight, how
   many prefixes it holds, when the copy in use was downloaded and whether it
@@ -69,6 +86,9 @@
   `packs/nuclei-cves.yaml` (v10.5.1, MIT) on `detector.pathprobe`.
 
 ### Changed
+- `warden.service` starts after `docker.service` and `containerd.service`
+  when they exist (ordering only), so its mask on Docker's files is in
+  place from boot.
 - The `warden-webshells` YARA pack (`packs/yara-webshells.yaml`) is
   relicensed from MIT to Apache-2.0, like the rest of the repository. Its
   findings name Apache-2.0 as the rule's licence. The pack version stays 1,
