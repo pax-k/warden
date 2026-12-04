@@ -133,10 +133,16 @@ read [the key](rarecloud-pilot.md#the-anthropic-key) first.
 
 #### vps-apps servers: the recipe tail
 
-On a RareCloud [vps-apps](https://github.com/RareCloudio/vps-apps) server,
-RareCloud's release endpoint appends
+The tail is for recipes you control: a plain Virtualizor or cloud-init
+recipe, or a [vps-apps](https://github.com/RareCloudio/vps-apps) recipe you
+append it to by hand, for example to test. RareCloud's vps-apps orders
+don't carry it: no endpoint appends it, and none will be built. They will
+get warden through vps-apps' own opt-in `--with warden` step, planned as
+[Z8](rarecloud-plan.md#z8-opt-in---with-warden-in-vps-apps-their-repo-v06).
+
+You put
 [deploy/rarecloud/warden-vpsapps-tail.sh](../deploy/rarecloud/warden-vpsapps-tail.sh)
-after the last line of the vps-apps recipe. The tail is the bootstrap above
+after the last line of the recipe. The tail is the bootstrap above
 in a wrapper that can't fail the recipe. It writes the bootstrap to
 `/usr/local/lib/warden-kit/bootstrap.sh` (root, 0700) and runs it.
 

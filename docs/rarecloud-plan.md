@@ -1,15 +1,21 @@
-# Plan: RareCloud vps-apps servers (warden on every app, SSH first, web next)
+# Plan: RareCloud vps-apps servers (warden on any app, SSH first, web next)
 
 Status: Z1 (#302) and the dpkg-lock fix (#301) are built in v0.6, wave 2
-([brief](milestones/v0.6-coverage.md)), and ship early in v0.5.1, a point
-release for RareCloud; Z2–Z6 (#303–#307) are in v0.7. The operator
-placed them on 2026-11-28; see [Order and milestones](#order-and-milestones). Z1 was amended on
+([brief](milestones/v0.6-coverage.md)), and shipped early in v0.5.1, a point
+release for RareCloud. Z8 (#327) and Z9 (#328) are in v0.6, wave 2,
+added on 2026-12-04. Z2–Z6 (#303–#307) are in v0.7. The operator
+placed Z1–Z6 on 2026-11-28; see [Order and milestones](#order-and-milestones). Z1 was amended on
 2026-11-29 to the recipe tail (see [Z1](#z1-vps-apps-hosts-ssh-side) and
 [How warden gets into a vps-apps order](#how-warden-gets-into-a-vps-apps-order)). Z1, Z2 and Z3 were
 amended again on 2026-11-29 after the first reply on
 [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12): the kit
 also wakes on a `.path` unit, and Caddy writes its access log to a file
-rather than to the journal. Phases are marked Z1…Z6.
+rather than to the journal. On 2026-12-04 a vps-apps maintainer said on
+vps-apps#12 that no endpoint appends Z1's tail to vps-apps recipes and none
+will be built. The operator then chose an opt-in `--with warden` step in
+vps-apps for those orders ([Z8](#z8-opt-in---with-warden-in-vps-apps-their-repo-v06),
+[Z9](#z9-wardens-side-of---with-warden-v06)). The tail stays for recipes
+you control. Phases are marked Z1…Z9.
 They build on the RareCloud kit (D5, #172), R6 setup discovery, and in
 v0.7 on H2 (#149), perhaps H1 (#148).
 Background and the business side are in
@@ -23,10 +29,15 @@ how does the D11 pilot (#173) run on those servers?
 
 ## Short answer
 
-Pilot first, integrate after. vps-apps needs no change for SSH, so that
-comes first. RareCloud's recipe for a vps-apps product ends with warden's
-tail: it leaves a timer that installs warden once the vps-apps install is
-done (Z1). `warden doctor` names what vps-apps sets up
+Pilot first, integrate after. warden reads SSH on a vps-apps server with no
+change to vps-apps' logs, so SSH comes first. The customer picks warden
+per order with a checkbox. vps-apps' installer then runs one more step,
+`--with warden`, which installs a pinned warden `.deb` in dry-run before
+the app is reported ready (Z8, one PR in vps-apps). On our side Z9 prints
+the pin for each release and documents the result. No endpoint appends
+Z1's recipe tail to vps-apps orders. The tail still works on recipes you
+control: a plain Virtualizor or cloud-init recipe, or a recipe you append
+it to by hand. `warden doctor` names what vps-apps sets up
 next to warden: fail2ban, the `vps_apps` nftables table, and an sshd
 drop-in that sorts before warden's. A `fix:` makes the installer wait for
 the dpkg lock. The D11 pilot adds vps-apps hosts and runs on that. Web
@@ -67,6 +78,9 @@ vps-apps at `bf93e62` (MIT), checked the same day, and rechecked at
   (`recipe/recipe.sh.tmpl:325-326`). `bin/render-recipe` fills in the app, mode and
   version, and RareCloud's release endpoint uses it
   (`bin/render-recipe:2`). Panel values sit only in quoted heredocs.
+  Corrected on 2026-12-04: there is no such endpoint. Since vps-apps #19
+  each app has one fixed recipe in the panel with `VERSION=stable`
+  (danigeamanu on [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12)).
 - `/etc/needrestart/conf.d/vps-apps.conf` stops needrestart from restarting
   `vps-apps-install.service`, because a restart of a oneshot that runs apt
   waits on the dpkg lock its own apt run holds
@@ -182,6 +196,18 @@ vps-apps at `bf93e62` (MIT), checked the same day, and rechecked at
 Issue #302. Amended on 2026-11-29: the kit now waits from a tail on the
 vps-apps recipe, instead of packaged units and a deferred init. The old
 shape is under [Alternatives considered](#alternatives-considered).
+
+Corrected on 2026-12-04: the premise of "The tail" below was wrong. No
+RareCloud endpoint renders vps-apps recipes or appends the tail, and none
+will be built. Since vps-apps #19 each app has one fixed recipe in the
+panel with `VERSION=stable` (danigeamanu, a vps-apps maintainer, on
+[vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12),
+2026-12-04). The tail is also 13,041 bytes, not about 4 KB. Z1 shipped in
+v0.5.1 and stays valid for plain Virtualizor and cloud-init recipes, and
+for a vps-apps recipe you append it to by hand. vps-apps orders get warden
+from [Z8](#z8-opt-in---with-warden-in-vps-apps-their-repo-v06) instead.
+The text below is kept as built. Removing the kit's vps-apps mode is a
+later follow-up, not part of Z8 or Z9.
 
 An operator who orders a vps-apps server with the kit gets warden installed
 after the app install finishes, in dry-run, with doctor naming what
@@ -364,34 +390,43 @@ docs/install.md (first-boot section), docs/rarecloud-pilot.md,
 docs/failure-modes.md, CHANGELOG.md.
 
 Needs: nothing in warden. RareCloud's endpoint appends the tail; RareCloud
-agreed on 2026-11-29 (see [Open questions](#open-questions)). Gates: none. Merges after #301 (both
+agreed on 2026-11-29 (see [Open questions](#open-questions)). Corrected on
+2026-12-04: no endpoint exists to append it (see the note at the top of
+this section). Gates: none. Merges after #301 (both
 touch the install path), and before Q14 and H2 (`internal/setup/doctor.go`).
 
 ## How warden gets into a vps-apps order
 
-Three shapes, in this order. The first needs no change in vps-apps.
+Three shapes. Shape 2 is the one for vps-apps orders, answered on
+2026-12-04.
 
-1. **Recipe tail (Z1, v0.6).** RareCloud appends warden's tail to the
-   recipe it renders. vps-apps is untouched, and warden waits for it from
-   outside. The cost is that RareCloud owns the append, and the wait
-   depends on vps-apps' status file and timer staying as they are: a
-   `.path` unit on the file, with a timer as the backstop.
-2. **A `--with warden` add-on upstream (the end state).** vps-apps would
-   own an opt-in warden step on any app: a `WITH` key in the recipe's env
-   parser, a step that installs a warden `.deb` pinned by sha256, and
-   warden in `rc status`. There is no wait to poll, and warden shows up in
-   `rc` and the motd. Each warden release then needs a pin-bump PR in
-   vps-apps. vps-apps has no add-on mechanism today
-   (`install.sh:163-210`), so this is upstream's call. It is raised in
-   [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) (opened 2026-11-29, as RareCloud agreed), with the
-   tail as the working example. Nobody has answered on the add-on yet. The
-   issue also asked for a smaller thing: a `/etc/vps-apps/post-finish.d`
-   hook run from the bootstrap's `finish()` (`recipe/recipe.sh.tmpl:96`).
-   The first reply suggested something simpler. warden watches the status
-   file with a `.path` unit, so the bootstrap runs no extra code as root,
-   and vps-apps may add one marker file written last in `finish` for the
-   case the status file doesn't show. Z1 takes the `.path` unit; the hook
-   is dropped.
+1. **Recipe tail (Z1, shipped in v0.5.1): for recipes you control.** The
+   tail goes after the last line of a recipe, and warden waits for
+   vps-apps from outside: a `.path` unit on the status file, with a timer
+   as the backstop. It was planned on the premise that RareCloud's release
+   endpoint would append it to every vps-apps recipe. On 2026-12-04 a
+   vps-apps maintainer said no such endpoint exists or will be built, so
+   the tail is never appended to vps-apps orders. It stays for plain
+   Virtualizor and cloud-init recipes, and for a vps-apps test recipe you
+   append it to by hand.
+2. **`--with warden` in vps-apps (chosen, Z8).** vps-apps owns an opt-in
+   warden step on any app. The customer ticks a box under the app choice.
+   The recipe carries it as an optional `WITH` key, the bootstrap passes
+   `--with warden` to install.sh, and a fatal, retried step installs a
+   warden `.deb` pinned by sha256. `rc status` can show a warden line. There
+   is no wait to poll. Each pin bump is a 3-line PR in vps-apps, opened on
+   request, not on every release (Z9). The issue
+   [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12)
+   (opened 2026-11-29, as RareCloud agreed) raised it with the tail as the
+   working example. On 2026-12-04 danigeamanu, a member of the
+   RareCloudio org, answered: the flag "looks like the better path, not a
+   later one", passed to the installer, with the pinned version riding
+   vps-apps' `stable` channel, and "please send a PR and we'll review it".
+   The issue also asked for a `/etc/vps-apps/post-finish.d` hook; it was
+   dropped for a finish marker, which is in vps-apps' main since #19:
+   `/var/lib/vps-apps/finished`, one line, `ready` or `failed:<reason>`.
+   It is not written when the bootstrap gives up before it has code
+   (`failed:download`, `failed:args`).
 3. **`--app warden` as its own app (later, Z7).** A server whose one app
    is the customer's warden console: the hub's fleet view on the server's
    name, taking pushes from the customer's other warden hosts, with its own
@@ -399,12 +434,14 @@ Three shapes, in this order. The first needs no change in vps-apps.
    vps-apps' `ghrunner` app installs actions/runner natively, checked by
   sha256 (`apps/ghrunner/app.sh:21-27`), rather than as a container. It is a console, not
    protection for other apps: vps-apps runs one app per server, so each
-   workload server still needs Z1. It is a premium tier with no value until
+   workload server still needs Z8. It is a premium tier with no value until
    a customer runs several warden hosts. Z7 is free and not scheduled; it
    comes after Q6 (#266) and a hub unix listener.
 
-Whichever shape installs it, warden is the same: the normal `install.sh`,
-dry-run, rules in monitor, the analyst idle.
+Whichever shape installs it, warden is the same: dry-run, rules in
+monitor, the analyst idle. Shape 1 runs warden's `install.sh`. Shape 2
+installs the pinned `.deb` itself, and the package's postinstall writes
+the same dry-run config.
 
 ## Z2: the Caddy access log in the catalogue (v0.7)
 
@@ -420,7 +457,12 @@ naming it by hand, with gateway addresses and journald drops counted.
   `warden.service` already runs with `SupplementaryGroups=adm`. Under Z1,
   init runs after `ready`, and vps-apps' ready check has made a request by
   then, so the file exists. The rolled files sit next to it, gzipped, and
-  the file source already follows rename rotation.
+  the file source already follows rename rotation. Added on 2026-12-04:
+  under Z8, warden installs after `app_expose` and before the ready check,
+  so init may run before the first request. At phase start, check whether
+  Caddy creates the file when it loads the logger; if not, init needs
+  another sign that the service is there (the directory or the proxy
+  compose file).
 - **Proxied source.** init lists the host's addresses on Docker bridges. The
   rendered parser drops an `http.req` whose `src_ip` is one of them and
   counts it as `warden_parser_dropped_total{reason="proxied_src"}`. A
@@ -550,6 +592,10 @@ Issue #305.
 `make vm-lab-vpsapps` runs vps-apps at a pinned commit next to warden on
 ubuntu-24.04.
 
+Changed on 2026-12-04: the scenario runs vps-apps' real code, at a pinned
+commit that has Z8, with `WITH=warden` in `/etc/vps-apps/env`. warden comes
+from vps-apps' own step, not from Z1's stand-in recipe and tail.
+
 - The lab VM is behind NAT and gets no ACME certificate, and
   `app_ready_check` curls HTTPS without `-k`. Use Caddy `tls internal` or
   pebble in the lab, never on a real order. The DNS wait takes 300 s.
@@ -572,7 +618,8 @@ Proof: `make vm-lab-vpsapps` exits 0 on a fresh VM.
 Files: `scripts/vm-lab.sh`, `deploy/vm/guest-vpsapps.sh`,
 `deploy/vm/warden-lab.yaml` (or a second template), Makefile, docs/vm-lab.md.
 
-Needs: Z1, Z2, Z3 (or its branch). Gates: none.
+Needs: Z8 (was Z1's stand-in until 2026-12-04), Z2, Z3 (or its branch).
+Gates: none.
 
 ## Z5: app login rules (v0.7)
 
@@ -618,7 +665,10 @@ added since the first install.
 
 - A runbook in docs/rarecloud-pilot.md: run `install.sh` with a new
   `WARDEN_VERSION`, then `warden services` to see missing sources. The
-  bootstrap never upgrades, and init doesn't run again.
+  bootstrap never upgrades, and init doesn't run again. On a server from
+  Z8, vps-apps' pin moves only new orders: vps-apps' install.sh doesn't run
+  again on a ready server, and `rc update` doesn't touch warden. So the runbook
+  covers those servers too.
 - `warden services` (H2) suggests the source for a catalogue service with
   evidence that no configured source reads.
 
@@ -634,6 +684,206 @@ Files: docs/rarecloud-pilot.md, `internal/setup` (H2's report),
 `deploy/vm/guest-upgrade.sh`.
 
 Needs: Z2, H2. Gates: none.
+
+## Z8: opt-in `--with warden` in vps-apps (their repo, v0.6)
+
+Issue #327. Added on 2026-12-04, after danigeamanu, a vps-apps
+maintainer, answered on
+[vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12): no
+endpoint appends Z1's tail, and the installer flag is "the better path,
+not a later one". vps-apps facts are for `ab62c33` (`main` and `stable`),
+checked 2026-12-04.
+
+A customer who ticks warden when ordering any vps-apps app gets a server
+whose app is ready and whose warden runs in dry-run, at a version pinned in
+vps-apps' code. A server ordered without the box has no warden.
+
+One PR in vps-apps, in their style: `feat(install): opt-in warden with
+--with warden`, tests first, bats counts and the smoke result in the PR
+text.
+
+- **The recipe.** The bootstrap's env parser accepts an optional `WITH`
+  key, once, as a plain name or a comma-separated list of plain names
+  (`recipe/recipe.sh.tmpl:224-243`). The bootstrap adds `--with "$WITH"`
+  to install.sh's arguments only when it is set, as it does for `--mode`
+  (`recipe/recipe.sh.tmpl:357`). It checks only the form; install.sh holds
+  the allowlist, as it does for apps. A list costs nothing now and saves a
+  second panel re-render when a second add-on comes.
+  - How the checkbox fills `WITH` is RareCloud's and the maintainers'
+    choice: a panel token, or a second recipe per app rendered with
+    `render-recipe --with warden`. See [Open questions](#open-questions).
+  - Deploy order: the code that accepts `--with` reaches `stable` first.
+    Only then are recipes rendered and loaded into the panel. Older code
+    rejects an unknown argument with exit 2 (`install.sh:52-68`), which the
+    bootstrap turns into a final `failed:args`.
+  - Old recipes never write `WITH`, so the panel's current fixture
+    (`tests/fixtures/recipe-stable-2026-12.sh`) still passes
+    `recipe_contract.bats`. A new fixture follows once the new recipe is in
+    the panel.
+- **install.sh.** `parse_args` takes `--with`; only `warden` is allowed,
+  and anything else exits 2. `record_install` writes `WITH=` to `app.env`;
+  `read_app_env` ignores keys it doesn't know. After `parse_args`, `--with
+  warden` appends `warden:base_warden` to `VA_STEPS`
+  (`install.sh:205-210`). The step runs after `app_expose` and before
+  `wait_until_ready` (`install.sh:273-277`), and `already_ready` checks the
+  same list. Without the flag the list is unchanged.
+- **The step, `base/85-warden.sh`.** `load_code` sources it with the other
+  base steps (`install.sh:163-174`). Three constants at the top, in the
+  style of ghrunner's `VA_GH_RUNNER_*`:
+  ```
+  VA_WARDEN_VERSION=0.5.1
+  VA_WARDEN_SHA256_AMD64=5c4f580c9d5000a8d92374a2092e22983581a59e96e568037f0d1d69d33f1486
+  VA_WARDEN_SHA256_ARM64=295afa332977c97d8c93d8d8094f8c9bbf2e9fc5a717f5ec7348794233818f65
+  ```
+  These are v0.5.1's `.deb` hashes from its `checksums.txt`. A pin bump is
+  a 3-line diff. `base_warden`:
+  - skips when `dpkg-query` shows warden fully installed
+    (`install ok installed`) at the pinned version, so a half-configured
+    package is installed again;
+  - takes the architecture from `dpkg --print-architecture`: amd64 or
+    arm64, anything else fails the step;
+  - downloads
+    `https://github.com/pax-k/warden/releases/download/v$V/warden_${V}_linux_$arch.deb`
+    with `curl --retry` and `--max-time`;
+  - checks its sha256 against the constant, and deletes the file on a
+    mismatch;
+  - installs it with `apt_safe install ./warden_….deb`, which waits for
+    the dpkg lock, repairs an interrupted dpkg and suspends needrestart;
+  - checks that `warden-enforcer` and `warden` are active.
+
+  A header comment names the source (`pax-k/warden`) and its licence
+  (Apache-2.0).
+- **What the server gets.** The `.deb`'s postinstall runs `warden init
+  --write` when there is no config. That gives dry-run, rules in monitor,
+  never-touch seeded with the private ranges, the metadata address and the
+  server's own addresses and gateways, and the analyst on but idle until a
+  key is set (ADR 0011's named exception). The order carries only the
+  flag. RareCloud's management ranges, a webhook and the Anthropic key are
+  added over SSH afterwards. The ranges must not go into vps-apps' public
+  repo.
+- **Why the `.deb`'s hash, not warden's install.sh.** The maintainer wrote
+  "installer hash". warden's install.sh checks the package against
+  `checksums.txt` from the same release, and nothing pins that file
+  ([install.sh:169-171](../scripts/install.sh)). It also refuses an
+  unsigned release where cosign is installed
+  ([install.sh:174-183](../scripts/install.sh)), and releases stay
+  unsigned until #168 is fixed. vps-apps installs no cosign today, so that
+  matters only if an image adds it. A sha256 per `.deb` pins the bytes that
+  get installed. The cost is that vps-apps doesn't run warden's install.sh,
+  so warden has two install paths. The PR says so, and the open question
+  below confirms it with the maintainers.
+- **Fatal, like every step.** On a failure `run_step` writes
+  `failed:warden`, and the bootstrap's timer retries within its budget (45
+  minutes or 30 attempts). A transient failure (GitHub, the dpkg lock)
+  retries to `ready`. A persistent one ends `failed:warden`, with the app
+  still serving: the step runs after `app_expose`, and `--site-failed`
+  leaves a server in app mode alone (`install.sh:224-243`).
+- **`rc status`.** One optional `warden:` line (active, dry-run, the
+  version), shown only when `app.env` has `WITH=warden`. It can go in the
+  same PR or the next.
+- **README.** The options table, and a short warden section: dry-run, what
+  it sends off the host, how to finish setup over SSH, and where warden's
+  docs are.
+- Not in Z8: upgrades on running servers (Z6), an `rc warden` command, and
+  removing the kit's vps-apps mode.
+
+Failure modes: all in vps-apps. A persistent download, checksum or apt
+failure shows as `failed:warden` in the status file the panel reads and in
+`/var/log/vps-apps-install.log`. warden isn't installed then, so it has no
+metric or health item; Z9 adds the failure-modes.md row. A wrong pin fails
+every order with the box ticked; vps-apps' smoke run before each `stable`
+move catches it. If the budget runs out while dpkg runs, the package stays
+half configured. A retry inside the budget repairs it (`apt_safe` runs
+`dpkg --configure -a`); after the budget nothing does. warden's install.sh
+doesn't run `dpkg --configure -a`, so the runbook's recovery runs it
+before the SSH install.
+
+Tests: theirs.
+- A new bats file for the step: it requests exactly the pinned URL, for
+  amd64 and for arm64 (the `dpkg` stub); a sha256 mismatch deletes the
+  file, makes no `apt-get` call and fails the step; a stubbed download
+  failure fails the step with no `apt-get` call; the pinned version
+  already installed skips the download.
+- `tests/stubs/curl` gets a branch that serves a fake `.deb` for the
+  warden URL.
+- args.bats: `--with warden` is accepted, `--with foo` exits 2.
+- recipe.bats: renders with and without `WITH`; a repeated `WITH`, or one
+  that is not a plain name, is `failed:args`.
+- recipe_contract.bats passes unchanged, and the step count without
+  `--with` stays the same.
+
+Proof: vps-apps' real-server smoke (`tests/e2e/vps-smoke.sh`) on a fresh
+Ubuntu 24.04 with `--with warden`: the app reaches `ready`, warden is
+active at the pinned version, and `warden doctor` as root shows dry-run.
+The same smoke without the flag leaves no warden. In bats, a stubbed
+download failure fails the step and leaves no apt call. Not run: arm64 on
+a real server; bats covers arm64 with the `dpkg` stub.
+
+Files: vps-apps `recipe/recipe.sh.tmpl`, `bin/render-recipe` (if the
+carrier is a second recipe), `install.sh`, `base/85-warden.sh`,
+`bin/rc.d/status.sh` (optional), `tests/stubs/curl`, a new bats file,
+`tests/args.bats`, `tests/recipe.bats`, `tests/e2e/vps-smoke.sh`,
+`tests/e2e/README.md` (the run log), README.md, and a new fixture once the
+new recipe is in the panel. In warden, only the issue that tracks it.
+
+Needs: the maintainers agree the PR shape on
+[vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12), and
+RareCloud chooses how the checkbox reaches the recipe. Nothing in warden.
+Gates: the maintainers agree the PR shape on vps-apps#12, and RareCloud
+chooses how the checkbox reaches the recipe.
+
+## Z9: warden's side of `--with warden` (v0.6)
+
+Issue #328. Added on 2026-12-04 with Z8.
+
+Whoever cuts a warden release can hand vps-apps a new pin with one
+command. An operator with a vps-apps server finds in warden's docs what Z8
+installed, and what to do before enforce.
+
+- **`scripts/vpsapps-pin.sh VERSION`** prints the 3-line constant block
+  (`VA_WARDEN_VERSION`, `VA_WARDEN_SHA256_AMD64`,
+  `VA_WARDEN_SHA256_ARM64`) from that release's `checksums.txt`. It
+  refuses a version with no published `.deb` for either arch, or whose
+  `checksums.txt` lacks one. It reads `WARDEN_REPO` and `WARDEN_ARCHES`
+  from release-facts.env, as scripts/release.sh does, so it repeats no
+  release fact. Once releases are signed
+  again (#168), it verifies `checksums.txt` with cosign before printing.
+- **A release step.** docs/milestone-blueprint.md Step 5 and its "A point
+  release between milestones" subsection get one step: when RareCloud or
+  the operator asks, open the 3-line bump PR in vps-apps with the script's
+  output, after the release's own checks pass. Not on every release: each
+  bump costs vps-apps a review, a real-server smoke and a `stable` move.
+- **Docs.** docs/install.md and docs/rarecloud-pilot.md get vps-apps
+  sections for orders with the box ticked: what is installed, how to see
+  it (`rc status`, `warden doctor`), how to finish setup over SSH, and how
+  to recover from `failed:warden` (`dpkg --configure -a`, then the SSH
+  install). docs/failure-modes.md
+  gets a row: "warden requested on a vps-apps order but not installed".
+  The signal is `failed:warden` in the status file; there is no warden
+  metric, because warden isn't there.
+- **Runbook rule.** Never promote a vps-apps server to enforce before
+  never-touch holds RareCloud's management ranges, set over SSH. An order
+  carries only the flag, so init seeds only the private ranges, the
+  metadata address and the server's own addresses and gateways.
+- A CHANGELOG line under Unreleased.
+- Not in Z9: removing the kit's vps-apps mode. That is a later follow-up;
+  the tail stays for plain recipes.
+
+Failure modes: the failure-modes.md row above. The script has no path on
+a host; it fails loudly on a missing asset.
+
+Tests: a test in the style of `cmd/warden/vpsapps_tail_test.go`, against a
+fixture `checksums.txt`: the block is printed; a release with no arm64
+`.deb` is refused.
+
+Proof: `scripts/vpsapps-pin.sh 0.5.1` prints constants that match
+v0.5.1's `checksums.txt`. The release step is in the blueprint.
+
+Files: `scripts/vpsapps-pin.sh` (new), its test, docs/milestone-blueprint.md,
+docs/install.md, docs/rarecloud-pilot.md, docs/rarecloud-integration.md,
+docs/failure-modes.md, CHANGELOG.md.
+
+Needs: Z8 merged upstream, since the docs describe it. Gates: none.
 
 ## Outside the Z phases
 
@@ -674,9 +924,18 @@ Needs: Z2, H2. Gates: none.
   vps-apps files. fail2ban and `10-vps-apps.conf` are reported, not changed.
 - **Outbound data.** None new.
 
+Checked again for Z8 and Z9 on 2026-12-04: none of these change. warden's
+code doesn't change; the `.deb`'s postinstall writes the same dry-run
+config; ADR 0011's named exception (the analyst on, idle until a key) is
+unchanged, and no new data leaves the host. vps-apps' own code installs
+warden; warden still never edits vps-apps files, and its table sits next
+to `vps_apps`. Nothing is promoted out of monitor or dry-run.
+
 ## Alternatives considered
 
-- **Upstream add-on step now.** vps-apps would own an opt-in warden step
+- **Upstream add-on step now.** Reversed on 2026-12-04: it is Z8 (see
+  [How vps-apps installs warden](#how-vps-apps-installs-warden-decided-2026-12-04)).
+  vps-apps would own an opt-in warden step
   (`--with warden`). It gives the best end state, one order with warden
   visible in `rc`. It lost for v0.6 because the upstream change is large:
   the strict env parser, `render-recipe`, the install flags and the tests,
@@ -718,15 +977,59 @@ Needs: Z2, H2. Gates: none.
   v0.6 milestone. Z3 depends on a maintainer outside our control. D11
   doesn't need any of it.
 
+### How vps-apps installs warden (decided 2026-12-04)
+
+After danigeamanu's answer on
+[vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12), four
+shapes were compared, and two reviews were run: one from vps-apps'
+maintainers' point of view, one ranking the shapes.
+
+- **A: a fatal step in vps-apps' install.sh (chosen, Z8).** It is what the
+  maintainer asked for: a checkbox "passed to the installer as a flag". It
+  reuses vps-apps' steps, retries and status, and ghrunner's
+  download-and-check pattern. warden's code doesn't change. The review
+  reshaped it three ways. The pin is three constants in the step file, not
+  a `lib/warden.pin` file: vps-apps has no pin files, and ghrunner keeps
+  its constants at the top of its `app.sh`. The step is fatal and retried
+  like every other step, not non-fatal: in vps-apps a step that swallows
+  its failure leaves a marker, never retries, and drops what the customer
+  ordered without a trace. And `WITH` takes a list, the one idea kept from
+  C. Costs: a warden release problem can delay an order or end it
+  `failed:warden` (with the app serving); the 15 MB download falls inside
+  the 45-minute budget; each pin bump is a vps-apps PR; warden has two
+  install paths.
+- **D: vps-apps fetches and runs warden's pinned kit (runner-up).** With
+  `--with warden`, install.sh would fetch the released tail at a pinned
+  sha256 and run it, as a non-fatal step. The kit would wait for vps-apps
+  to finish, run warden's own install.sh, and retry 30 times. It isolates
+  the app install best, uses one hash for both arches, matches the
+  maintainer's "installer hash", and gives Z1's kit a user. It lost
+  because vps-apps would run our shell as root and keep our kit alive
+  inside their install, and the maintainer wants the flag in band, where
+  steps are fatal and retried.
+- **C: a generic add-on framework, warden first.** `addons/<name>/` with
+  install, status and update hooks. It lost: it breaks vps-apps' rule of
+  one fix or one improvement per pull request (their CONTRIBUTING.md), it
+  fixes an API in their repo before a second add-on exists, and its update
+  hook would upgrade warden before Z6 decides how.
+- **B: after-finish starts a separate warden oneshot.** The app install
+  would never wait on warden. It lost: vps-apps' after-finish hook is "no
+  network" by contract (`lib/after-finish.sh:5-6`); a manual `install.sh
+  --with warden` would install nothing, because only the bootstrap runs
+  the hook; and a new unit that runs apt needs a needrestart entry, kept
+  identical in the recipe's own copy.
+
 ## Order and milestones
 
 | Phase | Issue | What | Size | Needs | Milestone |
 |---|---|---|---|---|---|
 | fix: dpkg lock | #301 | installer waits for the dpkg lock | S | — | v0.6, wave 2 |
-| **Z1** | #302 | recipe tail installs warden after vps-apps; doctor names fail2ban, `vps_apps`, the drop-in, the Docker mask | M | — | v0.6, wave 2 |
+| **Z1** | #302 | recipe tail installs warden after vps-apps (for recipes you control; not appended to vps-apps orders); doctor names fail2ban, `vps_apps`, the drop-in, the Docker mask | M | — | v0.6, wave 2 (shipped in v0.5.1) |
+| **Z8** | #327 | opt-in `--with warden` in vps-apps: a `WITH` recipe key and a fatal step that installs a pinned `.deb` (one PR) | M (their repo) | maintainers agree the PR shape on [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12); RareCloud chooses the flag carrier | v0.6, wave 2 |
+| **Z9** | #328 | `scripts/vpsapps-pin.sh`, the release step, docs, a failure-modes row, the enforce rule | S | Z8 merged upstream (the docs part) | v0.6, wave 2 |
 | **Z2** | #303 | the Caddy access-log file in the catalogue, `proxied_src`, journald drops | M | H2, Z1, log path agreed in [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) | v0.7 |
 | **Z3** | #304 | upstream Caddy access log to a file (issue, then PR) | M (their repo) | [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) answered | v0.7 |
-| **Z4** | #305 | `make vm-lab-vpsapps` | M-L | Z1, Z2, Z3 | v0.7 |
+| **Z4** | #305 | `make vm-lab-vpsapps`, vps-apps' real code with `WITH=warden` | M-L | Z8, Z2, Z3 | v0.7 |
 | **Z5** | #306 | login rules in monitor (Forgejo, n8n, Grafana; Nextcloud by header or log) | M | Z2, Q7 | v0.7 |
 | **Z6** | #307 | upgrade runbook, `warden services` suggests missing sources | S | Z2, H2 | v0.7 |
 | D11 | #173 | add vps-apps hosts | — | RareCloud access (agreed 2026-11-29) | not scheduled |
@@ -734,18 +1037,18 @@ Needs: Z2, H2. Gates: none.
 
 ## Open questions
 
-- Is warden on every vps-apps product, or a product variant the customer
-  picks? The create-VPS API takes one recipe ID, so an opt-in needs a second
-  recipe per app, with and without the tail. This plan assumes warden on
-  every product. Ask RareCloud during D11.
-- Does Virtualizor limit a recipe's size or format? The tail adds the
-  bootstrap, about 4 KB, to a recipe of 326 lines. RareCloud doesn't know
-  (2026-11-29). The first pilot order through the tail shows it.
-- Would vps-apps own a `--with warden` step? Unanswered in
-  [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12), and it can wait: Z1
-  works without it.
-- Will vps-apps add a marker written last in `finish`, and under what name?
-  Z1 works without it; the timer covers the case it would catch.
+- How does the order's checkbox reach the recipe (Z8's flag carrier)?
+  RareCloud and the vps-apps maintainers choose. A panel token would fill
+  `WITH`, but none is documented for an order option, and a token has to
+  sit in a quoted heredoc and be checked. Or the checkbox picks a second
+  recipe per app, rendered with `render-recipe --with warden` (about 26
+  recipes instead of 13), which goes against vps-apps #19's one fixed
+  recipe per app. A third option, an `APP=<app>-warden` suffix, needs no
+  recipe change but overloads `APP`; offer it only as a fallback.
+- Installer hash or `.deb` hash? The maintainer wrote "installer hash".
+  Z8 pins each `.deb` by sha256, because warden's install.sh trusts an
+  unpinned `checksums.txt` and refuses unsigned releases where cosign is
+  installed. Confirm with the maintainers in the PR.
 - Which management, monitoring and support ranges must warden never ban?
   Ask RareCloud privately for D11, not in a public issue.
 - Do IPv4 clients keep their source address through Docker's DNAT with
@@ -756,6 +1059,26 @@ Needs: Z2, H2. Gates: none.
   on [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) came from catalingmn, whom GitHub doesn't
   list as a member or contributor; main's commits are SysNestor's and
   danigeamanu's. Z3 waits for one of them.
+
+Answered on 2026-12-04 by danigeamanu, a member of the RareCloudio org, on
+[vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12), and by
+the operator:
+
+- Opt-in: the customer picks warden per order, with a checkbox under the
+  app choice. Asked earlier as "warden on every product, or a variant the
+  customer picks?"; the plan had assumed every product.
+- vps-apps owns a `--with warden` step: "the better path, not a later
+  one", with the pinned version riding vps-apps' `stable` channel. Z8 is
+  that PR.
+- The finish marker exists since vps-apps #19: `/var/lib/vps-apps/finished`,
+  0644, replaced by a rename, one line `ready` or `failed:<reason>`,
+  written last in `finish()`. It is not written when the bootstrap gives
+  up before it has code (`failed:download`, `failed:args`).
+- No endpoint appends the tail, and none will be built: each app has one
+  fixed recipe with `VERSION=stable`. The tail is 13,041 bytes, not about
+  4 KB, so a recipe plus the tail is about 32 KB, untried in the panel.
+  The recipe-size question no longer matters for vps-apps orders, which
+  don't carry the tail.
 
 Answered on 2026-11-29 by the first reply on
 [vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12) (advice, not a maintainer's decision):
@@ -774,10 +1097,13 @@ Answered on 2026-11-29 by the first reply on
 Answered on 2026-11-29:
 
 - RareCloud's release endpoint will append the tail to the recipes it
-  renders. Z1 depends on this.
+  renders. Z1 depends on this. Corrected on 2026-12-04: wrong. No such
+  endpoint exists or will be built (danigeamanu on vps-apps#12); vps-apps
+  orders get warden from Z8.
 - An earlier question, whether Virtualizor runs a plan-level and an
   order-level recipe on one server, no longer matters: with the tail, each
-  server gets one combined recipe.
+  server gets one combined recipe. Corrected on 2026-12-04: vps-apps
+  orders carry no tail; Z8 installs warden from vps-apps' own code.
 - RareCloud agrees to the first vps-apps issue, and gives access for the
   D11 pilot.
 - caddy-docker-proxy turns an empty `caddy.log` label into a bare `log`,

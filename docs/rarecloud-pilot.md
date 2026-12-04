@@ -55,10 +55,18 @@ server's own addresses and its gateways, which init seeds on every host.
 ### vps-apps servers
 
 A [vps-apps](https://github.com/RareCloudio/vps-apps) order runs its own
-recipe. RareCloud appends `warden-vpsapps-tail.sh` to it
-([Z1](rarecloud-plan.md#z1-vps-apps-hosts-ssh-side)), and the kit installs
-warden once vps-apps is done ([the recipe tail](install.md#vps-apps-servers-the-recipe-tail)).
-On a pilot host with the tail, check:
+recipe, one fixed recipe per app. No endpoint appends warden's tail to it,
+and none will be built (a vps-apps maintainer on
+[vps-apps#12](https://github.com/RareCloudio/vps-apps/issues/12),
+2026-12-04). Orders will get warden from vps-apps itself, through an
+opt-in `--with warden` step
+([Z8](rarecloud-plan.md#z8-opt-in---with-warden-in-vps-apps-their-repo-v06)).
+Until Z8 ships, install warden over SSH once the app is ready (below).
+
+To test the kit's wait, append `warden-vpsapps-tail.sh` by hand to a test
+recipe ([Z1](rarecloud-plan.md#z1-vps-apps-hosts-ssh-side),
+[the recipe tail](install.md#vps-apps-servers-the-recipe-tail)). On a
+host with the tail, check:
 
 - `/var/log/warden-install.log` shows the wait, `vps-apps is ready`, the
   install and `removed the warden kit`. `systemctl status warden-kit.timer`
@@ -67,7 +75,7 @@ On a pilot host with the tail, check:
   under other nftables tables, and warns about `10-vps-apps.conf` if it
   sets a key harden manages. A `docker mask` warning means: restart warden.
 
-On a server without the tail, install warden over SSH once the app is up:
+On any other vps-apps server, install warden over SSH once the app is up:
 
 1. Wait until `rc status` says `ready`, or
    `http://<ip>/.well-known/rarecloud-app-status` does.
