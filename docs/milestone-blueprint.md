@@ -215,9 +215,10 @@ above the last release, on a `release/vX.Y.Z` branch:
 - [ ] `var version` in `cmd/warden/main.go`, README status line, a
   progress-log line in the milestone's brief, one line under the roadmap's
   Released table. No roadmap section moves.
-- [ ] Verify on the merge commit, on fresh VMs: `make vet test lint cross
-  check-types check-notices web-check`, `make itest smoke`,
-  `make vm-lab-matrix`, `WARDEN_UPGRADE_FROM=<last release> make
+- [ ] Verify on the merge commit, on fresh VMs: `make vet test cross
+  check-types check-notices web-check` (and `make lint` if golangci-lint
+  is installed), `make itest smoke`, `make vm-lab-matrix`,
+  `WARDEN_UPGRADE_FROM=<last release, no v, e.g. 0.5.0> make
   vm-lab-upgrade`, and the labs of what the release is for.
 - [ ] Tag, build and check the assets as above. A normal release, not a
   pre-release: `install.sh` and the bootstrap install

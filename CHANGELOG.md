@@ -10,7 +10,7 @@ warden only after the vps-apps app install is done, `warden doctor` lines
 for what vps-apps sets up beside warden, the installer's wait for the dpkg
 lock, and the dashboard catching up with v0.4 and v0.5 (a new Intel page).
 Nothing is on by default that was off, and a host upgraded from v0.5.0 makes
-the same decisions as before. v0.6.0 stays the next milestone release.
+the same detection and policy decisions as before. v0.6.0 stays the next milestone release.
 
 ### Upgrading from v0.5.0
 - No store migration: the schema stays at 15.
@@ -20,9 +20,15 @@ the same decisions as before. v0.6.0 stays the next milestone release.
   `IPAddressDeny=any`. The packages replace both; after a manual install,
   copy both units and run `systemctl daemon-reload`.
 - `auditor.sysctl` finding titles changed, so each open sysctl finding
-  shows once as resolved and as new in the next audit.
-- `warden doctor` can print up to four new Info or Warn lines. It never
-  adds a Fail, so its exit status does not change.
+  shows once as resolved and as new in the next audit: exporters receive
+  them again, and the agent's posture job runs once if the agent is on.
+- A restart no longer resets the day's LLM token counts, so
+  `llm.daily_tokens` and `agent.daily_token_budget` can run out sooner on
+  a day with a restart, the upgrade day included.
+- `warden doctor` runs four new checks: fail2ban, other nftables tables,
+  sshd drop-ins and the Docker mask. They print Info or Warn lines (one
+  Warn per sshd key another file sets first) and never a Fail, so its exit
+  status does not change.
 - Like v0.5.0, the release is built locally and not signed (#168). On a
   host with `cosign` installed, `install.sh` refuses an unsigned release:
   install the `.deb` or `.rpm` directly there.
@@ -47,11 +53,9 @@ the same decisions as before. v0.6.0 stays the next milestone release.
   `kernel.randomize_va_space = 0 (full ASLR)`, where 0 means ASLR is off.
   The title is part of a finding's identity, so after the upgrade each open
   sysctl finding shows once as resolved and as new in the next audit.
-- Decisions and System say what the analyst does: judges incidents, only
-  summarises audits, or is replaced by the agent's Investigate job, instead
-  of a bare "off".
-- `GET /v1/harden/plan` plans against the tree `auditor.sshd` reads (its
-  `etc/ssh/sshd_config` root), not always `/`.
+- System, and the new Decisions page, say what the analyst does: judges
+  incidents, only summarises audits, or is replaced by the agent's
+  Investigate job, instead of a bare "off".
 - Posture says "no auditors configured" when none are, instead of "found
   nothing".
 
@@ -89,8 +93,8 @@ the same decisions as before. v0.6.0 stays the next milestone release.
   reason, and its containers. Events filter on every kind, including
   `service.fault`, `proc.exec`, `file.created`, `file.yara` and
   `host.harden`. Posture shows the hardening plan for the sshd and sysctl
-  findings (`GET /v1/harden/plan`, read only: applying stays
-  `sudo warden harden apply`) with the applies recorded on the host, the
+  findings (`GET /v1/harden/plan`, read only, planned against the tree
+  `auditor.sshd` reads; applying stays `sudo warden harden apply`) with the applies recorded on the host, the
   YARA scan's last run, unrun packs and queue (`GET /v1/scan/status`), and
   the running services from `auditor.runtime`. A new **Decisions** page
   lists the whole decision log and every label, per model with failures,

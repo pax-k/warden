@@ -103,11 +103,12 @@ Shipped in v0.5.0, on every server:
   on the others, with a Fleet view.
 - The RareCloud kit: Virtualizor recipe, cloud-init, Terraform,
   `warden reset --for-image` ([rarecloud-pilot.md](rarecloud-pilot.md)).
+- v0.5.1: warden waits for the vps-apps install and doctor names fail2ban
+  and the `vps_apps` table (Z1), from a recipe tail RareCloud appends.
 
 Planned:
 
-- **v0.6:** warden waits for the vps-apps install and doctor names
-  fail2ban and the `vps_apps` table (Z1); `warden services` (H1, H2);
+- **v0.6:** `warden services` (H1, H2);
   WordPress login attacks (Q7); `warden audit containers` (R8);
   `warden audit exposure` (I14); IPv6 prefix bans (Q11); Suricata and Zeek
   (N2, N3).

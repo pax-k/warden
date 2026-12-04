@@ -194,7 +194,7 @@ for the dashboard, `WARDEN_VERSION`, …), so the same line works in
 cloud-init. Packages, first-boot recipes, verifying a release by hand and
 uninstalling: [docs/install.md](docs/install.md).
 
-Releases up to v0.5.0 have no cosign signature. On a host with cosign
+Releases up to v0.5.1 have no cosign signature. On a host with cosign
 installed, `install.sh` stops on these releases with "the release has no
 signature". Until a signed release exists, run `install.sh` on a host
 where cosign is not on `PATH`, or install the
