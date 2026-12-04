@@ -99,8 +99,9 @@ milestone release.
   the applies recorded on the host, the YARA scan's last run, unrun packs
   and queue (`GET /v1/scan/status`), and the running services from
   `auditor.runtime`. A new **Decisions** page lists the whole decision log
-  and every label, per model with failures, tokens, latency and how often you marked it right or wrong, and says
-  whether the cascade is off, in shadow or on. System lists the config
+  and every label, per model with failures, tokens, latency and how often
+  you marked it right or wrong, and says whether the cascade is off, in
+  shadow or on. System lists the config
   files merged, the exporters, the scorer, and what each enabled module
   sends off the host. `GET /v1/config` gains `layers`, `profiles`,
   `outbound`, `exporters`, `scorer` and a `sends` label per module.
