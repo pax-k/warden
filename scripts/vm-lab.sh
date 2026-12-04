@@ -11,6 +11,8 @@
 #   scripts/vm-lab.sh upgrade   fresh VM: v0.3.0 .deb, a ban, upgrade to this tree's .deb
 #   scripts/vm-lab.sh kit       fresh VM: the RareCloud first-boot kit from a local mirror (recipe,
 #                               apt remove, cloud-init, snapshot clone with a new host id)
+#   scripts/vm-lab.sh vpsapps   fresh Ubuntu 24.04 clones: the kit's vps-apps recipe tail waits for
+#                               a vps-apps stand-in, then installs (also run at the end of kit)
 #   scripts/vm-lab.sh logs      follow the journal of both services
 #   scripts/vm-lab.sh shell     open a shell in the VM
 #   scripts/vm-lab.sh stop      stop the VM (keeps its disk)
@@ -210,7 +212,53 @@ kit() {
   limactl stop "$VM"
   limactl clone --tty=false "$VM" "$clone"
   limactl start --tty=false "$clone"
-  VM=$clone vm sudo bash "$g" clone "$old"
+  VM=$clone vm sudo bash "$g" clone "$old" || return 1
+  vpsapps
+}
+
+# vpsapps: the recipe tail (Z1) on vps-apps hosts. One fresh Ubuntu 24.04 VM
+# is set up with this tree's package in a mirror, stopped, and cloned once per
+# case, so each case starts from a fresh VM: wait (the tail waits, the path
+# unit starts the install on `ready`, doctor names what vps-apps set up),
+# nogap (`failed:*` and the vps-apps timer disabled at once), offline (an
+# unreachable mirror leaves the recipe green and counts failed runs). The
+# clones are deleted after a pass and kept after a failure, for a look.
+vpsapps() {
+  local DISTRO=ubuntu-24.04
+  local base="${WARDEN_KIT_VM:-$(default_vm "$DISTRO")-kit}-vpsapps"
+  local VM=$base goarch deb version mirror tails c rc=0
+  for c in wait nogap offline ""; do
+    [ -z "$(limactl list --format '{{.Status}}' "$base${c:+-$c}" 2>/dev/null)" ] || limactl delete --force "$base${c:+-$c}"
+  done
+  up
+  goarch=$(vm_goarch) || return 1
+  deb=$(build_branch_deb "$goarch") || return 1
+  version=$(basename "$deb" | sed -E "s/^warden_(.*)_linux_${goarch}\.deb$/\1/")
+  mirror=$(mktemp -d); tails=$(mktemp -d)
+  cp "$deb" dist/checksums.txt scripts/install.sh "$mirror/"
+  # Rendered here, as RareCloud's endpoint would: single-quoted settings. The
+  # webhook URL carries & and ? on purpose.
+  local common=(WARDEN_VERSION="$version" WARDEN_NEVER_TOUCH=192.0.2.0/24
+    WARDEN_ANTHROPIC_API_KEY=sk-ant-lab-test-not-a-key
+    "WARDEN_WEBHOOK_URL=https://hooks.example.test/T1?a=1&b=2")
+  scripts/render-vpsapps-tail.sh "${common[@]}" WARDEN_BASE_URL=http://127.0.0.1:8099 >"$tails/vpsapps-tail.sh" &&
+    scripts/render-vpsapps-tail.sh "${common[@]}" WARDEN_BASE_URL=http://127.0.0.1:9 >"$tails/vpsapps-tail-offline.sh" || return 1
+  echo "vpsapps on $VM ($DISTRO): warden $version from a mirror in the VM"
+  COPYFILE_DISABLE=1 tar -czf - -C "$mirror" . | vm sudo sh -c "rm -rf $STAGE_DIR && mkdir -p $STAGE_DIR/mirror && tar --no-same-owner --warning=no-unknown-keyword -xzf - -C $STAGE_DIR/mirror"
+  COPYFILE_DISABLE=1 tar -czf - -C "$tails" . | vm sudo tar --no-same-owner --warning=no-unknown-keyword -xzf - -C "$STAGE_DIR"
+  COPYFILE_DISABLE=1 tar -czf - deploy/vm/guest-kit.sh | vm sudo tar --no-same-owner --warning=no-unknown-keyword -xzf - -C "$STAGE_DIR"
+  rm -rf "$mirror" "$tails"
+  limactl stop "$base"
+  for c in wait nogap offline; do
+    VM="$base-$c"
+    limactl clone --tty=false "$base" "$VM" && limactl start --tty=false "$VM" || return 1
+    if vm sudo bash "$STAGE_DIR/deploy/vm/guest-kit.sh" "vpsapps-$c"; then
+      limactl delete --force "$VM"
+    else
+      rc=1; echo "vpsapps-$c failed: $VM kept (scripts/vm-lab.sh shell with WARDEN_VM=$VM)" >&2
+    fi
+  done
+  return "$rc"
 }
 
 # upgrade: on a fresh VM, install the $UPGRADE_FROM package, enforce, get an
@@ -241,9 +289,10 @@ case "${1:-all}" in
   matrix)  matrix ;;
   upgrade) upgrade ;;
   kit)     kit ;;
+  vpsapps) vpsapps ;;
   logs)    require_running; vm sudo journalctl -u warden -u warden-enforcer -f ;;
   shell)   require_running; limactl shell "$VM" ;;
   stop)    limactl stop "$VM" ;;
   destroy) limactl delete --force "$VM" ;;
-  *) sed -n '2,24p' "$SELF" >&2; exit 2 ;;
+  *) sed -n '2,26p' "$SELF" >&2; exit 2 ;;
 esac
