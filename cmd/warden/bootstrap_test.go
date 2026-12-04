@@ -183,8 +183,14 @@ func (h *kitHost) installBootstrap(rel string) {
 // warden-kit.service do, and returns its exit code.
 func (h *kitHost) run(rel string) int {
 	h.t.Helper()
-	cmd := exec.Command("/bin/sh", h.path(rel))
-	cmd.Dir = h.dir
+	return h.runAs(h.dir, h.path(rel))
+}
+
+// runAs runs /bin/sh arg from dir, so $0 is arg as written.
+func (h *kitHost) runAs(dir, arg string) int {
+	h.t.Helper()
+	cmd := exec.Command("/bin/sh", arg)
+	cmd.Dir = dir
 	cmd.Env = h.env()
 	out, err := cmd.CombinedOutput()
 	if len(out) > 0 {
@@ -208,6 +214,7 @@ func TestBootstrapKit(t *testing.T) {
 		name     string
 		vpsapps  bool   // /etc/vps-apps/env exists
 		plain    bool   // run from another path, as a plain recipe
+		arg      string // run as sh ARG from the kit directory; "" for the full path
 		status   string // the vps-apps status file; "-" for none
 		timer    string // vps-apps-install.timer: enabled or disabled
 		stampAge time.Duration
@@ -279,6 +286,8 @@ func TestBootstrapKit(t *testing.T) {
 					t.Error("a run without vps-apps wrote kit state or units")
 				}
 			}},
+		{name: "relative kit path waits", vpsapps: true, arg: "bootstrap.sh", status: "installing", timer: "enabled", check: wantWait},
+		{name: "./ kit path, ready, installs and removes the kit", vpsapps: true, arg: "./bootstrap.sh", status: "ready", timer: "enabled", check: wantKitInstalled},
 		{name: "ready, then a failed download, sets up the retry", vpsapps: true, status: "ready", timer: "enabled", downloadFails: true,
 			check: func(t *testing.T, h *kitHost, code int) {
 				if code == 0 {
@@ -315,6 +324,10 @@ func TestBootstrapKit(t *testing.T) {
 				rel = "root/warden-bootstrap.sh"
 			}
 			h.installBootstrap(rel)
+			if tc.arg != "" {
+				tc.check(t, h, h.runAs(filepath.Dir(h.path(kitBootstrap)), tc.arg))
+				return
+			}
 			tc.check(t, h, h.run(rel))
 		})
 	}
@@ -409,6 +422,7 @@ func TestBootstrapKitRuns(t *testing.T) {
 		log := h.read(kitLog)
 		// An operator's edit to a unit survives: units are written only once.
 		h.write("etc/systemd/system/warden-kit.timer", "edited\n")
+		h.write("etc/needrestart/conf.d/warden-kit.conf", "edited\n")
 		h.write(kitStatus, "failed:download\n")
 		if code := h.run(kitBootstrap); code != 0 {
 			t.Fatalf("exit %d", code)
@@ -418,6 +432,9 @@ func TestBootstrapKitRuns(t *testing.T) {
 		}
 		if got := h.read("etc/systemd/system/warden-kit.timer"); got != "edited\n" {
 			t.Errorf("warden-kit.timer was rewritten:\n%s", got)
+		}
+		if got := h.read("etc/needrestart/conf.d/warden-kit.conf"); got != "edited\n" {
+			t.Errorf("the needrestart file was rewritten:\n%s", got)
 		}
 		// Nothing was written and both are enabled: no reload, no enable.
 		if sc := h.stubLog("systemctl"); strings.Count(sc, "daemon-reload") != 1 || strings.Count(sc, "enable --now") != 1 {
@@ -457,6 +474,36 @@ func TestBootstrapKitRuns(t *testing.T) {
 		if strings.Count(h.read(kitLog), "vps-apps is ready") != 1 {
 			t.Errorf("the done line is logged more than once:\n%s", h.read(kitLog))
 		}
+		if got := strings.TrimSpace(h.read("var/lib/warden-kit/state")); got != "gave-up" {
+			t.Errorf("state = %q, want gave-up", got)
+		}
+
+		// Run by hand after giving up, still failing: counts from 0 and sets
+		// up the retry again instead of giving up at once.
+		if code := h.run(kitBootstrap); code == 0 {
+			t.Fatal("run 31 exited 0")
+		}
+		log := h.read(kitLog)
+		if got := strings.TrimSpace(h.read("var/lib/warden-kit/failures")); got != "1" {
+			t.Errorf("after a run by hand failures = %q, want 1", got)
+		}
+		if strings.Count(log, "giving up") != 1 || strings.Count(log, "failed run 1 of 30") != 2 {
+			t.Errorf("a run by hand after giving up did not count from 0:\n%s", log)
+		}
+		if _, err := os.Stat(filepath.Join(h.dir, "log.kit-enabled")); err != nil {
+			t.Error("a run by hand after giving up did not enable the timer and path again")
+		}
+
+		// And once the cause is fixed, the next run installs and cleans up.
+		h.downloadFails = false
+		h.installPutsWarden = true
+		h.installWritesYAML = true
+		if code := h.run(kitBootstrap); code != 0 {
+			t.Fatalf("run after the fix exited %d\n%s", code, h.read(kitLog))
+		}
+		if h.exists("usr/local/lib/warden-kit") || h.exists("var/lib/warden-kit") {
+			t.Error("the kit is still there after a good install")
+		}
 	})
 
 	t.Run("install.sh fails after the package went in", func(t *testing.T) {
@@ -486,6 +533,37 @@ func TestBootstrapKitRuns(t *testing.T) {
 		}
 	})
 
+	t.Run("install.sh fails after the config was written", func(t *testing.T) {
+		t.Parallel()
+		h := newKitHost(t, true)
+		h.write(kitStatus, "ready\n")
+		h.installExit = 1
+		h.installPutsWarden = true
+		h.installWritesYAML = true
+		h.installBootstrap(kitBootstrap)
+		if code := h.run(kitBootstrap); code != 1 {
+			t.Fatalf("exit %d, want 1", code)
+		}
+		if !h.exists(kitBootstrap) {
+			t.Fatal("a failed install removed the kit")
+		}
+		// warden and its config are in place: the next run does not install
+		// again, says the install did not finish, and removes the kit.
+		h.installExit = 0
+		if code := h.run(kitBootstrap); code != 0 {
+			t.Fatalf("second run exit %d\n%s", code, h.read(kitLog))
+		}
+		if got := h.stubLog("installer"); got != "ran\n" {
+			t.Errorf("installer log %q, want one run", got)
+		}
+		if h.exists("usr/local/lib/warden-kit") || h.exists("var/lib/warden-kit") {
+			t.Error("the kit is still there")
+		}
+		if !strings.Contains(h.read(kitLog), "did not finish") || !strings.Contains(h.stubLog("logger"), "did not finish") {
+			t.Errorf("the unfinished install is not reported; log:\n%s\njournal: %q", h.read(kitLog), h.stubLog("logger"))
+		}
+	})
+
 	t.Run("already installed cleans up", func(t *testing.T) {
 		t.Parallel()
 		h := newKitHost(t, true)
@@ -499,6 +577,9 @@ func TestBootstrapKitRuns(t *testing.T) {
 		}
 		if h.stubLog("installer") != "" || h.stubLog("urls") != "" {
 			t.Error("installed again")
+		}
+		if strings.Contains(h.read(kitLog), "did not finish") {
+			t.Error("an install the kit did not start is reported as unfinished")
 		}
 		if h.exists("usr/local/lib/warden-kit") || h.exists("etc/systemd/system/warden-kit.timer") {
 			t.Error("the kit is still there")

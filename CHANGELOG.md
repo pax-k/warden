@@ -40,7 +40,7 @@
   soon as the status file changes. Then it installs warden in dry-run and
   removes the kit, settings included. After 3 hours it installs anyway;
   after 30 failed runs it gives up and keeps the kit so you can run it
-  again. `scripts/render-vpsapps-tail.sh KEY=VALUE ...` fills the settings.
+  again, counting from 0. `scripts/render-vpsapps-tail.sh KEY=VALUE ...` fills the settings.
   A plain recipe or cloud-init run still installs at once.
 - `warden doctor` names what bans or changes sshd beside warden: fail2ban
   and its sshd jail's ban time next to warden's first ban; other nftables

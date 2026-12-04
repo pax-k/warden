@@ -3,6 +3,7 @@ package setup
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -55,19 +56,26 @@ func TestCheckFail2ban(t *testing.T) {
 		name   string
 		active bool
 		uid    int
-		jail   string // bantime output; "" means no sshd jail
+		jail   string // bantime output; "" means fail2ban-client fails with out and stderr
 		policy string
 		status string
 		words  []string
+		out    string // stdout of a failed fail2ban-client
+		stderr string
+		not    string // a word the detail must not hold
 	}{
-		{"jail present", true, 0, "600\n", "", Info, []string{"sshd jail bans for 10m", "first block_ip ban lasts at least 1h", "overlap but differ"}},
-		{"jail forever", true, 0, "-1\n", "", Info, []string{"bans for forever"}},
-		{"jail absent", true, 0, "", "", Info, []string{"no sshd jail", "1h"}},
-		{"not root", true, 1000, "600\n", "", Info, []string{"run as root", "1h"}},
-		{"escalation off", true, 0, "600\n", ", escalation: { block_ip: [] }", Info, []string{"10m", "escalation is off"}},
-		{"custom first step", true, 0, "600\n", ", escalation: { block_ip: [90m, 24h] }", Info, []string{"first block_ip ban lasts at least 1h30m"}},
-		{"max_ttl below the first step", true, 0, "600\n", ", max_ttl: 30m", Info, []string{"lasts at least 30m"}},
-		{"inactive", false, 0, "600\n", "", "", nil},
+		{"jail present", true, 0, "600\n", "", Info, []string{"sshd jail bans for 10m", "first block_ip ban lasts at least 1h", "overlap but differ"}, "", "", ""},
+		{"jail forever", true, 0, "-1\n", "", Info, []string{"bans for forever"}, "", "", ""},
+		{"jail absent", true, 0, "", "", Info, []string{"no sshd jail", "1h"}, "Sorry but the jail 'sshd' does not exist\n", "", ""},
+		{"server not up", true, 0, "", "", Info, []string{"cannot read its sshd jail (Failed to access socket path: /var/run/fail2ban/fail2ban.sock. Is fail2ban running?)", "1h", "overlap but differ"},
+			"", "2026-12-04 10:00:00,000 fail2ban                [1]: ERROR   Failed to access socket path: /var/run/fail2ban/fail2ban.sock. Is fail2ban running?\n", "no sshd jail"},
+		{"other server error", true, 0, "", "", Info, []string{"cannot read its sshd jail (Invalid command)"}, "Invalid command\n", "NOK: ('Invalid command',)\n", "no sshd jail"},
+		{"client missing", true, 0, "", "", Info, []string{"cannot read its sshd jail (exec: not found)"}, "", "", "no sshd jail"},
+		{"not root", true, 1000, "600\n", "", Info, []string{"run as root", "1h"}, "", "", ""},
+		{"escalation off", true, 0, "600\n", ", escalation: { block_ip: [] }", Info, []string{"10m", "escalation is off"}, "", "", ""},
+		{"custom first step", true, 0, "600\n", ", escalation: { block_ip: [90m, 24h] }", Info, []string{"first block_ip ban lasts at least 1h30m"}, "", "", ""},
+		{"max_ttl below the first step", true, 0, "600\n", ", max_ttl: 30m", Info, []string{"lasts at least 30m"}, "", "", ""},
+		{"inactive", false, 0, "600\n", "", "", nil, "", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHost(t, "Debian")
@@ -82,7 +90,23 @@ func TestCheckFail2ban(t *testing.T) {
 			}
 			s := h.sys()
 			s.UID = tc.uid
-			one(t, checkFail2ban(s, postureConfig(t, tc.policy)), tc.status, tc.words...)
+			if tc.jail == "" {
+				run := s.Run
+				s.Run = func(name string, args ...string) ([]byte, error) {
+					if name+" "+strings.Join(args, " ") != "fail2ban-client get sshd bantime" {
+						return run(name, args...)
+					}
+					if tc.out == "" && tc.stderr == "" {
+						return nil, errors.New("exec: not found")
+					}
+					return []byte(tc.out), &exec.ExitError{Stderr: []byte(tc.stderr)}
+				}
+			}
+			rs := checkFail2ban(s, postureConfig(t, tc.policy))
+			one(t, rs, tc.status, tc.words...)
+			if tc.not != "" && strings.Contains(rs[0].Detail, tc.not) {
+				t.Errorf("%q holds %q", rs[0].Detail, tc.not)
+			}
 		})
 	}
 }

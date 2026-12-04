@@ -146,8 +146,8 @@ single-quoted, and a value holding `'`, a newline, `{{` or `}}` is refused
 `scripts/render-vpsapps-tail.sh WARDEN_NEVER_TOUCH=... WARDEN_VERSION=...`
 prints a filled tail and exits 2 on a refused value or an unknown key.
 
-Run from that path on a host with `/etc/vps-apps/env`, the bootstrap waits
-for vps-apps instead of installing at once:
+Run as that file (by any path) on a host with `/etc/vps-apps/env`, the
+bootstrap waits for vps-apps instead of installing at once:
 
 - vps-apps is done when its status reads `ready`, or a `failed:*` that
   `vps-apps-install.timer` won't retry. Then the bootstrap installs warden
@@ -162,9 +162,14 @@ for vps-apps instead of installing at once:
 - Every failed run after vps-apps is done (DNS, download, checksum,
   `install.sh`) counts in `/var/lib/warden-kit/failures`. After 30 it gives
   up: it disables the timer and path units and keeps
-  `/usr/local/lib/warden-kit`. Fix the cause, remove
-  `/var/lib/warden-kit/failures` so a new failure doesn't give up again at
-  once, then run `sudo sh /usr/local/lib/warden-kit/bootstrap.sh`.
+  `/usr/local/lib/warden-kit`. Fix the cause, then run
+  `sudo sh /usr/local/lib/warden-kit/bootstrap.sh`: it counts failures
+  from 0 again, and a new failure starts the timer again.
+- If an earlier `install.sh` run stopped after warden's config was written
+  (a reboot during the package install), the next run doesn't install
+  again: it logs that the install did not finish, names what to check
+  (`warden doctor`, the services, `dpkg --audit` on deb) and removes the
+  kit.
 
 The same bootstrap pasted as a plain recipe or user-data installs at once.
 

@@ -13,7 +13,7 @@
 #
 # On a RareCloud vps-apps server, warden-vpsapps-tail.sh (rendered from this
 # file) writes it to /usr/local/lib/warden-kit/bootstrap.sh and runs it from
-# there. Run from that path on a host with /etc/vps-apps/env, it waits for
+# there. Run as that file on a host with /etc/vps-apps/env, it waits for
 # the app install to finish: warden-kit.timer and warden-kit.path run it
 # again until vps-apps reports ready or a final failure, then it installs
 # warden and removes the kit.
@@ -48,8 +48,10 @@ KIT_STATE=$R/var/lib/warden-kit
 VPSAPPS_STATUS=/var/lib/vps-apps/public/.well-known/rarecloud-app-status
 UNITS=$R/etc/systemd/system
 NEEDRESTART=$R/etc/needrestart/conf.d/warden-kit.conf
+# Kit mode: this file is the kit's bootstrap.sh, however $0 spells it
+# (relative, ./, a linked directory). -ef compares device and inode.
 atkit=""
-[ "$0" = "$R$KIT/bootstrap.sh" ] && atkit=1
+[ "$0" -ef "$R$KIT/bootstrap.sh" ] && atkit=1
 kit=""
 [ -n "$atkit" ] && [ -f "$R/etc/vps-apps/env" ] && kit=1
 
@@ -85,7 +87,8 @@ kit_failed() {
   echo "=== failed run $n of 30"
   if [ "$n" -ge 30 ]; then
     systemctl disable --now warden-kit.timer warden-kit.path >/dev/null 2>&1
-    msg="giving up after $n failed runs: warden-kit.timer and warden-kit.path are disabled. $KIT (root, 0700) still holds the settings: fix the cause and run sh $KIT/bootstrap.sh"
+    echo gave-up > "$KIT_STATE/state"
+    msg="giving up after $n failed runs: warden-kit.timer and warden-kit.path are disabled. $KIT (root, 0700) still holds the settings: fix the cause and run sh $KIT/bootstrap.sh; it counts failures from 0 again"
     echo "=== $msg"
     command -v logger >/dev/null 2>&1 && logger -t warden-bootstrap -p user.err "$msg"
   else
@@ -118,7 +121,7 @@ put_file() {
 }
 
 # kit_units: write the kit's units and the needrestart file, and enable
-# warden-kit.timer and warden-kit.path, so a later run comes. Units are
+# warden-kit.timer and warden-kit.path, so a later run comes. Files are
 # written only if missing, so an operator's edit survives.
 kit_units() {
   mkdir -p "$UNITS"
@@ -166,11 +169,13 @@ EOF
   fi
   # The install runs apt inside warden-kit.service: needrestart must not
   # restart it and wait on the dpkg lock its own apt run holds.
-  mkdir -p "${NEEDRESTART%/*}"
-  put_file "$NEEDRESTART" <<'EOF'
+  if [ ! -f "$NEEDRESTART" ]; then
+    mkdir -p "${NEEDRESTART%/*}"
+    put_file "$NEEDRESTART" <<'EOF'
 # written by the warden kit; removed once warden is installed
 $nrconf{override_rc}{qr(^warden-kit\.service$)} = 0;
 EOF
+  fi
   # Reload and enable only when something changed: the timer runs this
   # every minute while vps-apps installs packages that reload systemd too.
   [ -n "$wrote" ] && systemctl daemon-reload
@@ -185,10 +190,17 @@ if command -v warden >/dev/null 2>&1; then
     exit 0
   fi
   # A run that stopped halfway: clean up. Without a config, install.sh
-  # failed after the package went in, so install again.
+  # failed after the package went in, so install again. With one, warden is
+  # configured and installing again would change nothing; if the kit's own
+  # install.sh did not finish, say what to check.
   if [ -f "$R/etc/warden/warden.yaml" ]; then
     mkdir -p "$KIT_STATE"
     kit_note installed "warden is already installed: $(warden --version)"
+    if [ -f "$KIT_STATE/installing" ]; then
+      msg="an earlier install.sh run did not finish; warden and its config are in place, so the kit stops here. Check: warden doctor; systemctl status warden-enforcer warden; on deb, dpkg --audit (then dpkg --configure -a)"
+      echo "=== $msg"
+      command -v logger >/dev/null 2>&1 && logger -t warden-bootstrap -p user.warning "$msg"
+    fi
     kit_cleanup
     exit 0
   fi
@@ -196,6 +208,10 @@ fi
 
 if [ -n "$kit" ]; then
   mkdir -p "$KIT_STATE"
+  # Nothing runs the kit after it gave up, so this run was started by hand
+  # (sh, systemctl start, or a timer enabled again): count failures from 0,
+  # so a new failure sets up the retry again.
+  [ "$(cat "$KIT_STATE/state" 2>/dev/null)" = gave-up ] && rm -f "$KIT_STATE/failures"
   [ -f "$KIT_STATE/first-run" ] || : > "$KIT_STATE/first-run"
   # vps-apps is done at ready, or at a failure its timer won't retry.
   vstatus=$(cat "$R$VPSAPPS_STATUS" 2>/dev/null)
@@ -272,6 +288,9 @@ if [ -n "$WARDEN_INSTALLER_SHA256" ]; then
   [ "$got" = "$WARDEN_INSTALLER_SHA256" ] || { not_installed "install.sh checksum mismatch: got $got"; exit 1; }
 fi
 
+# The kit marks an install in progress, so a later run can tell one that
+# did not finish.
+[ -n "$kit" ] && : > "$KIT_STATE/installing"
 sh "$installer"
 status=$?
 echo "=== install.sh exited $status"

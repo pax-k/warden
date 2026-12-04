@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -91,7 +92,13 @@ func checkFail2ban(s System, cfg *config.Config) []Result {
 	}
 	out, err := s.run("fail2ban-client", "get", "sshd", "bantime")
 	if err != nil {
-		return []Result{{Info, "fail2ban", "active with no sshd jail; " + ours}}
+		// fail2ban-client exits 255 on every failure. It prints the server's
+		// error on stdout (an unknown jail "does not exist") and logs socket
+		// errors (server not up yet) only on stderr.
+		if strings.Contains(string(out), "does not exist") {
+			return []Result{{Info, "fail2ban", "active with no sshd jail; " + ours}}
+		}
+		return []Result{{Info, "fail2ban", "active, but fail2ban-client cannot read its sshd jail (" + failReason(out, err) + "); " + ours + "; " + both}}
 	}
 	theirs := strings.TrimSpace(string(out))
 	if n, err := strconv.Atoi(theirs); err == nil {
@@ -102,6 +109,30 @@ func checkFail2ban(s System, cfg *config.Config) []Result {
 		}
 	}
 	return []Result{{Info, "fail2ban", "active; its sshd jail bans for " + theirs + ", " + ours + "; " + both}}
+}
+
+// failReason is what a failed command said: its last stdout line, else its
+// last stderr line without the log prefix up to ERROR (fail2ban logs
+// "<time> fail2ban [pid]: ERROR <message>"), else err. Unlike harden's
+// cmdErr it keeps one line, for a doctor detail.
+func failReason(out []byte, err error) string {
+	last := func(b []byte) string {
+		l := strings.TrimSpace(string(b))
+		return l[strings.LastIndexByte(l, '\n')+1:]
+	}
+	if l := last(out); l != "" {
+		return l
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		if l := last(ee.Stderr); l != "" {
+			if i := strings.Index(l, "ERROR"); i >= 0 {
+				l = strings.TrimSpace(l[i+len("ERROR"):])
+			}
+			return l
+		}
+	}
+	return err.Error()
 }
 
 // shortDuration drops the zero units time.Duration prints: 1h, 10m, 1h30m.
